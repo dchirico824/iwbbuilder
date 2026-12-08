@@ -1,0 +1,149 @@
+/**
+ * Template loading, by city block.
+ *
+ * Live templates run 114–335 lines (docs/spec-trip-builder.md, "Template facts"), which is
+ * exactly the friction the Build tab exists to remove. So the unit the UI asks for is a
+ * CITY BLOCK — one city's days — never the whole template at once.
+ */
+
+import { soqlString, type SalesforceClient } from './client'
+
+export interface TemplateSummary {
+  id: string
+  name: string
+  nights: number | null
+}
+
+export interface TemplateLine {
+  id: string
+  day: number | null
+  order: number | null
+  recordTypeName: string
+  supplierId: string | null
+  supplierName: string | null
+  activityId: string | null
+  whereToGoId: string | null
+  whereToGoName: string | null
+  itineraryTitle: string | null
+  nights: number | null
+  optionNumber: number | null
+  choiceId: string | null
+}
+
+export interface CityBlock {
+  whereToGoId: string
+  whereToGoName: string
+  /** Day numbers this city occupies in the template, ascending. */
+  days: number[]
+  lines: TemplateLine[]
+}
+
+const LINE_FIELDS = `Id, sugati__SB_Day__c, sugati__SB_Order__c, RecordType.Name,
+   sugati__SB_Supplier__c, sugati__SB_Supplier_Name__c, sugati__SB_What_to_do__c,
+   sugati__SB_Where_to_go__c, sugati__SB_Where_to_go__r.Name, sugati__SB_Itinerary_Title__c,
+   sugati__SB_Night__c, sugati__S_SB_Option_Number__c, sugati__S_SB_Supplier_Booking_Choice__c`
+
+/** The templates a builder may start from: flagged as a template AND published. */
+export async function listLiveTemplates(client: SalesforceClient): Promise<TemplateSummary[]> {
+  const rows = await client.soql<Record<string, unknown>>(
+    `SELECT Id, Name, sugati__O_Nights__c
+     FROM Opportunity
+     WHERE sugati__O_Is_Template__c = true AND sugati__O_Template_Live__c = true
+     ORDER BY Name`,
+  )
+  return rows.map((row) => ({
+    id: row.Id as string,
+    name: row.Name as string,
+    nights: (row.sugati__O_Nights__c as number) ?? null,
+  }))
+}
+
+function toLine(row: Record<string, unknown>): TemplateLine {
+  const whereToGo = row['sugati__SB_Where_to_go__r'] as { Name?: string } | null
+  const recordType = row['RecordType'] as { Name?: string } | null
+  return {
+    id: row.Id as string,
+    day: (row.sugati__SB_Day__c as number) ?? null,
+    order: (row.sugati__SB_Order__c as number) ?? null,
+    recordTypeName: recordType?.Name ?? '',
+    supplierId: (row.sugati__SB_Supplier__c as string) ?? null,
+    supplierName: (row.sugati__SB_Supplier_Name__c as string) ?? null,
+    activityId: (row.sugati__SB_What_to_do__c as string) ?? null,
+    whereToGoId: (row.sugati__SB_Where_to_go__c as string) ?? null,
+    whereToGoName: whereToGo?.Name ?? null,
+    itineraryTitle: (row.sugati__SB_Itinerary_Title__c as string) ?? null,
+    nights: (row.sugati__SB_Night__c as number) ?? null,
+    optionNumber: (row.sugati__S_SB_Option_Number__c as number) ?? null,
+    choiceId: (row.sugati__S_SB_Supplier_Booking_Choice__c as string) ?? null,
+  }
+}
+
+/**
+ * Which cities a template covers and how many days each gets — cheap enough to load up
+ * front because it is the shape the builder picks from before any lines are fetched.
+ */
+export async function listTemplateCities(
+  client: SalesforceClient,
+  templateId: string,
+): Promise<Array<{ whereToGoId: string; whereToGoName: string; days: number[]; lineCount: number }>> {
+  const rows = await client.soql<Record<string, unknown>>(
+    `SELECT sugati__SB_Where_to_go__c, sugati__SB_Where_to_go__r.Name, sugati__SB_Day__c
+     FROM sugati__Supplier_Booking__c
+     WHERE sugati__SB_Opportunity__c = ${soqlString(templateId)}
+       AND sugati__SB_Where_to_go__c != null
+     ORDER BY sugati__SB_Day__c`,
+  )
+
+  const byCity = new Map<string, { whereToGoId: string; whereToGoName: string; days: Set<number>; lineCount: number }>()
+  for (const row of rows) {
+    const id = row.sugati__SB_Where_to_go__c as string
+    const name = (row['sugati__SB_Where_to_go__r'] as { Name?: string } | null)?.Name ?? ''
+    const entry = byCity.get(id) ?? { whereToGoId: id, whereToGoName: name, days: new Set<number>(), lineCount: 0 }
+    const day = row.sugati__SB_Day__c as number | null
+    if (day !== null) entry.days.add(day)
+    entry.lineCount += 1
+    byCity.set(id, entry)
+  }
+
+  return [...byCity.values()]
+    .map((entry) => ({ ...entry, days: [...entry.days].sort((a, b) => a - b) }))
+    .sort((a, b) => (a.days[0] ?? 0) - (b.days[0] ?? 0))
+}
+
+/** Load one city's lines from a template — the unit the Build tab actually copies. */
+export async function loadCityBlock(
+  client: SalesforceClient,
+  templateId: string,
+  whereToGoId: string,
+): Promise<CityBlock> {
+  const rows = await client.soql<Record<string, unknown>>(
+    `SELECT ${LINE_FIELDS}
+     FROM sugati__Supplier_Booking__c
+     WHERE sugati__SB_Opportunity__c = ${soqlString(templateId)}
+       AND sugati__SB_Where_to_go__c = ${soqlString(whereToGoId)}
+     ORDER BY sugati__SB_Day__c NULLS FIRST, sugati__SB_Order__c NULLS FIRST`,
+  )
+
+  const lines = rows.map(toLine)
+  const days = [...new Set(lines.map((line) => line.day).filter((day): day is number => day !== null))].sort(
+    (a, b) => a - b,
+  )
+
+  return {
+    whereToGoId,
+    whereToGoName: lines[0]?.whereToGoName ?? '',
+    days,
+    lines,
+  }
+}
+
+/** All lines on a trip, grouped by day — what the Build tab's day columns render. */
+export async function loadTripLines(client: SalesforceClient, tripId: string): Promise<TemplateLine[]> {
+  const rows = await client.soql<Record<string, unknown>>(
+    `SELECT ${LINE_FIELDS}
+     FROM sugati__Supplier_Booking__c
+     WHERE sugati__SB_Opportunity__c = ${soqlString(tripId)}
+     ORDER BY sugati__SB_Day__c NULLS FIRST, sugati__SB_Order__c NULLS FIRST`,
+  )
+  return rows.map(toLine)
+}
