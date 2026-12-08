@@ -18,7 +18,7 @@ Scope note: only unassigned, bookable lines are fetched (blank Booking Stage mea
         </connector>
         <filterFormula>AND(
 ISCHANGED({!$Record.StageName}),
-{!$Record.StageName} = "Contract Signed"
+ISPICKVAL({!$Record.StageName}, "Contract Signed")
 )</filterFormula>
         <object>Opportunity</object>
         <recordTriggerType>Update</recordTriggerType>

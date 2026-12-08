@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Flow xmlns="http://soap.sforce.com/2006/04/metadata">
     <apiVersion>68.0</apiVersion>
-    <description>Sets the booking due date (Booking_Action_By__c) when Booking_Stage__c changes, per docs/spec-tasks.md section A. Before-save so it adds no DML and cannot re-trigger. Deliberately does NOT touch the Research stage: IWB - New Booking Row Starts at Research already sets that at create time. Stages that should keep their existing date (Research, Waiting on Client, Waiting on Partner, On Hold) fall through to the current value.</description>
+    <description>Sets the booking due date (Booking_Action_By__c) when Booking_Stage__c changes, per docs/spec-tasks.md section A. Deliberately does NOT touch the Research stage: IWB - New Booking Row Starts at Research already sets that at create time. Stages that should keep their existing date (Research, Waiting on Client, Waiting on Partner, On Hold) fall through to the current value.
+
+After-save rather than before-save: the Complete Payment rule reads sugati__SB_Supplier_Payment_Due_Date__c, which is a Sugati FORMULA field, and formula fields are not available in before-save context. This costs one extra DML per stage change. It cannot recurse, because the entry condition is ISCHANGED(Booking_Stage__c) and this flow only ever writes the due date, never the stage.</description>
     <environments>Default</environments>
     <interviewLabel>IWB - Booking Stage Due Date {!$Flow.CurrentDateTime}</interviewLabel>
     <label>IWB - Booking Stage Due Date</label>
@@ -15,7 +17,7 @@
         <filterFormula>ISCHANGED({!$Record.Booking_Stage__c})</filterFormula>
         <object>sugati__Supplier_Booking__c</object>
         <recordTriggerType>Update</recordTriggerType>
-        <triggerType>RecordBeforeSave</triggerType>
+        <triggerType>RecordAfterSave</triggerType>
     </start>
     <status>Draft</status>
 
@@ -31,7 +33,18 @@
                 <elementReference>NewDueDate</elementReference>
             </value>
         </assignmentItems>
+        <connector>
+            <targetReference>Save_Due_Date</targetReference>
+        </connector>
     </assignments>
+
+    <recordUpdates>
+        <name>Save_Due_Date</name>
+        <label>Save Due Date</label>
+        <locationX>50</locationX>
+        <locationY>240</locationY>
+        <inputReference>$Record</inputReference>
+    </recordUpdates>
 
     <!-- Lead-day ladder. Duplicated from IWB - New Booking Row Starts at Research: that flow
          is live on real data and sharing the formula would mean editing it. See docs/spec-tasks.md. -->

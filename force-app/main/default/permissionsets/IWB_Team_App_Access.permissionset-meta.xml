@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PermissionSet xmlns="http://soap.sforce.com/2006/04/metadata">
+    <hasActivationRequired>false</hasActivationRequired>
+    <label>IWB Team App Access</label>
+
+    <!-- Field-level security for the fields added in phase 2a. Without these the fields
+         exist but are invisible to the API, so the app and anyone holding this permission
+         set would get "No such column" on read or write. -->
+    <fieldPermissions>
+        <field>sugati__Supplier_Booking__c.Confirm_Lead_Days_Override__c</field>
+        <editable>true</editable>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <field>sugati__Supplier_Booking__c.Needs_Research__c</field>
+        <editable>true</editable>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <field>sugati__Supplier__c.Confirm_Lead_Days__c</field>
+        <editable>true</editable>
+        <readable>true</readable>
+    </fieldPermissions>
+</PermissionSet>

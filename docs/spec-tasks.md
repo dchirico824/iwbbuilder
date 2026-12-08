@@ -36,18 +36,28 @@ Due = done by. One definitive date per stage, set by rule.
 
 Restaurant booking window: Supplier `BE_Booking_Lead_Time__c` (text, still empty on every supplier). `IWB - Booking Stage Due Date` reads it through `ISNUMBER()` and falls back to 14 days, so it works unconverted once the team fills it in.
 
-**Built Dec 8 2026** (`force-app/main/default/flows/`), all deployed as Draft — the org has "Deploy processes and flows as active" switched off, so each needs activating in Setup:
+**Built Dec 8 2026** (`force-app/main/default/flows/`). The org has "Deploy processes and flows as active" switched off, so flows deploy as Draft and are activated separately.
 
-| Flow | What |
-|---|---|
-| `IWB_Booking_Stage_Due_Date` | Before-save on Supplier Booking, fires on `ISCHANGED(Booking_Stage__c)`. The section A table above, one formula per stage |
-| `IWB_Booking_Complete_On_Service_Date` | Daily scheduled sweep; service date passed → Booking Complete |
-| `IWB_Stamp_Booking_Date_At_Contract_Signed` | Before-save on Opportunity; stamps `sugati__O_Booking_Date__c` when blank |
-| `IWB_Assign_Bookings_At_Contract_Signed` | After-save on Opportunity; assigns from `IWB_Booking_Lane__mdt`. **No-op until the lane table has rows** |
+| Flow | What | State |
+|---|---|---|
+| `IWB_Booking_Stage_Due_Date` | After-save on Supplier Booking, fires on `ISCHANGED(Booking_Stage__c)`. The section A table above, one formula per stage | **Active** |
+| `IWB_Stamp_Booking_Date_At_Contract_Signed` | Before-save on Opportunity; stamps `sugati__O_Booking_Date__c` when blank | **Active** |
+| `IWB_Assign_Bookings_At_Contract_Signed` | After-save on Opportunity; assigns from `IWB_Booking_Lane__mdt`. No-op until the lane table has rows | **Active** (no-op) |
+| `IWB_Booking_Complete_On_Service_Date` | Daily scheduled sweep; service date passed → Booking Complete | **Draft — see below** |
+
+Verified on a throwaway trip with `scripts/verify-phase2a.mjs`: 11/11 stage rules behave as specified, including the two "leave the date alone" cases and the empty-lane no-op.
+
+**Why the due-date flow is after-save, not before-save.** The Complete Payment rule reads `sugati__SB_Supplier_Payment_Due_Date__c`, which is a Sugati *formula* field, and formula fields are not available in before-save context — activation rejects it outright. Costs one extra DML per stage change. It cannot recurse: the entry condition is `ISCHANGED(Booking_Stage__c)` and the flow only ever writes the due date.
+
+**Field-level security is part of the deploy.** New fields are invisible to the API until granted, and the symptom is a misleading `No such column` error rather than a permission error. The three phase 2a fields are granted on `IWB_Team_App_Access` (`force-app/main/default/permissionsets/`). Any future field needs the same.
+
+**`sf project deploy --dry-run` does not catch flow activation errors.** Both bugs above (the formula field, and `StageName` needing `ISPICKVAL` rather than `=`) passed validation and only surfaced on activation. Activate as part of testing, not after.
 
 **Known duplication:** the record-type lead-day ladder (Accommodation 90, Rail 60, Dinner 14…) now exists in both `IWB_New_Booking_Row_Starts_at_Research` and `IWB_Booking_Stage_Due_Date`. The create-time flow is live on real data, so it was left alone rather than refactored to share a formula. Consolidation candidate — if the ladder changes, change both.
 
-**Blast radius warning on the scheduled sweep:** its first run will move every booking whose service date has already passed to Booking Complete, across roughly 1,150 historical trips. That is almost certainly the desired end state but it is a one-off mass update, so it should be activated deliberately rather than casually.
+**The scheduled sweep is still Draft, for a reason worth deciding on.** Measured Dec 8 2026, its first run would hit **77 bookings** — not the ~1,150 trips first feared, because `Booking_Stage__c` is only populated on lines created since `IWB_New_Booking_Row_Starts_at_Research` went in, not historically. Of those 77, **every one is in Research**, mostly on test trips (Becky Test, Agency Test, Sugati Test, TEST —).
+
+That raises a question about the rule itself rather than its blast radius: a booking still in **Research** when its service date passes was never booked at all. Marking it "Booking Complete" records a success that did not happen and hides the miss. Options: exclude Research from the sweep, route it to a different stage, or accept it as specified. Needs Derek or the Italian team.
 
 Open: Booking Date (`sugati__O_Booking_Date__c`) set on only 5 of ~1,150 trips — Flow should stamp it at Contract Signed.
 

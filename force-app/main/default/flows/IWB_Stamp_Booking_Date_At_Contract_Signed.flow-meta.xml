@@ -14,7 +14,7 @@
         </connector>
         <filterFormula>AND(
 ISCHANGED({!$Record.StageName}),
-{!$Record.StageName} = "Contract Signed",
+ISPICKVAL({!$Record.StageName}, "Contract Signed"),
 ISBLANK({!$Record.sugati__O_Booking_Date__c})
 )</filterFormula>
         <object>Opportunity</object>
