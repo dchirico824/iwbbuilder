@@ -1,0 +1,20 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "iwb-team-app",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  // Salesforce access tokens cached per user (short TTL). Create with:
+  //   npx wrangler kv namespace create SF_TOKENS
+  // then paste the id below.
+  "kv_namespaces": [{ "binding": "SF_TOKENS", "id": "REPLACE_WITH_KV_ID" }],
+  "vars": {
+    "SF_LOGIN_URL": "https://italy-with-bella.my.salesforce.com",
+    "SF_AUDIENCE": "https://login.salesforce.com",
+    "SF_API_VERSION": "v67.0",
+    "ALLOWED_EMAIL_DOMAIN": "italywithbella.com"
+  }
+  // Secrets (wrangler secret put …): AUTH_SECRET, AUTH_GOOGLE_ID, AUTH_GOOGLE_SECRET,
+  // SF_CLIENT_ID, SF_JWT_PRIVATE_KEY. See docs/setup.md.
+}

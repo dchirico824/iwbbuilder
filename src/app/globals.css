@@ -1,0 +1,29 @@
+@import "tailwindcss";
+
+/* IWB brand (Project doc claude/iwb-brand.md) */
+@theme {
+  --color-green: #103432;
+  --color-apricot: #e1af78;
+  --color-sand: #edddcd;
+  --color-charcoal: #474646;
+  --color-alert: #b42318;
+  --font-heading: "Cinzel", Georgia, serif;
+  --font-body: "Lato", system-ui, sans-serif;
+}
+
+body {
+  font-family: var(--font-body);
+  color: var(--color-charcoal);
+  background: #fbf8f4;
+}
+
+h1,
+h2,
+.wordmark {
+  font-family: var(--font-heading);
+  color: var(--color-green);
+}
+
+.btn {
+  @apply inline-flex items-center rounded-full bg-apricot px-4 py-2 text-sm font-semibold text-green hover:brightness-95 disabled:opacity-50;
+}

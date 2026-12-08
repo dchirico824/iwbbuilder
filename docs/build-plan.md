@@ -14,6 +14,15 @@ Plan board: https://claude.ai/artifact/9GCQzT7WekBffFRqKG1B7c
 
 The Build tab and the Bookings tab work on the **same Supplier Booking records** — Build creates lines, Bookings moves them through stages. That shared record is why this is one app.
 
+## Status (Dec 8 2026)
+
+| Phase | Status |
+|---|---|
+| 0 | API half done (`docs/phase0-findings.md`); planner half pending (Peter, in Sugati) |
+| 1 | Code done: Google SSO, JWT per user, `/api/me`, roles, i18n. Needs Google OAuth client + Cloudflare to go live |
+| 2a | Plan written (`docs/phase2a-plan.md`), awaiting decisions |
+| 2b | First cut done: My Work (bookings, checklist, tasks), booking page with stage move, checklist mark-done |
+
 ## Phases
 
 | Phase | Scope | Done when |

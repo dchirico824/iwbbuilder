@@ -1,0 +1,13 @@
+# Copy to .dev.vars (never commit). Used by `npm run dev` and `npm run preview`.
+AUTH_SECRET=generate-with-npx-auth-secret
+AUTH_GOOGLE_ID=from-IWB-Google-Cloud-OAuth-client
+AUTH_GOOGLE_SECRET=from-IWB-Google-Cloud-OAuth-client
+SF_CLIENT_ID=consumer-key-of-IWB-Team-App
+# Contents of server.key on one line, newlines as \n
+SF_JWT_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----"
+SF_LOGIN_URL=https://italy-with-bella.my.salesforce.com
+SF_AUDIENCE=https://login.salesforce.com
+SF_API_VERSION=v67.0
+ALLOWED_EMAIL_DOMAIN=italywithbella.com
+# Local only: skip Google and act as this Salesforce user (blank in production)
+DEV_LOGIN_AS=
