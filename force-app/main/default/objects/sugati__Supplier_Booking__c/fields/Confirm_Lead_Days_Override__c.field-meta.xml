@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Confirm_Lead_Days_Override__c</fullName>
+    <label>Confirm Lead Days (Override)</label>
+    <description>Per-booking override of the supplier's Confirm Lead Days. Wins over the supplier value when set. Used by IWB - Booking Stage Due Date.</description>
+    <inlineHelpText>Overrides this supplier's usual reconfirmation lead time for this booking only.</inlineHelpText>
+    <externalId>false</externalId>
+    <precision>3</precision>
+    <scale>0</scale>
+    <required>false</required>
+    <trackTrending>false</trackTrending>
+    <type>Number</type>
+    <unique>false</unique>
+</CustomField>

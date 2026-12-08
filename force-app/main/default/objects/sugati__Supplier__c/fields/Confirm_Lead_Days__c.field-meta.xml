@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Confirm_Lead_Days__c</fullName>
+    <label>Confirm Lead Days</label>
+    <description>How many days before the service date this supplier needs the booking reconfirmed. Drives the Confirm stage due date in IWB - Booking Stage Due Date. Blank falls back to 30.</description>
+    <inlineHelpText>Days before the service date that this supplier needs reconfirmation. Leave blank to use the 30-day default.</inlineHelpText>
+    <externalId>false</externalId>
+    <precision>3</precision>
+    <scale>0</scale>
+    <required>false</required>
+    <trackTrending>false</trackTrending>
+    <type>Number</type>
+    <unique>false</unique>
+</CustomField>

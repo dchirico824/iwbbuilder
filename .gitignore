@@ -22,3 +22,6 @@ dist/
 Thumbs.db
 .vscode/
 .idea/
+
+# typescript incremental build cache
+*.tsbuildinfo

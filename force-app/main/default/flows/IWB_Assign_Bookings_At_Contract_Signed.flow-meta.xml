@@ -1,0 +1,227 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Flow xmlns="http://soap.sforce.com/2006/04/metadata">
+    <apiVersion>68.0</apiVersion>
+    <description>Assigns bookers to a trip's bookings when it reaches Contract Signed, replacing Marianne's manual assigning (docs/spec-tasks.md section D). Reads the IWB_Booking_Lane__mdt lane table: component type x region -> primary booker.
+
+Deployed with an EMPTY lane table on purpose. The lane list is open question #1, still owed by IWB. With no rows the inner lookup finds nothing, no booking is touched, and the flow is a no-op. It starts working the moment lanes are added, with no code change.
+
+Scope note: only unassigned, bookable lines are fetched (blank Booking Stage means a recommendation, note or day summary, which nobody books). That keeps the loop to roughly the number of real bookings on a trip rather than the 300+ lines a template can carry.</description>
+    <environments>Default</environments>
+    <interviewLabel>IWB - Assign Bookings At Contract Signed {!$Flow.CurrentDateTime}</interviewLabel>
+    <label>IWB - Assign Bookings At Contract Signed</label>
+    <processType>AutoLaunchedFlow</processType>
+    <start>
+        <locationX>50</locationX>
+        <locationY>0</locationY>
+        <connector>
+            <targetReference>Get_Unassigned_Bookings</targetReference>
+        </connector>
+        <filterFormula>AND(
+ISCHANGED({!$Record.StageName}),
+{!$Record.StageName} = "Contract Signed"
+)</filterFormula>
+        <object>Opportunity</object>
+        <recordTriggerType>Update</recordTriggerType>
+        <triggerType>RecordAfterSave</triggerType>
+    </start>
+    <status>Draft</status>
+
+    <assignments>
+        <name>Assign_Booker</name>
+        <label>Assign Booker</label>
+        <locationX>410</locationX>
+        <locationY>600</locationY>
+        <assignmentItems>
+            <assignToReference>Each_Booking.Booking_Assignee__c</assignToReference>
+            <operator>Assign</operator>
+            <value>
+                <elementReference>Get_Booker.Id</elementReference>
+            </value>
+        </assignmentItems>
+        <assignmentItems>
+            <assignToReference>BookingsToUpdate</assignToReference>
+            <operator>Add</operator>
+            <value>
+                <elementReference>Each_Booking</elementReference>
+            </value>
+        </assignmentItems>
+        <connector>
+            <targetReference>Each_Booking</targetReference>
+        </connector>
+    </assignments>
+
+    <decisions>
+        <name>Lane_Found</name>
+        <label>Lane Found</label>
+        <locationX>410</locationX>
+        <locationY>240</locationY>
+        <defaultConnector>
+            <targetReference>Each_Booking</targetReference>
+        </defaultConnector>
+        <defaultConnectorLabel>No lane</defaultConnectorLabel>
+        <rules>
+            <name>Has_Lane</name>
+            <conditionLogic>and</conditionLogic>
+            <conditions>
+                <leftValueReference>Get_Lane</leftValueReference>
+                <operator>IsNull</operator>
+                <rightValue>
+                    <booleanValue>false</booleanValue>
+                </rightValue>
+            </conditions>
+            <connector>
+                <targetReference>Get_Booker</targetReference>
+            </connector>
+            <label>Has lane</label>
+        </rules>
+    </decisions>
+
+    <decisions>
+        <name>Booker_Found</name>
+        <label>Booker Found</label>
+        <locationX>410</locationX>
+        <locationY>480</locationY>
+        <defaultConnector>
+            <targetReference>Each_Booking</targetReference>
+        </defaultConnector>
+        <defaultConnectorLabel>No active user</defaultConnectorLabel>
+        <rules>
+            <name>Has_Booker</name>
+            <conditionLogic>and</conditionLogic>
+            <conditions>
+                <leftValueReference>Get_Booker</leftValueReference>
+                <operator>IsNull</operator>
+                <rightValue>
+                    <booleanValue>false</booleanValue>
+                </rightValue>
+            </conditions>
+            <connector>
+                <targetReference>Assign_Booker</targetReference>
+            </connector>
+            <label>Has booker</label>
+        </rules>
+    </decisions>
+
+    <loops>
+        <name>Each_Booking</name>
+        <label>Each Booking</label>
+        <locationX>50</locationX>
+        <locationY>240</locationY>
+        <collectionReference>Get_Unassigned_Bookings</collectionReference>
+        <iterationOrder>Asc</iterationOrder>
+        <nextValueConnector>
+            <targetReference>Get_Lane</targetReference>
+        </nextValueConnector>
+        <noMoreValuesConnector>
+            <targetReference>Save_Assignments</targetReference>
+        </noMoreValuesConnector>
+    </loops>
+
+    <recordLookups>
+        <name>Get_Unassigned_Bookings</name>
+        <label>Get Unassigned Bookings</label>
+        <locationX>50</locationX>
+        <locationY>120</locationY>
+        <connector>
+            <targetReference>Each_Booking</targetReference>
+        </connector>
+        <filterLogic>and</filterLogic>
+        <filters>
+            <field>sugati__SB_Opportunity__c</field>
+            <operator>EqualTo</operator>
+            <value>
+                <elementReference>$Record.Id</elementReference>
+            </value>
+        </filters>
+        <filters>
+            <field>Booking_Assignee__c</field>
+            <operator>IsNull</operator>
+            <value>
+                <booleanValue>true</booleanValue>
+            </value>
+        </filters>
+        <filters>
+            <field>Booking_Stage__c</field>
+            <operator>IsNull</operator>
+            <value>
+                <booleanValue>false</booleanValue>
+            </value>
+        </filters>
+        <getFirstRecordOnly>false</getFirstRecordOnly>
+        <object>sugati__Supplier_Booking__c</object>
+        <storeOutputAutomatically>true</storeOutputAutomatically>
+    </recordLookups>
+
+    <recordLookups>
+        <name>Get_Lane</name>
+        <label>Get Lane</label>
+        <locationX>230</locationX>
+        <locationY>240</locationY>
+        <connector>
+            <targetReference>Lane_Found</targetReference>
+        </connector>
+        <filterLogic>and</filterLogic>
+        <filters>
+            <field>Component_Type__c</field>
+            <operator>EqualTo</operator>
+            <value>
+                <elementReference>Each_Booking.RecordType.Name</elementReference>
+            </value>
+        </filters>
+        <filters>
+            <field>Region__c</field>
+            <operator>EqualTo</operator>
+            <value>
+                <elementReference>Each_Booking.sugati__SB_Where_to_go__r.Name</elementReference>
+            </value>
+        </filters>
+        <getFirstRecordOnly>true</getFirstRecordOnly>
+        <object>IWB_Booking_Lane__mdt</object>
+        <storeOutputAutomatically>true</storeOutputAutomatically>
+    </recordLookups>
+
+    <recordLookups>
+        <name>Get_Booker</name>
+        <label>Get Booker</label>
+        <locationX>410</locationX>
+        <locationY>360</locationY>
+        <connector>
+            <targetReference>Booker_Found</targetReference>
+        </connector>
+        <filterLogic>and</filterLogic>
+        <filters>
+            <field>Username</field>
+            <operator>EqualTo</operator>
+            <value>
+                <elementReference>Get_Lane.Primary_Booker__c</elementReference>
+            </value>
+        </filters>
+        <filters>
+            <field>IsActive</field>
+            <operator>EqualTo</operator>
+            <value>
+                <booleanValue>true</booleanValue>
+            </value>
+        </filters>
+        <getFirstRecordOnly>true</getFirstRecordOnly>
+        <object>User</object>
+        <storeOutputAutomatically>true</storeOutputAutomatically>
+    </recordLookups>
+
+    <recordUpdates>
+        <name>Save_Assignments</name>
+        <label>Save Assignments</label>
+        <locationX>50</locationX>
+        <locationY>480</locationY>
+        <inputReference>BookingsToUpdate</inputReference>
+    </recordUpdates>
+
+    <variables>
+        <name>BookingsToUpdate</name>
+        <dataType>SObject</dataType>
+        <isCollection>true</isCollection>
+        <isInput>false</isInput>
+        <isOutput>false</isOutput>
+        <objectType>sugati__Supplier_Booking__c</objectType>
+    </variables>
+</Flow>

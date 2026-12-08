@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Primary_Booker__c</fullName>
+    <label>Primary Booker</label>
+    <description>Salesforce Username of the booker who owns this lane. Username rather than name so the assignment Flow can resolve it to a User record. Custom metadata cannot hold a User lookup.</description>
+    <externalId>false</externalId>
+    <fieldManageability>DeveloperControlled</fieldManageability>
+    <length>128</length>
+    <required>true</required>
+    <type>Text</type>
+    <unique>false</unique>
+</CustomField>

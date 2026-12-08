@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Flow xmlns="http://soap.sforce.com/2006/04/metadata">
+    <apiVersion>68.0</apiVersion>
+    <description>Daily sweep: once a booking's service date has passed, move it to Booking Complete. Per docs/spec-tasks.md section A there is deliberately no arrival-day task. The due date is not cleared here — IWB - Booking Stage Due Date does that when it sees the stage change. Rows with a blank Booking Stage are non-bookable lines (recommendations, notes, day summaries) and are skipped.</description>
+    <environments>Default</environments>
+    <interviewLabel>IWB - Booking Complete On Service Date {!$Flow.CurrentDateTime}</interviewLabel>
+    <label>IWB - Booking Complete On Service Date</label>
+    <processType>AutoLaunchedFlow</processType>
+    <start>
+        <locationX>50</locationX>
+        <locationY>0</locationY>
+        <connector>
+            <targetReference>Mark_Complete</targetReference>
+        </connector>
+        <filterFormula>AND(
+NOT(ISBLANK(TEXT({!$Record.Booking_Stage__c}))),
+TEXT({!$Record.Booking_Stage__c}) &lt;&gt; "Booking Complete",
+TEXT({!$Record.sugati__SB_Booking_Status__c}) &lt;&gt; "Cancelled",
+NOT(ISBLANK({!ServiceEndDate})),
+{!ServiceEndDate} &lt; TODAY()
+)</filterFormula>
+        <object>sugati__Supplier_Booking__c</object>
+        <schedule>
+            <frequency>Daily</frequency>
+            <startDate>2026-12-09</startDate>
+            <startTime>06:00:00.000Z</startTime>
+        </schedule>
+        <triggerType>Scheduled</triggerType>
+    </start>
+    <status>Draft</status>
+
+    <assignments>
+        <name>Mark_Complete</name>
+        <label>Mark Complete</label>
+        <locationX>50</locationX>
+        <locationY>120</locationY>
+        <assignmentItems>
+            <assignToReference>$Record.Booking_Stage__c</assignToReference>
+            <operator>Assign</operator>
+            <value>
+                <stringValue>Booking Complete</stringValue>
+            </value>
+        </assignmentItems>
+        <connector>
+            <targetReference>Save_Booking</targetReference>
+        </connector>
+    </assignments>
+
+    <recordUpdates>
+        <name>Save_Booking</name>
+        <label>Save Booking</label>
+        <locationX>50</locationX>
+        <locationY>240</locationY>
+        <inputReference>$Record</inputReference>
+    </recordUpdates>
+
+    <!-- Accommodation finishes at check-out; everything else on its single service date. -->
+    <formulas>
+        <name>ServiceEndDate</name>
+        <dataType>Date</dataType>
+        <expression>IF(ISBLANK({!$Record.sugati__SB_To_Date__c}), {!$Record.sugati__SB_From_Date__c}, {!$Record.sugati__SB_To_Date__c})</expression>
+    </formulas>
+</Flow>

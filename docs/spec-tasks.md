@@ -28,13 +28,26 @@ Due = done by. One definitive date per stage, set by rule.
 |---|---|---|---|
 | Research | Trip builder | "Need back by" when flagged | `Booking_Action_By__c` |
 | Book | Flow | Hotels: at signing. Trains: when sales open (~90 days out). Restaurants: per-restaurant window. Others: lane default | `Booking_Action_By__c` |
-| Confirm | Flow | Service date − supplier confirm lead (default 30). Override per booking | Supplier: **needs a field** (none exists; `sugati__S_Booking_Confirmation__c` is empty on all suppliers — check before adding) |
+| Confirm | Flow | Service date − supplier confirm lead (default 30). Override per booking | Supplier `Confirm_Lead_Days__c` + booking `Confirm_Lead_Days_Override__c` — **both added Dec 8 2026**. `sugati__S_Booking_Confirmation__c` turned out to be a channel picklist (Both/Email/SMS), not a lead time, so it was not reusable |
 | Pay Deposit | Flow | Supplier payment terms; skip if none | `sugati__S_Payment_Terms_in_Days__c` |
 | Complete Payment | Flow / manual | Supplier terms; some drivers paid after service | `sugati__SB_Supplier_Payment_Due_Date__c` |
 | Final Details | — | Open for late client asks until service date | — |
 | Booking Complete | Flow | Service date passes → complete. No arrival-day task | — |
 
-Restaurant booking window: Supplier `BE_Booking_Lead_Time__c` (text, empty everywhere) — use or convert.
+Restaurant booking window: Supplier `BE_Booking_Lead_Time__c` (text, still empty on every supplier). `IWB - Booking Stage Due Date` reads it through `ISNUMBER()` and falls back to 14 days, so it works unconverted once the team fills it in.
+
+**Built Dec 8 2026** (`force-app/main/default/flows/`), all deployed as Draft — the org has "Deploy processes and flows as active" switched off, so each needs activating in Setup:
+
+| Flow | What |
+|---|---|
+| `IWB_Booking_Stage_Due_Date` | Before-save on Supplier Booking, fires on `ISCHANGED(Booking_Stage__c)`. The section A table above, one formula per stage |
+| `IWB_Booking_Complete_On_Service_Date` | Daily scheduled sweep; service date passed → Booking Complete |
+| `IWB_Stamp_Booking_Date_At_Contract_Signed` | Before-save on Opportunity; stamps `sugati__O_Booking_Date__c` when blank |
+| `IWB_Assign_Bookings_At_Contract_Signed` | After-save on Opportunity; assigns from `IWB_Booking_Lane__mdt`. **No-op until the lane table has rows** |
+
+**Known duplication:** the record-type lead-day ladder (Accommodation 90, Rail 60, Dinner 14…) now exists in both `IWB_New_Booking_Row_Starts_at_Research` and `IWB_Booking_Stage_Due_Date`. The create-time flow is live on real data, so it was left alone rather than refactored to share a formula. Consolidation candidate — if the ladder changes, change both.
+
+**Blast radius warning on the scheduled sweep:** its first run will move every booking whose service date has already passed to Booking Complete, across roughly 1,150 historical trips. That is almost certainly the desired end state but it is a one-off mass update, so it should be activated deliberately rather than casually.
 
 Open: Booking Date (`sugati__O_Booking_Date__c`) set on only 5 of ~1,150 trips — Flow should stamp it at Contract Signed.
 
@@ -42,7 +55,7 @@ Open: Booking Date (`sugati__O_Booking_Date__c`) set on only 5 of ~1,150 trips �
 
 | Need | Build |
 |---|---|
-| Builder flags which lines need research (≈4 of 20) at Itinerary Approved / Pricing | "Needs research" + due date; only these reach the Italian team pre-signing |
+| Builder flags which lines need research (≈4 of 20) at Itinerary Approved / Pricing | `Needs_Research__c` on Supplier Booking — **added Dec 8 2026**. Set from the Build tab via `setResearchFlag()`. Only these reach the Italian team pre-signing |
 | Research is the same booking record | Research stage → Book at signing |
 | Two options for one slot | Supplier Booking Choice on the same slot; chosen stays, others drop but keep data |
 | Researched item dropped | Close as not used, don't delete |
@@ -103,5 +116,5 @@ Ad hoc tasks related to a Supplier or nothing (vetting, partner updates). Suppli
 | 3 | Red-flag values | Derek |
 | 4 | Cancellation policy | IWB owners |
 | 5 | Email logging: force send-from-booking or Gmail extension? | Peter + IWB |
-| 6 | Does a booking change update the Journey itinerary live? | Phase 0 |
+| 6 | Does a booking change update the Journey itinerary live? | Phase 0 (planner half still outstanding) |
 | 7 | Tours with included car service: one booking or two linked? | Derek |
