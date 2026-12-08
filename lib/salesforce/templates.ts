@@ -137,6 +137,30 @@ export async function loadCityBlock(
   }
 }
 
+/**
+ * Template lines that have NO Where to go, and so appear in no city block.
+ *
+ * Measured Dec 8 2026 across the live templates: most carry 4–6 of these (trip-level notes,
+ * day summaries, international flights), and "Hidden Gems Sample Template" is entirely
+ * city-less — 36 lines, none with a city, so it yields no city blocks at all.
+ *
+ * Copying a template city block by city block would silently drop these. The Build tab must
+ * surface them separately rather than pretending a template is fully covered.
+ */
+export async function loadCitylessLines(
+  client: SalesforceClient,
+  templateId: string,
+): Promise<TemplateLine[]> {
+  const rows = await client.soql<Record<string, unknown>>(
+    `SELECT ${LINE_FIELDS}
+     FROM sugati__Supplier_Booking__c
+     WHERE sugati__SB_Opportunity__c = ${soqlString(templateId)}
+       AND sugati__SB_Where_to_go__c = null
+     ORDER BY sugati__SB_Day__c NULLS FIRST, sugati__SB_Order__c NULLS FIRST`,
+  )
+  return rows.map(toLine)
+}
+
 /** All lines on a trip, grouped by day — what the Build tab's day columns render. */
 export async function loadTripLines(client: SalesforceClient, tripId: string): Promise<TemplateLine[]> {
   const rows = await client.soql<Record<string, unknown>>(

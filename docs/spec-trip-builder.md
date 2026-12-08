@@ -55,9 +55,23 @@ Place → day joins that component's set (or new line); place → line adds to i
 | 4 | Pricing stays in Sugati. Phase 0 settled this: a Supplier Cost written via API leaves every total at zero because the per-traveller Individual Booking Detail records are only created by the planner's own save path, which is not callable from outside the package. `lib/salesforce/build-save.ts` enforces it — any price-shaped field in a payload throws |
 | 5 | Research flag on a line feeds the booker's My Work |
 
-## Template facts (Nov 27)
+## Template facts (Nov 27, re-measured Dec 8 2026)
 
 Live templates: 114–335 lines each (Venice/Verona/Milan… 335; Rome/Florence/SMargherita/La Morra 330; Piedmont/Riviera… 313; Rome/Florence/Venice 265; Rome/Cortona/SMargherita 202; Rome/Amalfi 114).
+
+**Not every line belongs to a city.** City-block loading keys off `sugati__SB_Where_to_go__c`, and each real template carries a handful of lines without one — trip-level notes, day summaries, international flights:
+
+| Template | Lines | Without a city |
+|---|---|---|
+| Venice Verona Milan La Morra Santa Margherita | 335 | 4 |
+| Rome Florence Santa Margherita La Morra | 330 | 6 |
+| Piedmont Riviera Lucca Florence | 313 | 4 |
+| Rome Florence Venice | 265 | 5 |
+| Rome Cortona Santa Margherita | 202 | 6 |
+| Rome Amalfi | 114 | 1 |
+| **Hidden Gems Sample** | **36** | **36 — no line has a city at all** |
+
+Two consequences for the Build tab: copying a template city block by city block would silently drop those lines, so `loadCitylessLines()` surfaces them separately; and "Hidden Gems Sample Template" yields no city blocks whatsoever, so the UI needs to say so rather than render an empty picker. Whether that template is meant to be buildable is a question for Derek.
 
 ## Open questions
 
