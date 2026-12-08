@@ -52,7 +52,7 @@ Place → day joins that component's set (or new line); place → line adds to i
 | 1 | Option lines don't always need their own cost |
 | 2 | Templates = Sugati template trips (Is Template + Template Live); app may save templates but writes them back to Sugati |
 | 3 | Standalone app (Build tab), not an LWC (Dec 6) |
-| 4 | Pricing stays in Sugati until phase 0 proves API writes trigger Sugati's automation |
+| 4 | Pricing stays in Sugati. Phase 0 settled this: a Supplier Cost written via API leaves every total at zero because the per-traveller Individual Booking Detail records are only created by the planner's own save path, which is not callable from outside the package. `lib/salesforce/build-save.ts` enforces it — any price-shaped field in a payload throws |
 | 5 | Research flag on a line feeds the booker's My Work |
 
 ## Template facts (Nov 27)
@@ -64,8 +64,8 @@ Live templates: 114–335 lines each (Venice/Verona/Milan… 335; Rome/Florence/
 | # | Question | Owner |
 |---|---|---|
 | 1 | Use empty `Quality__c` to mark "IWB top pick"? | Derek |
-| 2 | Does swapping Option Number make that line "included" in planner, pricing and Journey? | Phase 0 |
+| 2 | Does swapping Option Number make that line "included" in planner, pricing and Journey? | Phase 0 — planner half still outstanding. Sugati stamps Option Number 1 on every line including a second option in the same choice group, so the app numbers options itself (`nextOptionNumber`) |
 | 3 | Option with no cost: show "included" or no price difference? | Derek |
 | 4 | ≈295 untagged Rome activities need Excursion Categories | IWB team |
-| 5 | Which field orders lines within a day? | Phase 0 |
+| 5 | Which field orders lines within a day? | **Answered (phase 0).** `sugati__SB_Order__c` — a trip-wide creation counter running 1..N across all days, not restarting per day and not unique (on a 118-line trip the value 1 appears on both day 3 and day 9). The planner assigns it; API inserts leave it null. The app stamps `max+1` in `lib/salesforce/stamping.ts` |
 | 6 | Allow day trips across cities? | Derek |
