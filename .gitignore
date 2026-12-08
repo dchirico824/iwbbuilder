@@ -1,0 +1,24 @@
+# secrets
+*.key
+*.pem
+.dev.vars
+.env
+.env.*
+!.env.example
+
+# deps / build
+node_modules/
+.next/
+.open-next/
+.wrangler/
+dist/
+
+# salesforce
+.sf/
+.sfdx/
+
+# os / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

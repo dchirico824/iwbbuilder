@@ -1,0 +1,71 @@
+# Trip Builder spec
+
+The **Build** tab of the trip page. Demo: https://claude.ai/artifact/Xa4kGgF8MaLnfFtdwHjMDz
+
+## Problems it solves (from Derek)
+
+| Friction | Answer |
+|---|---|
+| Building line by line | Template + cities/nights → every day laid out |
+| Must know a name to add it | Every line opens all places for that city + component; City picks rail always open |
+| Can't judge which hotel | Stars, neighborhood, tags, partner, IWB top pick, "from the call" |
+| Recommendations by hand | Sets pre-filled with top picks |
+| 200+ lines slow the planner | Build a city's days from the template's city block; live line count |
+| Team used to Travefy's look | Client preview (Journey-style) |
+
+## Flow
+
+| Step | Builder does | Sugati |
+|---|---|---|
+| 1 Start | Read inquiry + call notes, pick template, adjust cities/nights | Questionnaire answers, Sugati template trips |
+| 2 Build | Pick from filtered list or drag from City picks | Supplier Booking (Day, Where to go, record type) |
+| 3 Preview | Check client view | Journey itinerary |
+| Save | Write lines | Supplier Booking + "Add option" copies |
+
+## Line types
+
+| Kind | Components | Sugati |
+|---|---|---|
+| Priced | Stay, private transfer, experience | `SB_Supplier__c` / `SB_What_to_do__c`; option 1 = included; client options via "Add option" copy (Supplier_Booking_Choice + Option Number) |
+| Recommendation | Lunch, aperitivo, gelato, walk-in dinner | One line per place |
+| Route | Train | Rail line in Research |
+| Note | Check out, free time | Check Out / Free Time |
+| Researching | Any priced line | TBD suppliers (Hotel/Activity/Transfer – TBD); can't leave Research |
+
+## Library filters (existing fields only)
+
+| Component | Source | Filter |
+|---|---|---|
+| Stay | Supplier (Hotel / Apartment) | `S_Where_to_go__c`, `S_Rating__c` |
+| Transfer | Supplier (Private Car Service) | `S_Where_to_go__c` |
+| Experience | Activity with supplier | `WH_Where_to_go__c`, Excursion Categories |
+| Lunch / walk-in / aperitivo / gelato | Activity | `WH_Where_to_go__c`, Excursion Categories, `Labels_Tags__c`, `Neighborhood__c` |
+
+## Drag and drop
+
+Place → day joins that component's set (or new line); place → line adds to it; other city refused; reorder within day; move to another day in same city only (cross-city TBD).
+
+## Decisions
+
+| # | Decision |
+|---|---|
+| 1 | Option lines don't always need their own cost |
+| 2 | Templates = Sugati template trips (Is Template + Template Live); app may save templates but writes them back to Sugati |
+| 3 | Standalone app (Build tab), not an LWC (Dec 6) |
+| 4 | Pricing stays in Sugati until phase 0 proves API writes trigger Sugati's automation |
+| 5 | Research flag on a line feeds the booker's My Work |
+
+## Template facts (Nov 27)
+
+Live templates: 114–335 lines each (Venice/Verona/Milan… 335; Rome/Florence/SMargherita/La Morra 330; Piedmont/Riviera… 313; Rome/Florence/Venice 265; Rome/Cortona/SMargherita 202; Rome/Amalfi 114).
+
+## Open questions
+
+| # | Question | Owner |
+|---|---|---|
+| 1 | Use empty `Quality__c` to mark "IWB top pick"? | Derek |
+| 2 | Does swapping Option Number make that line "included" in planner, pricing and Journey? | Phase 0 |
+| 3 | Option with no cost: show "included" or no price difference? | Derek |
+| 4 | ≈295 untagged Rome activities need Excursion Categories | IWB team |
+| 5 | Which field orders lines within a day? | Phase 0 |
+| 6 | Allow day trips across cities? | Derek |

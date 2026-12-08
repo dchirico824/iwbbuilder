@@ -1,0 +1,107 @@
+# Task app spec
+
+Sources: Asana trip template mapping (Nov 16), Derek tasking review (Nov 25), 12/1 tasking meeting review (Dec 6).
+
+## Where work lives
+
+| Kind of work | Salesforce home | Created by |
+|---|---|---|
+| Trip lifecycle (proposal → pricing → signed → cancelled) | **Trip Stage** (Opportunity) | Rep moves stage |
+| Same step every trip | **Checklist Item** (Sugati Question template, Task? = true) | Template; Flow for conditional ones |
+| Per-booking work (hotel, train, car, tour…) | **Supplier Booking** → `Booking_Stage__c` + `Booking_Action_By__c` | Line on the itinerary |
+| Money | Sugati finance objects (Client Invoice, Credit Memo, Supplier Payment, Additional Cost) | Finance |
+| One-off / exception | **Task** | A person, never a template |
+
+Asana subtasks become **booking stages**, not tasks.
+
+## Booking stages (`Booking_Stage__c`, Supplier Booking)
+
+Research → Book → Pay Deposit → Complete Payment → Confirm → Final Details → **Booking Complete** · plus **Waiting on Client**, **Waiting on Partner**, On Hold, Modify. Field history on (prior stage kept when Waiting). Owner = `Booking_Assignee__c`. Done = `SB_Booking_Status__c` "Reconfirmed"; cancelled = "Cancelled".
+
+In org already: validation rule `Supplier_Required_To_Book` (can't leave Research with a TBD supplier; Own Arrangement exempt). 20 checklist templates `sugati__Question__c` Q-0075…Q-0094. Q-0090 marked for deletion.
+
+## A. Due date per stage (biggest gap) — Salesforce Flow
+
+Due = done by. One definitive date per stage, set by rule.
+
+| Stage | Set by | Rule | Field |
+|---|---|---|---|
+| Research | Trip builder | "Need back by" when flagged | `Booking_Action_By__c` |
+| Book | Flow | Hotels: at signing. Trains: when sales open (~90 days out). Restaurants: per-restaurant window. Others: lane default | `Booking_Action_By__c` |
+| Confirm | Flow | Service date − supplier confirm lead (default 30). Override per booking | Supplier: **needs a field** (none exists; `sugati__S_Booking_Confirmation__c` is empty on all suppliers — check before adding) |
+| Pay Deposit | Flow | Supplier payment terms; skip if none | `sugati__S_Payment_Terms_in_Days__c` |
+| Complete Payment | Flow / manual | Supplier terms; some drivers paid after service | `sugati__SB_Supplier_Payment_Due_Date__c` |
+| Final Details | — | Open for late client asks until service date | — |
+| Booking Complete | Flow | Service date passes → complete. No arrival-day task | — |
+
+Restaurant booking window: Supplier `BE_Booking_Lead_Time__c` (text, empty everywhere) — use or convert.
+
+Open: Booking Date (`sugati__O_Booking_Date__c`) set on only 5 of ~1,150 trips — Flow should stamp it at Contract Signed.
+
+## B. Research (only work before Contract Signed)
+
+| Need | Build |
+|---|---|
+| Builder flags which lines need research (≈4 of 20) at Itinerary Approved / Pricing | "Needs research" + due date; only these reach the Italian team pre-signing |
+| Research is the same booking record | Research stage → Book at signing |
+| Two options for one slot | Supplier Booking Choice on the same slot; chosen stays, others drop but keep data |
+| Researched item dropped | Close as not used, don't delete |
+| Research after booking (add a day) | Modify → new line in Research |
+
+Everything else (bookings, checklist) starts at **Contract Signed**.
+
+## C. Booking attributes
+
+| Attribute | Purpose | Field |
+|---|---|---|
+| Customization | Client asks for a change to a standard service; booker must see it; client must see it was heard | Check `sugati__S_SB_Service_Description__c` / `Booking_Note__c` first |
+| Modification | Button → stage Modify, due today, what changed, notify owner, return to prior stage | `Booking_Stage__c` + history |
+| Confirmation code | Hotels (some tours); internal only | `sugati__SB_Reservation_Confirmed__c` + text |
+| Traveler birthdates | Required for tickets + trains | Show traveler list with DOB on those bookings |
+| Included service | Tour with its own car service: one supplier, one email | Link transfer to tour |
+| Know before you book | Allergies, occasions, booster seats, mobility | `Holiday_Question__c` + Room Allocation |
+
+## D. Assignment (replaces Marianne's manual assigning)
+
+Lane table: component type × region → primary booker + backups. Assign at Contract Signed with section A dates. Checklist by role (see `roles.md`).
+
+## E. Completion checks
+
+| Check | When |
+|---|---|
+| Allergies confirmed (even if none) | Restaurant → Booked |
+| Confirmation code entered | Hotel → Confirm |
+| DOBs entered | Ticket / train → Book |
+| Dates match the trip | Any save. Lodging overlap = **warning only** |
+
+## F. Correspondence
+
+Email the partner from the booking (Sugati template, pre-filled dates) → logged + sets Waiting on Partner automatically. Booking conversations go to **Slack** (already set up on Supplier Booking). Time in Waiting on Partner = partner response metric.
+
+## G. Red flags
+
+Today: long text `Contact.Red_Flags__c` + Google sheet. Target: multi-select picklist + optional comment, on trip **and** traveler. Icons on relevant bookings. Daily report: departing in 7 days + red flags. Values (draft): high maintenance, nervous traveler, first timer, mobility/accessibility, large group, neurodiverse, booked own components.
+
+## H. Cancellation
+
+One event: Cancelled → cancellation task to booking owner; booker enters supplier refund; trip builder enters client refund (`sugati__SB_Cancellation_Amt__c`). Whole trip: one action → all bookings Cancelled + task per owner.
+
+## I. Checklist changes
+
+Send invoice = stage, not task. Referral gift → monthly report (drop Q-0075). Rename "deep dive" → "Final call". Trip evaluation not for every client (rule TBD).
+
+## J. Outside the trip
+
+Ad hoc tasks related to a Supplier or nothing (vetting, partner updates). Suppliers editable from the app.
+
+## Open questions
+
+| # | Question | Owner |
+|---|---|---|
+| 1 | Lane list | IWB |
+| 2 | Confirm lead times + restaurant windows | Italian team |
+| 3 | Red-flag values | Derek |
+| 4 | Cancellation policy | IWB owners |
+| 5 | Email logging: force send-from-booking or Gmail extension? | Peter + IWB |
+| 6 | Does a booking change update the Journey itinerary live? | Phase 0 |
+| 7 | Tours with included car service: one booking or two linked? | Derek |
