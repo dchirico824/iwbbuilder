@@ -43,7 +43,7 @@ Restaurant booking window: Supplier `BE_Booking_Lead_Time__c` (text, still empty
 | `IWB_Booking_Stage_Due_Date` | After-save on Supplier Booking, fires on `ISCHANGED(Booking_Stage__c)`. The section A table above, one formula per stage | **Active** |
 | `IWB_Stamp_Booking_Date_At_Contract_Signed` | Before-save on Opportunity; stamps `sugati__O_Booking_Date__c` when blank | **Active** |
 | `IWB_Assign_Bookings_At_Contract_Signed` | After-save on Opportunity; assigns from `IWB_Booking_Lane__mdt`. No-op until the lane table has rows | **Active** (no-op) |
-| `IWB_Booking_Complete_On_Service_Date` | Daily scheduled sweep; service date passed → Booking Complete | **Draft — see below** |
+| `IWB_Booking_Complete_On_Service_Date` | Daily scheduled sweep; service date passed → Booking Complete | Metadata Active; **activation blocked, see below** |
 
 Verified on a throwaway trip with `scripts/verify-phase2a.mjs`: 11/11 stage rules behave as specified, including the two "leave the date alone" cases and the empty-lane no-op.
 
@@ -55,9 +55,21 @@ Verified on a throwaway trip with `scripts/verify-phase2a.mjs`: 11/11 stage rule
 
 **Known duplication:** the record-type lead-day ladder (Accommodation 90, Rail 60, Dinner 14…) now exists in both `IWB_New_Booking_Row_Starts_at_Research` and `IWB_Booking_Stage_Due_Date`. The create-time flow is live on real data, so it was left alone rather than refactored to share a formula. Consolidation candidate — if the ladder changes, change both.
 
-**The scheduled sweep is still Draft, for a reason worth deciding on.** Measured Dec 8 2026, its first run would hit **77 bookings** — not the ~1,150 trips first feared, because `Booking_Stage__c` is only populated on lines created since `IWB_New_Booking_Row_Starts_at_Research` went in, not historically. Of those 77, **every one is in Research**, mostly on test trips (Becky Test, Agency Test, Sugati Test, TEST —).
+### Decision (Peter, Dec 8 2026): the sweep runs as specified
 
-That raises a question about the rule itself rather than its blast radius: a booking still in **Research** when its service date passes was never booked at all. Marking it "Booking Complete" records a success that did not happen and hides the miss. Options: exclude Research from the sweep, route it to a different stage, or accept it as specified. Needs Derek or the Italian team.
+Every booking whose service date has passed goes to Booking Complete, **including ones still in Research**. A Research-stage booking whose date passed was never booked, so this records a completion that did not happen — accepted, because all current data is test data. Measured Dec 8 2026 the first run hits **77 bookings**, all in Research, mostly on test trips. They can be changed or ignored.
+
+(The earlier "~1,150 trips" estimate was wrong: `Booking_Stage__c` is only populated on lines created since `IWB_New_Booking_Row_Starts_at_Research` went in, not historically.)
+
+### Two shape constraints this flow ran into
+
+**A scheduled flow's start element does not support `filterFormula` at all.** Even `{!$Record.sugati__SB_To_Date__c} < TODAY()` fails with "The formula expression is invalid." The start therefore uses plain `<filters>` (which become the SOQL the schedule runs) and the date comparison, which needs `TODAY()`, lives in a Decision. The same restriction is why the earlier `{!ServiceEndDate}` formula-resource reference failed.
+
+**Activation by deploy is currently blocked.** `enableFlowDeployAsActiveEnabled` was off, so `sf project deploy` accepted a flow with `<status>Active</status>`, reported **Succeeded**, and silently left it Draft with no scheduled job — a green deploy that did not do what the metadata said. That preference is now enabled from `force-app/main/default/settings/Flow.settings-meta.xml`.
+
+With it on, deploying an active flow to production runs Apex tests, and the org has **3 pre-existing failures in `IWBRoomDesignationTest`** (8 tests, 3 fail standalone with "Sugati replaced the hotel copy while populating the room" — unrelated to anything in this branch). Restricting to passing classes with `RunSpecifiedTests` then fails the org-wide 75% coverage gate, with no component error and no test failure reported. So the sweep's metadata is Active in `force-app/` but the org has not accepted it yet. **Fixing `IWBRoomDesignationTest` is the prerequisite.**
+
+The other three flows were activated through the Tooling API before this preference existed, so they are Active in the org while their metadata still says Draft. That keeps `force-app/` deployable; the sweep is the only component that currently fails a full deploy.
 
 Open: Booking Date (`sugati__O_Booking_Date__c`) set on only 5 of ~1,150 trips — Flow should stamp it at Contract Signed.
 

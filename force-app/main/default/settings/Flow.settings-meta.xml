@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Enables "Deploy processes and flows as active" (CLAUDE.md rule 4).
+
+  Why this is here: with the preference off, `sf project deploy` accepts a flow whose
+  status is Active, reports Succeeded, and silently leaves it Draft with no scheduled job.
+  A green deploy that did not do what the metadata asked is worse than a failure, and it
+  forced flow activation to happen by hand in Setup, which rule 1 rules out.
+
+  Turning it on means a deploy can now activate a flow directly, so flow status in
+  force-app/ is authoritative. Review the <status> element in any flow change accordingly.
+-->
+<FlowSettings xmlns="http://soap.sforce.com/2006/04/metadata">
+    <enableFlowDeployAsActiveEnabled>true</enableFlowDeployAsActiveEnabled>
+</FlowSettings>

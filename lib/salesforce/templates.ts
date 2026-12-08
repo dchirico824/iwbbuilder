@@ -43,7 +43,15 @@ const LINE_FIELDS = `Id, sugati__SB_Day__c, sugati__SB_Order__c, RecordType.Name
    sugati__SB_Where_to_go__c, sugati__SB_Where_to_go__r.Name, sugati__SB_Itinerary_Title__c,
    sugati__SB_Night__c, sugati__S_SB_Option_Number__c, sugati__S_SB_Supplier_Booking_Choice__c`
 
-/** The templates a builder may start from: flagged as a template AND published. */
+/**
+ * The templates a builder may start from: flagged as a template, published, and actually
+ * buildable.
+ *
+ * Buildable means at least one line carries a Where to go, because the Build tab copies a
+ * template city block by city block. "Hidden Gems Sample Template" has 36 lines and not one
+ * has a city, so it would offer an empty city picker. Peter's call (Dec 8 2026): hide such
+ * templates rather than show a "no cities" message.
+ */
 export async function listLiveTemplates(client: SalesforceClient): Promise<TemplateSummary[]> {
   const rows = await client.soql<Record<string, unknown>>(
     `SELECT Id, Name, sugati__O_Nights__c
@@ -51,11 +59,26 @@ export async function listLiveTemplates(client: SalesforceClient): Promise<Templ
      WHERE sugati__O_Is_Template__c = true AND sugati__O_Template_Live__c = true
      ORDER BY Name`,
   )
-  return rows.map((row) => ({
-    id: row.Id as string,
-    name: row.Name as string,
-    nights: (row.sugati__O_Nights__c as number) ?? null,
-  }))
+  if (rows.length === 0) return []
+
+  // One aggregate query rather than one per template.
+  const ids = rows.map((row) => soqlString(row.Id as string)).join(',')
+  const withCities = await client.soql<Record<string, unknown>>(
+    `SELECT sugati__SB_Opportunity__c
+     FROM sugati__Supplier_Booking__c
+     WHERE sugati__SB_Opportunity__c IN (${ids})
+       AND sugati__SB_Where_to_go__c != null
+     GROUP BY sugati__SB_Opportunity__c`,
+  )
+  const buildable = new Set(withCities.map((row) => row.sugati__SB_Opportunity__c as string))
+
+  return rows
+    .filter((row) => buildable.has(row.Id as string))
+    .map((row) => ({
+      id: row.Id as string,
+      name: row.Name as string,
+      nights: (row.sugati__O_Nights__c as number) ?? null,
+    }))
 }
 
 function toLine(row: Record<string, unknown>): TemplateLine {

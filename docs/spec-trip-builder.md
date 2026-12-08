@@ -71,15 +71,23 @@ Live templates: 114–335 lines each (Venice/Verona/Milan… 335; Rome/Florence/
 | Rome Amalfi | 114 | 1 |
 | **Hidden Gems Sample** | **36** | **36 — no line has a city at all** |
 
-Two consequences for the Build tab: copying a template city block by city block would silently drop those lines, so `loadCitylessLines()` surfaces them separately; and "Hidden Gems Sample Template" yields no city blocks whatsoever, so the UI needs to say so rather than render an empty picker. Whether that template is meant to be buildable is a question for Derek.
+Two consequences for the Build tab. Copying a template city block by city block would silently drop the cityless lines, so `loadCitylessLines()` surfaces them separately.
+
+**Decision (Peter, Dec 8 2026): ignore "Hidden Gems Sample Template".** It is hidden from the template picker rather than shown with a "no cities" message. `listLiveTemplates()` offers only templates with at least one line carrying a Where to go, so this generalises to any future template in the same state.
 
 ## Open questions
 
 | # | Question | Owner |
 |---|---|---|
-| 1 | Use empty `Quality__c` to mark "IWB top pick"? | Derek |
 | 2 | Does swapping Option Number make that line "included" in planner, pricing and Journey? | Phase 0 — planner half still outstanding. Sugati stamps Option Number 1 on every line including a second option in the same choice group, so the app numbers options itself (`nextOptionNumber`) |
 | 3 | Option with no cost: show "included" or no price difference? | Derek |
 | 4 | ≈295 untagged Rome activities need Excursion Categories | IWB team |
 | 5 | Which field orders lines within a day? | **Answered (phase 0).** `sugati__SB_Order__c` — a trip-wide creation counter running 1..N across all days, not restarting per day and not unique (on a 118-line trip the value 1 appears on both day 3 and day 9). The planner assigns it; API inserts leave it null. The app stamps `max+1` in `lib/salesforce/stamping.ts` |
 | 6 | Allow day trips across cities? | Derek |
+
+## Decisions (Dec 8 2026)
+
+| # | Decision |
+|---|---|
+| 5 | **Quality fields are not used for now.** `Quality__c` on Activity and `Quality_Score__c` on Supplier are not read, and the library lists show no grades or "top pick" badges. `qualityScore` has been dropped from the stay query, the `Stay` type and the UI. Star rating (`S_Rating__c`) stays — it is the property's own rating, not a grade IWB assigns |
+| 6 | **Templates with no city data are hidden** from the picker rather than shown as unbuildable (see Template facts above) |

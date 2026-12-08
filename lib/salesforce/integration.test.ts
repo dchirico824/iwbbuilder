@@ -148,30 +148,33 @@ describe.skipIf(!RUN)('salesforce integration', () => {
     expect(line.Needs_Research__c).toBe(true)
   }, 60_000)
 
-  it('loads a live template one city block at a time', async () => {
+  it('hides templates with no cities from the picker', async () => {
     const templates = await listLiveTemplates(client)
     expect(templates.length).toBeGreaterThan(0)
 
-    // Not templates[0]: the alphabetically first live template is a sample whose lines carry
-    // no Where to go at all, so it legitimately yields no city blocks. Pick one with cities.
-    let chosen: { id: string; name: string } | undefined
-    let cities: Awaited<ReturnType<typeof listTemplateCities>> = []
-    for (const template of templates) {
-      const found = await listTemplateCities(client, template.id)
-      if (found.length > 0) {
-        chosen = template
-        cities = found
-        break
-      }
-    }
-    expect(chosen, 'no live template has any city data').toBeDefined()
+    // Peter's call Dec 8 2026: a template whose lines carry no Where to go cannot be built
+    // city block by city block, so it is hidden rather than shown with a "no cities" message.
+    expect(templates.map((t) => t.name)).not.toContain('Hidden Gems Sample Template')
 
-    const block = await loadCityBlock(client, chosen!.id, cities[0].whereToGoId)
+    // Everything still offered must actually have city data.
+    for (const template of templates) {
+      const cities = await listTemplateCities(client, template.id)
+      expect(cities.length, `${template.name} is offered but has no cities`).toBeGreaterThan(0)
+    }
+  }, 180_000)
+
+  it('loads a live template one city block at a time', async () => {
+    const templates = await listLiveTemplates(client)
+    const chosen = templates[0]
+    const cities = await listTemplateCities(client, chosen.id)
+    expect(cities.length).toBeGreaterThan(0)
+
+    const block = await loadCityBlock(client, chosen.id, cities[0].whereToGoId)
     expect(block.lines.length).toBe(cities[0].lineCount)
     // The whole point: a block is a fraction of a 114-335 line template.
     expect(block.lines.every((line) => line.whereToGoId === cities[0].whereToGoId)).toBe(true)
     console.log(
-      `template "${chosen!.name}": ${cities.length} cities, first block ${block.whereToGoName} = ${block.lines.length} lines`,
+      `template "${chosen.name}": ${cities.length} cities, first block ${block.whereToGoName} = ${block.lines.length} lines`,
     )
   }, 180_000)
 
@@ -198,5 +201,9 @@ describe.skipIf(!RUN)('salesforce integration', () => {
     const stays = await listStays(client, ROME)
     expect(stays.length).toBeGreaterThan(0)
     expect(stays.every((stay) => stay.name.length > 0)).toBe(true)
+
+    // Quality grades are not used for now (Peter, Dec 8 2026): no grade or top-pick field
+    // should reach the library list.
+    expect(stays.every((stay) => !('qualityScore' in stay))).toBe(true)
   }, 60_000)
 })

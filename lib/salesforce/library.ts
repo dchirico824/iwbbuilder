@@ -22,8 +22,6 @@ export interface Stay {
    * BE_Operating_Region__c, which is what the stay list shows instead.
    */
   region: string | null
-  /** Quality_Score__c on Supplier. Candidate for Derek's "IWB top pick" (spec open question #1). */
-  qualityScore: string | null
   /** Free-text partner/recommendation label the IWB team maintains. */
   recommendedLabel: string | null
 }
@@ -54,7 +52,7 @@ function splitMultipicklist(value: unknown): string[] {
 /** Hotels and apartments in a city, best-rated first. */
 export async function listStays(client: SalesforceClient, whereToGoId: string): Promise<Stay[]> {
   const rows = await client.soql<Record<string, unknown>>(
-    `SELECT Id, Name, sugati__S_Rating__c, BE_Operating_Region__c, Quality_Score__c, sugati__S_S_Recommended_Label__c
+    `SELECT Id, Name, sugati__S_Rating__c, BE_Operating_Region__c, sugati__S_S_Recommended_Label__c
      FROM sugati__Supplier__c
      WHERE sugati__S_Where_to_go__c = ${soqlString(whereToGoId)}
        AND RecordType.Name IN (${quoteList(STAY_RECORD_TYPES)})
@@ -65,7 +63,6 @@ export async function listStays(client: SalesforceClient, whereToGoId: string): 
     name: row.Name as string,
     rating: (row.sugati__S_Rating__c as string) ?? null,
     region: (row.BE_Operating_Region__c as string) ?? null,
-    qualityScore: (row.Quality_Score__c as string) ?? null,
     recommendedLabel: (row.sugati__S_S_Recommended_Label__c as string) ?? null,
   }))
 }
