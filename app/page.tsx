@@ -1,12 +1,11 @@
 import { listLiveTemplates } from '@/lib/salesforce/templates'
-import { createClient } from '@/lib/salesforce/client'
 import { getSession } from '@/lib/auth/session'
 
 export const dynamic = 'force-dynamic'
 
 export default async function HomePage() {
   const session = await getSession()
-  const templates = await listLiveTemplates(createClient())
+  const templates = await listLiveTemplates(session.sf)
 
   return (
     <main className="mx-auto max-w-3xl p-8">

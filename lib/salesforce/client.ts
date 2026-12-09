@@ -1,10 +1,17 @@
 /**
  * Thin Salesforce REST client. Every read and write in the app goes through here.
+ *
+ * Acts as a **specific Salesforce user** (decision #3). The token comes from the per-user
+ * JWT exchange in `jwt.ts`, so queries and writes are subject to that user's permissions,
+ * sharing and field-level security — there is no shared admin connection.
+ *
+ * `createClient()` with no argument acts as the dev/script user (`DEV_LOGIN_AS`, or
+ * `SF_USERNAME` locally). Request paths should pass the signed-in username instead, which
+ * `getSession()` in lib/auth/session.ts does for them.
  */
 
-import { credentialsFromEnv, getSession, type SalesforceCredentials } from './auth'
-
-const API_VERSION = 'v68.0'
+import { getEnv } from '../env'
+import { getSfSession, SfAuthError } from './jwt'
 
 export interface SalesforceClient {
   soql<T>(query: string): Promise<T[]>
@@ -12,7 +19,7 @@ export interface SalesforceClient {
   update(sobject: string, id: string, fields: Record<string, unknown>): Promise<void>
 }
 
-class SalesforceError extends Error {
+export class SalesforceError extends Error {
   constructor(
     message: string,
     readonly status: number,
@@ -23,9 +30,18 @@ class SalesforceError extends Error {
   }
 }
 
-export function createClient(credentials: SalesforceCredentials = credentialsFromEnv()): SalesforceClient {
+export function createClient(username?: string): SalesforceClient {
+  const env = getEnv()
+  const actAs = username ?? env.DEV_LOGIN_AS
+  if (!actAs) {
+    throw new SfAuthError(
+      'config',
+      'No Salesforce user to act as. Sign in, or set DEV_LOGIN_AS (or SF_USERNAME) for scripts.',
+    )
+  }
+
   async function call(method: string, path: string, body?: unknown): Promise<unknown> {
-    const session = await getSession(credentials)
+    const session = await getSfSession(env, actAs!)
     const response = await fetch(`${session.instanceUrl}${path}`, {
       method,
       headers: {
@@ -48,10 +64,12 @@ export function createClient(credentials: SalesforceCredentials = credentialsFro
     return parsed
   }
 
+  const api = `/services/data/${env.SF_API_VERSION}`
+
   return {
     /** Runs SOQL, following pagination, with Salesforce's `attributes` noise stripped. */
     async soql<T>(query: string): Promise<T[]> {
-      let path = `/services/data/${API_VERSION}/query?q=${encodeURIComponent(query)}`
+      let path = `${api}/query?q=${encodeURIComponent(query)}`
       const records: T[] = []
       for (;;) {
         const page = (await call('GET', path)) as {
@@ -70,14 +88,12 @@ export function createClient(credentials: SalesforceCredentials = credentialsFro
     },
 
     async create(sobject, fields) {
-      const result = (await call('POST', `/services/data/${API_VERSION}/sobjects/${sobject}`, fields)) as {
-        id: string
-      }
+      const result = (await call('POST', `${api}/sobjects/${sobject}`, fields)) as { id: string }
       return result.id
     },
 
     async update(sobject, id, fields) {
-      await call('PATCH', `/services/data/${API_VERSION}/sobjects/${sobject}/${id}`, fields)
+      await call('PATCH', `${api}/sobjects/${sobject}/${id}`, fields)
     },
   }
 }

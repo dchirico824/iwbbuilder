@@ -1,4 +1,4 @@
-import { createClient, soqlString } from '@/lib/salesforce/client'
+import { soqlString } from '@/lib/salesforce/client'
 import { getSession } from '@/lib/auth/session'
 
 export const dynamic = 'force-dynamic'
@@ -23,10 +23,10 @@ interface PreviewLine {
  * Flow change, not a change here; this page deliberately shows what the client would see.
  */
 export default async function PreviewPage({ params }: { params: Promise<{ id: string }> }) {
-  await getSession()
+  const session = await getSession()
   const { id } = await params
 
-  const lines = await createClient().soql<PreviewLine>(
+  const lines = await session.sf.soql<PreviewLine>(
     `SELECT Id, sugati__SB_Day__c, sugati__SB_Itinerary_Title__c,
             sugati__SB_Itinerary_At_A_Glance__c, sugati__SB_Itinerary_Description__c
      FROM sugati__Supplier_Booking__c

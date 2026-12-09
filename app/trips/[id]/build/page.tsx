@@ -1,4 +1,3 @@
-import { createClient } from '@/lib/salesforce/client'
 import { getSession } from '@/lib/auth/session'
 import { listCities, listStays, listTransfers, listRecommendations } from '@/lib/salesforce/library'
 import { loadTripLines, type TemplateLine } from '@/lib/salesforce/templates'
@@ -22,11 +21,11 @@ export default async function BuildPage({
   params: Promise<{ id: string }>
   searchParams: Promise<{ city?: string }>
 }) {
-  await getSession()
+  const session = await getSession()
   const { id } = await params
   const { city } = await searchParams
 
-  const client = createClient()
+  const client = session.sf
   const [lines, cities] = await Promise.all([loadTripLines(client, id), listCities(client)])
 
   // The library only loads once a city is chosen — there is no useful "all cities" list.

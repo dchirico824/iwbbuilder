@@ -16,7 +16,8 @@ One web app for Italy With Bella staff: the **task app** (Italian team booking q
 ## Stack
 
 - Next.js (App Router) + TypeScript + Tailwind, deployed to Cloudflare Workers via OpenNext (same pattern as Peter's Culture portal)
-- Sessions in Cloudflare KV. **No app database** — all business data in Salesforce
+- Auth.js (Google) with JWT cookie sessions; Salesforce access tokens cached per user in Cloudflare KV. **No app database** — all business data in Salesforce
+- Roles: `lib/config/roles.ts` (draft mapping — IWB users are all System Administrators with no Salesforce role). UI strings: `lib/i18n/`
 - Salesforce metadata (Flows, validation rules, fields) in `force-app/`, deployed with `sf project deploy start --target-org iwb`
 
 ## Salesforce org
@@ -47,3 +48,4 @@ One web app for Italy With Bella staff: the **task app** (Italian team booking q
 | `docs/spec-trip-builder.md` | Trip Builder design + decisions |
 | `docs/roles.md` | Roles → views → what each role sees |
 | `docs/salesforce-auth.md` | External Client App + JWT setup |
+| `docs/setup.md` | Run locally, deploy to Cloudflare, Google OAuth client |
