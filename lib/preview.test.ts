@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { buildPreview, safeHtml, type PreviewLine } from './preview'
+import { buildPreview, buildRecommendations, safeHtml, type PreviewLine } from './preview'
 
 let seq = 0
 function line(type: string, extra: Partial<PreviewLine> = {}): PreviewLine {
@@ -27,6 +27,7 @@ function line(type: string, extra: Partial<PreviewLine> = {}): PreviewLine {
     title: null,
     description: null,
     atAGlance: null,
+    hideDayByDay: false,
     bookingNote: null,
     fromTime: null,
     needsResearch: false,
@@ -82,5 +83,33 @@ describe('safeHtml', () => {
     const dirty = '<p onclick="x()">Hi <b>there</b></p><script>alert(1)</script><a href="javascript:alert(1)">l</a><img src=x onerror=alert(1)>'
     expect(safeHtml(dirty)).toBe('<p>Hi <b>there</b></p><a href="#">l</a><img src=x>')
     expect(safeHtml(null)).toBe('')
+  })
+})
+
+describe('recommendations (shown, but not day by day)', () => {
+  it('keeps them out of the days and groups them by city and first tag', () => {
+    seq = 0
+    const pool = [
+      line('Recommendation', { day: 1, hideDayByDay: true, activityId: 'A1', activityName: 'Roscioli', activityTags: 'Lunch, Dinner', activityNeighborhood: 'Campo' }),
+      line('Recommendation', { day: 1, hideDayByDay: true, activityId: 'A2', activityName: 'Pantheon', activityTags: 'Attraction' }),
+      line('Recommendation', { day: 1, hideDayByDay: true, activityId: 'A3', activityName: 'Da Enzo', activityTags: 'Lunch' }),
+      line('Recommendation', { day: 1, hideDayByDay: true, activityId: 'A4', activityName: 'Franco’s Bar', activityTags: 'Aperitivo', whereToGoName: 'Positano' }),
+    ]
+    const flight = line('Int Flight', { day: 1, title: 'International flight' })
+    const days = buildPreview([...pool, flight])
+    expect(days).toHaveLength(1)
+    expect(days[0].items.map((i) => ('title' in i ? i.title : i.type))).toEqual(['International flight'])
+    expect(buildRecommendations([...pool, flight])).toEqual([
+      { city: 'Rome', topic: 'Lunch', places: [{ name: 'Roscioli', neighborhood: 'Campo' }, { name: 'Da Enzo', neighborhood: null }] },
+      { city: 'Rome', topic: 'Attraction', places: [{ name: 'Pantheon', neighborhood: null }] },
+      { city: 'Positano', topic: 'Aperitivo', places: [{ name: 'Franco’s Bar', neighborhood: null }] },
+    ])
+  })
+
+  it('a trip with only the recommendation pool has no days but has recommendations', () => {
+    seq = 0
+    const pool = [line('Recommendation', { day: 1, hideDayByDay: true, activityId: 'A1', activityName: 'Roscioli', activityTags: 'Lunch' })]
+    expect(buildPreview(pool)).toEqual([])
+    expect(buildRecommendations(pool)).toHaveLength(1)
   })
 })

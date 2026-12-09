@@ -222,6 +222,12 @@ export const en = {
     readOnly: 'Client preview: what the traveller sees. Nothing here is editable.',
     alternative: 'Alternative',
     empty: 'Nothing to show yet.',
+    emptyTitle: 'No client-visible lines yet',
+    emptyHint: 'Lay the days out on the Build tab, and the day-by-day itinerary appears here.',
+    emptyOnlyRecommendations: 'This trip has only recommendations so far (below). The day-by-day itinerary appears once the days are built on the Build tab.',
+    recommendationsTitle: 'Recommendations',
+    recommendationsHint: 'Shown to the client in its own section, not on a day.',
+    moreIdeas: 'More ideas',
     ideas: (kind: string, city: string | null) => {
       const what = { lunch: 'Lunch ideas', drinks: 'Aperitivo ideas', gelato: 'Recommendations', dinner: 'Dinner ideas' }[kind] ?? 'Ideas'
       return city ? `${what} in ${city}` : what

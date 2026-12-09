@@ -226,6 +226,12 @@ export const it: Strings = {
     readOnly: 'Anteprima cliente: ciò che vede il viaggiatore. Qui non si modifica nulla.',
     alternative: 'Alternativa',
     empty: 'Ancora niente da mostrare.',
+    emptyTitle: 'Ancora nessuna riga visibile al cliente',
+    emptyHint: 'Crea i giorni nella scheda Costruzione e qui compare l’itinerario giorno per giorno.',
+    emptyOnlyRecommendations: 'Per ora il viaggio ha solo consigli (sotto). L’itinerario giorno per giorno compare quando i giorni sono creati nella scheda Costruzione.',
+    recommendationsTitle: 'Consigli',
+    recommendationsHint: 'Mostrati al cliente in una sezione a parte, non in un giorno.',
+    moreIdeas: 'Altre idee',
     ideas: (kind: string, city: string | null) => {
       const what = { lunch: 'Idee per il pranzo', drinks: "Idee per l'aperitivo", gelato: 'Consigli', dinner: 'Idee per la cena' }[kind] ?? 'Idee'
       return city ? `${what} a ${city}` : what

@@ -13,12 +13,15 @@ export async function loadDayLines(client: SalesforceClient, tripId: string): Pr
   return queryLines(client, tripId, '')
 }
 
-/** What the client sees: Show in Itinerary on, Hide In Itinerary Day By Day off (step 5 preview). */
+/**
+ * What the client sees: Show in Itinerary on. Lines with Hide In Itinerary Day By Day on are
+ * still the client's (Journey lists them under Recommendations), so they come too, flagged.
+ */
 export async function loadPreviewLines(client: SalesforceClient, tripId: string): Promise<PreviewLine[]> {
   return queryLines(
     client,
     tripId,
-    'AND sugati__SB_Show_in_Itinerary__c = true AND sugati__SB_Hide_In_Itinerary_Day_By_Day__c = false',
+    'AND sugati__SB_Show_in_Itinerary__c = true',
   )
 }
 
@@ -27,7 +30,7 @@ async function queryLines(client: SalesforceClient, tripId: string, extraWhere: 
     `SELECT Id, sugati__SB_Day__c, sugati__SB_Order__c, RecordTypeId, RecordType.Name,
        sugati__SB_Where_to_go__c, sugati__SB_Where_to_go__r.Name, sugati__SB_Supplier__c, sugati__SB_Supplier__r.Name,
        sugati__SB_What_to_do__c, sugati__SB_What_to_do__r.Name, sugati__SB_What_to_do__r.Labels_Tags__c,
-       sugati__SB_What_to_do__r.Neighborhood__c, sugati__SB_Itinerary_At_A_Glance__c,
+       sugati__SB_What_to_do__r.Neighborhood__c, sugati__SB_Itinerary_At_A_Glance__c, sugati__SB_Hide_In_Itinerary_Day_By_Day__c,
        sugati__SB_Night__c, sugati__SB_From_Date__c, sugati__SB_To_Date__c,
        sugati__S_SB_Supplier_Booking_Choice__c, sugati__S_SB_Option_Number__c,
        sugati__SB_Itinerary_Title__c, sugati__SB_Itinerary_Description__c, Booking_Note__c, sugati__S_SB_From_Time__c,
@@ -51,6 +54,7 @@ async function queryLines(client: SalesforceClient, tripId: string, extraWhere: 
     activityName: name(row, 'sugati__SB_What_to_do__r'),
     activityNeighborhood: ((row.sugati__SB_What_to_do__r as { Neighborhood__c?: string } | null)?.Neighborhood__c as string) ?? null,
     atAGlance: (row.sugati__SB_Itinerary_At_A_Glance__c as string) ?? null,
+    hideDayByDay: Boolean(row.sugati__SB_Hide_In_Itinerary_Day_By_Day__c),
     activityTags: ((row.sugati__SB_What_to_do__r as { Labels_Tags__c?: string } | null)?.Labels_Tags__c as string) ?? null,
     nights: (row.sugati__SB_Night__c as number) ?? null,
     fromDate: (row.sugati__SB_From_Date__c as string) ?? null,

@@ -364,3 +364,13 @@ Found in Peter's demo: "Build days" made only Day 1, then stopped silently; late
 Measured on the Venice Verona Milan La Morra Santa Margherita template (335 lines, 15 days): **10 subrequests**
 for the whole build (8 queries, 2 inserts of up to 200), all 335 lines created, every day's count equal to the
 template's. Errors from bulk calls now name the real record and field instead of "rolled back".
+### Recommendations section (Dec 9 2026)
+
+The demo's Preview looked blank: the trip only had Day 1 lines, and those are the templates' recommendation
+pool (every city's places, 237 on the Venice template), which carry **Hide In Itinerary Day By Day = true**.
+The preview showed only day-by-day lines, so it had nothing but a one-line "Nothing to show yet."
+
+Now: day by day as before (`buildPreview`, hidden lines excluded), plus a **Recommendations** section
+(`buildRecommendations`) for lines with Show in Itinerary on and Hide In Itinerary Day By Day on, grouped by
+city, then by the place's first tag ("Milan → Museum"). An empty trip, or one with only recommendations, gets
+a clear message saying why and what to do. Venice template: 15 days, 98 day items, 228 places in 61 groups.

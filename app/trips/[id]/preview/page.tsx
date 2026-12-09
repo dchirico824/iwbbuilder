@@ -1,7 +1,7 @@
 import { getSession } from '@/lib/auth/session'
 import { loadPreviewLines } from '@/lib/salesforce/day-lines'
 import { getTripHeader, listTravellers } from '@/lib/salesforce/trip'
-import { buildPreview, safeHtml, type PreviewItem } from '@/lib/preview'
+import { buildPreview, buildRecommendations, safeHtml, type PreviewItem } from '@/lib/preview'
 import { strings } from '@/lib/i18n'
 
 export const dynamic = 'force-dynamic'
@@ -9,8 +9,9 @@ export const dynamic = 'force-dynamic'
 /**
  * Client preview (step 5) — the Journey-style view the team used to get from Travefy.
  *
- * Read-only: it shows only lines with Show in Itinerary on and Hide In Itinerary Day By Day
- * off, as the real client view does, and writes nothing. Alternatives are named, never
+ * Read-only: it shows only lines with Show in Itinerary on, as the client view does: day by
+ * day, plus a Recommendations section for those with Hide In Itinerary Day By Day on (every
+ * city's places, parked on day 1 by the templates). Writes nothing. Alternatives are named, never
  * priced (decision 16).
  *
  * The itinerary title can be stale after a date change — phase 0 found that
@@ -27,6 +28,7 @@ export default async function PreviewPage({ params }: { params: Promise<{ id: st
     loadPreviewLines(session.sf, id),
   ])
   const days = buildPreview(lines)
+  const recommendations = buildRecommendations(lines)
   const names = travellers.map((p) => p.firstName || p.fullName).filter(Boolean)
 
   return (
@@ -61,7 +63,38 @@ export default async function PreviewPage({ params }: { params: Promise<{ id: st
         </section>
       ))}
 
-      {days.length === 0 && <p className="mt-8 text-sm text-iwb-charcoal/70">{t.empty}</p>}
+      {days.length === 0 && (
+        <section className="mt-8 rounded-3xl border border-dashed border-iwb-sand bg-white px-6 py-8 text-center">
+          <h2 className="font-display text-lg text-iwb-green">{t.emptyTitle}</h2>
+          <p className="mt-2 text-sm text-iwb-charcoal/70">
+            {recommendations.length > 0 ? t.emptyOnlyRecommendations : t.emptyHint}
+          </p>
+        </section>
+      )}
+
+      {recommendations.length > 0 && (
+        <section className="mt-12">
+          <h2 className="font-display text-xl text-iwb-green">{t.recommendationsTitle}</h2>
+          <p className="mt-1 text-sm text-iwb-charcoal/70">{t.recommendationsHint}</p>
+          <div className="mt-4 space-y-3">
+            {recommendations.map((group, index) => (
+              <article key={index} className="rounded-2xl bg-iwb-canvas px-5 py-4">
+                <h3 className="font-display text-sm text-iwb-green">
+                  {[group.city, group.topic ?? t.moreIdeas].filter(Boolean).join(' → ')}
+                </h3>
+                <ul className="mt-2 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
+                  {group.places.map((place, i) => (
+                    <li key={i}>
+                      {place.name}
+                      {place.neighborhood && <span className="text-iwb-charcoal/60"> · {place.neighborhood}</span>}
+                    </li>
+                  ))}
+                </ul>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
     </main>
   )
 }

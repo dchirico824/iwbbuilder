@@ -33,13 +33,47 @@ export interface PreviewDay {
 export interface PreviewLine extends DayLine {
   activityNeighborhood: string | null
   atAGlance: string | null
+  /**
+   * Hide In Itinerary Day By Day: shown to the client, but in Journey's Recommendations
+   * section rather than on a day. Templates park every city's places on day 1 this way.
+   */
+  hideDayByDay: boolean
+}
+
+export interface RecommendationGroup {
+  city: string | null
+  /** The place's first tag (Lunch, Aperitivo, Attraction…), or null for untagged places. */
+  topic: string | null
+  places: PreviewPlace[]
+}
+
+/**
+ * Journey's Recommendations section: lines shown to the client but hidden from the day-by-day
+ * itinerary, by city, then by the place's first tag, in the template's order.
+ */
+export function buildRecommendations(lines: readonly PreviewLine[]): RecommendationGroup[] {
+  const groups = new Map<string, RecommendationGroup>()
+  for (const line of lines) {
+    if (!line.hideDayByDay) continue
+    const city = line.whereToGoName ?? null
+    const topic = (line.activityTags ?? '').split(/[,;]/)[0]?.trim() || null
+    const key = `${city ?? ''}|${topic ?? ''}`
+    const group = groups.get(key) ?? { city, topic, places: [] }
+    const name = line.activityName ?? lineLabel(line)
+    if (!group.places.some((p) => p.name === name)) group.places.push({ name, neighborhood: line.activityNeighborhood })
+    groups.set(key, group)
+  }
+  return [...groups.values()]
 }
 
 const textOf = (line: PreviewLine) => line.description || line.atAGlance || null
 
 export function buildPreview(lines: readonly PreviewLine[]): PreviewDay[] {
   const byDay = new Map<number, PreviewLine[]>()
-  for (const line of lines) if (line.day !== null) byDay.set(line.day, [...(byDay.get(line.day) ?? []), line])
+  for (const line of lines) {
+    if (line.day === null || line.hideDayByDay) continue
+    byDay.set(line.day, [...(byDay.get(line.day) ?? []), line])
+  }
 
   return [...byDay.entries()]
     .sort((a, b) => a[0] - b[0])
