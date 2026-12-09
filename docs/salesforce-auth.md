@@ -21,8 +21,8 @@ Set up and verified Dec 7 2026. **No secrets in this file.**
 
 ## Worker flow
 
-1. User signs in with Google (IWB Workspace).
-2. Worker looks up the Salesforce user by email (username/email match).
+1. User signs in with Salesforce (OAuth web server flow, same External Client App). Google SSO is kept but off (`AUTH_PROVIDER=google` turns it on).
+2. Worker takes the Salesforce username from `preferred_username` (Google: the verified email).
 3. Worker signs a JWT (`iss` = consumer key, `sub` = Salesforce username, `aud` as above, `exp` ≤ 3 min) and exchanges it for an access token.
 4. All Salesforce calls run as that user. Cache tokens per user in KV with a short TTL.
 

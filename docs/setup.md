@@ -43,15 +43,29 @@ Sign in → `/api/me` returns your Salesforce name, user Id, role and capabiliti
 npx wrangler login
 npx wrangler kv namespace create SF_TOKENS        # paste the id into wrangler.jsonc
 npx wrangler secret put AUTH_SECRET               # npx auth secret
-npx wrangler secret put AUTH_GOOGLE_ID
-npx wrangler secret put AUTH_GOOGLE_SECRET
-npx wrangler secret put SF_CLIENT_ID
+npx wrangler secret put AUTH_SALESFORCE_ID        # IWB Team App consumer key
+npx wrangler secret put AUTH_SALESFORCE_SECRET    # IWB Team App consumer secret
+npx wrangler secret put SF_CLIENT_ID              # same consumer key (JWT iss)
 Get-Content C:\Users\peter\iwb-keys\server.key -Raw | npx wrangler secret put SF_JWT_PRIVATE_KEY
 npm run deploy
 ```
 
-Then add the custom domain `team.italywithbella.com` to the Worker (Workers → Settings →
-Domains).
+`wrangler.jsonc` declares `team.italywithbella.com` as a Custom Domain, so the deploy creates
+the DNS record and certificate itself (the `italywithbella.com` zone must be on the same
+Cloudflare account).
+
+## Sign-in (decision #5, Dec 8)
+
+Sign-in is a **Salesforce login** through the IWB Team App External Client App while every
+staff member has a licence. Google SSO below is kept in the code and switched on later with
+`AUTH_PROVIDER=google` in `wrangler.jsonc`.
+
+| External Client App → OAuth settings | Value |
+|---|---|
+| Callback URL | `https://team.italywithbella.com/api/auth/callback/salesforce` and `http://localhost:3000/api/auth/callback/salesforce` |
+| Scopes | add `openid`, `profile`, `email` to the existing `api`, `refresh_token` (confirmed missing in production, Dec 9) |
+| Flows | Authorization Code (web server) on, alongside JWT Bearer |
+| Require secret for Web Server Flow | on |
 
 `wrangler.jsonc` ships with `"id": "REPLACE_WITH_KV_ID"` — the KV namespace does not exist
 yet, so a deploy will fail until it is created and the id pasted in.

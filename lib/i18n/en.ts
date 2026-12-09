@@ -47,10 +47,11 @@ export const en = {
     dueDateOwnedBySalesforce: 'Set automatically from the stage',
   },
   auth: {
-    signIn: 'Sign in with Google',
+    signIn: 'Sign in with Salesforce',
+    signInGoogle: 'Sign in with Google',
     signInHelp: 'Use your @italywithbella.com account.',
     noAccess:
-      'Your Google account signed in, but you do not have access to Salesforce data. Ask an admin for the IWB Team App Access permission set.',
+      'You signed in, but you do not have access to Salesforce data. Ask an admin for the IWB Team App Access permission set.',
     wrongDomain: 'Sign in with your @italywithbella.com account.',
     generic: 'Sign-in did not complete. Try again.',
   },

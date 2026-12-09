@@ -27,6 +27,11 @@
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>
+        <field>sugati__Where_to_go__c.IWB_Region__c</field>
+        <editable>true</editable>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
         <field>Opportunity.IWB_Traveler_Flags__c</field>
         <editable>true</editable>
         <readable>true</readable>

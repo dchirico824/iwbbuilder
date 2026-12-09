@@ -1,7 +1,17 @@
 # Copy to .dev.vars for local development. .dev.vars is gitignored (CLAUDE.md rule 6).
 # Deployed, every one of these is a Wrangler secret or a var in wrangler.jsonc.
 
-# --- Google SSO (decision #2) -------------------------------------------------------
+# --- Sign-in (decision #5, Dec 8) ---------------------------------------------------
+# salesforce (default) = Salesforce login through the IWB Team App External Client App.
+# google = Google SSO, kept for after the licence cut.
+AUTH_PROVIDER=salesforce
+AUTH_URL=http://localhost:3000
+# Consumer Key / Consumer Secret of the "IWB Team App" External Client App (OAuth settings).
+AUTH_SALESFORCE_ID=
+AUTH_SALESFORCE_SECRET=
+AUTH_SALESFORCE_ISSUER=https://italy-with-bella.my.salesforce.com
+
+# --- Google SSO (off; decision #5) ---------------------------------------------------
 # Not yet issued: the IWB Workspace OAuth client is still outstanding. Until it exists,
 # leave these blank and use DEV_LOGIN_AS below. See docs/setup.md.
 AUTH_SECRET=

@@ -3,7 +3,8 @@ import { NextResponse } from 'next/server'
 import { auth } from '@/lib/auth/auth'
 
 /**
- * Everything except /login and the auth endpoints requires a Google session.
+ * Everything except /login and the auth endpoints requires a signed-in session
+ * (Salesforce login by default, Google when AUTH_PROVIDER=google).
  *
  * Ported from the `phase-1` branch. The dev bypass is explicitly gated on
  * `NODE_ENV !== 'production'`, so a deploy that is missing its Google credentials fails

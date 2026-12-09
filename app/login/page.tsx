@@ -1,11 +1,11 @@
-import { signIn } from '@/lib/auth/auth'
+import { authProvider, signIn } from '@/lib/auth/auth'
 import { strings } from '@/lib/i18n'
 
 /**
  * Sign-in page. Ported from the `phase-1` branch, rewritten against this app's i18n and
  * Tailwind setup.
  *
- * The two failure cases are told apart deliberately: a wrong Google domain is the user's
+ * The two failure cases are told apart deliberately: a wrong account domain is the user's
  * mistake, while `invalid_app_access` means they signed in fine but lack the Salesforce
  * permission set — which an admin has to fix, and which a generic "sign-in failed" would
  * send them chasing the wrong thing.
@@ -17,6 +17,7 @@ export default async function LoginPage({
 }) {
   const t = strings()
   const { error } = await searchParams
+  const provider = authProvider()
 
   const message =
     error === 'invalid_app_access' || error === 'invalid_grant'
@@ -40,11 +41,11 @@ export default async function LoginPage({
         className="mt-8"
         action={async () => {
           'use server'
-          await signIn('google', { redirectTo: '/' })
+          await signIn(provider, { redirectTo: '/' })
         }}
       >
         <button type="submit" className="w-full rounded bg-stone-900 px-4 py-2 text-sm text-white">
-          {t.auth.signIn}
+          {provider === 'google' ? t.auth.signInGoogle : t.auth.signIn}
         </button>
       </form>
 

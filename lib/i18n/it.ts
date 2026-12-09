@@ -51,10 +51,11 @@ export const it: Strings = {
     dueDateOwnedBySalesforce: 'Impostata automaticamente in base alla fase',
   },
   auth: {
-    signIn: 'Accedi con Google',
+    signIn: 'Accedi con Salesforce',
+    signInGoogle: 'Accedi con Google',
     signInHelp: 'Usa il tuo account @italywithbella.com.',
     noAccess:
-      'Accesso Google riuscito, ma non hai i permessi per i dati Salesforce. Chiedi a un amministratore il permission set IWB Team App Access.',
+      'Accesso riuscito, ma non hai i permessi per i dati Salesforce. Chiedi a un amministratore il permission set IWB Team App Access.',
     wrongDomain: 'Accedi con il tuo account @italywithbella.com.',
     generic: "L'accesso non è andato a buon fine. Riprova.",
   },
