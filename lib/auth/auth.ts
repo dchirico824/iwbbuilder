@@ -35,6 +35,12 @@ const providers =
         Salesforce({
           issuer: salesforceIssuer,
           authorization: { params: { scope: 'openid profile email' } },
+          // The IWB Team App has "require secret" off and PKCE on. Without a secret, Auth.js
+          // would send the literal "undefined" as the password (invalid_client), so sign in
+          // as a public client (PKCE only) until AUTH_SALESFORCE_SECRET is set.
+          ...(process.env.AUTH_SALESFORCE_SECRET
+            ? {}
+            : { client: { token_endpoint_auth_method: 'none' as const } }),
         }),
       ]
 
