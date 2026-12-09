@@ -156,6 +156,7 @@ export const it: Strings = {
     },
     beforeFirstStay: 'Prima del primo soggiorno',
     previous: 'Giorno precedente',
+    dragHint: 'Trascina su un giorno o una riga',
     next: 'Giorno successivo',
     rows: (n: number) => `${n} rig${n === 1 ? 'a' : 'he'}`,
     sugatiLines: (n: number) => `${n} rig${n === 1 ? 'a' : 'he'} Sugati`,

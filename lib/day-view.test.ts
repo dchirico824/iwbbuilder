@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { buildOutline, buildRows, daysWithPlace, hasGlutenFree, kindOf, type DayLine } from './day-view'
+import { buildOutline, buildRows, daysWithPlace, hasGlutenFree, kindOf, reorderKeys, timeBetween, type DayLine } from './day-view'
 
 let seq = 0
 function line(type: string, extra: Partial<DayLine> = {}): DayLine {
@@ -132,5 +132,27 @@ describe('daysWithPlace', () => {
     expect(daysWithPlace(lines, 'A1')).toEqual([2, 4])
     expect(daysWithPlace(lines, 'HOTEL')).toEqual([2])
     expect(daysWithPlace(lines, 'NOPE')).toEqual([])
+  })
+})
+describe('drag and drop helpers', () => {
+  it('reorderKeys puts the dragged row just before the target', () => {
+    expect(reorderKeys(['a', 'b', 'c', 'd'], 'd', 'b')).toEqual(['a', 'd', 'b', 'c'])
+    expect(reorderKeys(['a', 'b', 'c'], 'a', 'c')).toEqual(['b', 'a', 'c'])
+    expect(reorderKeys(['a', 'b'], 'a', 'a')).toEqual(['a', 'b'])
+  })
+
+  it('timeBetween fits a time to the new neighbours', () => {
+    expect(timeBetween('09:00', '12:00')).toBe('10:30')
+    expect(timeBetween('09:00', null)).toBe('09:30')
+    expect(timeBetween(null, '00:10')).toBe('00:00')
+    expect(timeBetween('23:50', null)).toBe('23:59')
+    expect(timeBetween(null, null)).toBeNull()
+  })
+
+  it('rows with a From time sort by it within the day', () => {
+    seq = 0
+    const late = line('Rail', { fromTime: '15:00', order: 1 })
+    const early = line('Private Road Transfer', { fromTime: '09:00', order: 2 })
+    expect(buildRows([late, early], { glutenFree: false }).map((r) => r.kind)).toEqual(['car', 'rail'])
   })
 })

@@ -258,3 +258,9 @@ export async function addLine(tripId: string, slot: Slot, title: string) {
     })
   })
 }
+/** Drag-and-drop reorder of a timed row: its From time follows its new place in the day. */
+export async function setRowTime(tripId: string, lineIds: string[], time: string) {
+  return attempt(tripId, async (client) => {
+    for (const lineId of ids(lineIds)) await updateLineText(client, tripId, lineId, { fromTime: time })
+  })
+}

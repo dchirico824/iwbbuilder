@@ -322,3 +322,16 @@ duplicates: the oldest record).
 | Lunch / aperitivo / gelato / dinner | One more line in that day's row of that type (one line per place). Disabled when the place is already on the day |
 | Stay / transfer | Resolves the day's TBD row; else a **client option** of the row's included line (one stay / one car per slot); else a new row |
 | Experience | Resolves a TBD tour row; else a **new** line (experiences add up rather than replace each other) |
+## Drag and drop (Dec 9 2026, Build tab step 4)
+
+HTML5 drag and drop in `day-view.tsx`; the drops call the same server actions as the buttons.
+
+| Drag | Drop on | Result |
+|---|---|---|
+| A place (City picks) | A day in the outline, or the day card | Added to that day, by the City picks rules (step 3) |
+| A place | A row of the same component | Joins that row: one more place, or a client option of the included stay / transfer / experience |
+| A row | Another row of the same day | Reorders the day (`reorderRows`: one Order per row). A row with a From time gets a time between its new neighbours' times (halfway, or 30 min after / before the only timed neighbour), so time order and position agree (decision 12) |
+| A row | A day in the outline | Moves to that day, any city (decision 13); dates shift with it |
+
+Within a day rows sort by From Date, then From time when both have one, then Order. A client option added
+later now shares its slot's Order instead of taking the next one (`addOption`).

@@ -152,6 +152,7 @@ export const en = {
     },
     beforeFirstStay: 'Before the first stay',
     previous: 'Previous day',
+    dragHint: 'Drag onto a day or a line',
     next: 'Next day',
     rows: (n: number) => `${n} row${n === 1 ? '' : 's'}`,
     sugatiLines: (n: number) => `${n} Sugati line${n === 1 ? '' : 's'}`,

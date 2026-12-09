@@ -106,12 +106,49 @@ const isTbd = (line: DayLine) => /\bTBD\b/i.test(line.supplierName ?? '') || (!l
 const isGlutenFriendly = (line: DayLine) => /gluten|celiac|coeliac/i.test(`${line.activityTags ?? ''} ${line.activityName ?? ''}`)
 
 /** Position within the day: From Date, then Sugati's Order, then creation. */
+/**
+ * Position within the day (decision 12): From Date, then From time when both lines have one,
+ * then Sugati's Order, then creation. Most lines have no time; trains and flights do.
+ */
 function byPosition(a: DayLine, b: DayLine): number {
   return (
     (a.fromDate ?? '').localeCompare(b.fromDate ?? '') ||
+    (a.fromTime && b.fromTime ? a.fromTime.localeCompare(b.fromTime) : 0) ||
     (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER) ||
     compareIds(a.id, b.id)
   )
+}
+
+/** Move `dragged` to just before `target` in a list of row keys (drag-and-drop reorder). */
+export function reorderKeys(keys: readonly string[], dragged: string, target: string): string[] {
+  if (dragged === target || !keys.includes(dragged) || !keys.includes(target)) return [...keys]
+  const rest = keys.filter((key) => key !== dragged)
+  rest.splice(rest.indexOf(target), 0, dragged)
+  return rest
+}
+
+const toMinutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5))
+const fromMinutes = (minutes: number) =>
+  `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
+
+/**
+ * A From time for a timed row dropped between two neighbours, so the time agrees with the new
+ * position: halfway between them, or 30 minutes after / before the only timed neighbour.
+ * Null when neither neighbour has a time (the Order alone then decides).
+ */
+export function timeBetween(previous: string | null, next: string | null): string | null {
+  if (previous && next) {
+    const [a, b] = [toMinutes(previous), toMinutes(next)]
+    return fromMinutes(Math.floor((a + Math.max(a, b)) / 2))
+  }
+  if (previous) return fromMinutes(Math.min(23 * 60 + 59, toMinutes(previous) + 30))
+  if (next) return fromMinutes(Math.max(0, toMinutes(next) - 30))
+  return null
+}
+
+/** The first From time among a row's lines. */
+export function rowTime(row: Row): string | null {
+  return row.lines.find((line) => line.fromTime)?.fromTime ?? null
 }
 
 export function lineLabel(line: DayLine): string {
