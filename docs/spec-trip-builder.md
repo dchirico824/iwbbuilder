@@ -154,17 +154,23 @@ package source, which is why this was established by experiment rather than by r
 included option first and its alternatives afterwards.** Insertion order is the only lever,
 and it exists only at creation time.
 
-**Changing which option is included should happen in the Sugati planner, not the app.** To
-promote option X through the API you would have to delete every line created before it and
-recreate them, which loses:
+**Changing which option is included is not reliably possible at all after the lines exist** —
+not through the API, and not through the planner either (see "The planner cannot move it"
+below). To promote option X through the API you would have to delete every line created
+before it and recreate them, which loses:
 
 - **the prices** — the app cannot rewrite them (`docs/phase0-findings.md`), so the promoted
   line would come back unpriced, which is worse than the problem being solved;
 - booking stage, assignee, notes, confirmation code and task history on every deleted line,
   destroying real booking state if any line has moved past Research.
 
-So a "Make included" button in the Build tab is not safe to build. Get the insertion order
-right the first time.
+So a "Make included" button in the Build tab is not safe to build, and there are no planner
+writes to copy because the planner does not make any. **Get the insertion order right the
+first time**: insert the option that should be included before any of its alternatives.
+
+If a builder changes their mind later, the honest options are to rebuild that choice group
+from scratch while it is still unpriced and unbooked, or to leave the alternative priced and
+accept that the client sees the original as included.
 
 ### Priced alternatives double-count unless excluded
 
@@ -186,6 +192,38 @@ no-price guard in `lib/salesforce/build-save.ts`. But it cannot create a priced 
 the first place, so for app-created options the flag is moot: they are always unpriced, which
 is the correct behaviour anyway. The flag matters for options priced afterwards in Sugati.
 
+### The planner cannot move it either (Dec 9 2026)
+
+The decisive test. Using the planner's own **"Make Option Selections"** on the Rome
+Accommodation group and selecting Donna Camilla:
+
+- **The itinerary still shows Argentina as included.**
+- **Nothing on the trip was written.** Both Supplier Bookings, both Supplier Costs, the choice
+  group and the Opportunity all still carry their previous `LastModifiedDate` — the most
+  recent write to any of them predates the action. Field history on Supplier Booking and
+  Opportunity accounts for every change on this trip, and all of them are ours.
+- The only record touched afterwards was `sugati__Trip_Planner_Preference__c`, which holds UI
+  state: column widths, row height, sort order, pagination. Nothing about options.
+
+Objects swept and unchanged: Supplier Booking, Supplier Cost, Supplier Booking Choice,
+Individual Booking Detail, Price Override, Suggested Supplier Booking, Selected Itinerary
+Content Category, Client Group, Trip Price History.
+
+So there are **no writes for the app to reproduce**. Either the selection does not persist, or
+"Make Option Selections" is not what sets the included option — plausibly it governs which
+options are offered to the client rather than which one is costed in. Either way, the included
+option did not move, and creation order has survived every attempt to change it: Option
+Number, price, a cheaper newer option, and now the planner's own control.
+
+**Treat creation order as immutable once the lines exist.**
+
+### Sugati renumbers options when one is deleted
+
+Noticed in the field history: deleting the option numbered 5 immediately renumbered the
+survivors — Donna Camilla 2 to 1, Argentina 3 to 2 — closing the gap. So Option Number is
+maintained by Sugati as a contiguous sequence, and the app should not assume a number it wrote
+will still be there after an option is removed.
+
 ### Still to confirm by eye
 
 `TEST- Option Number included test` is left in a correctly configured state: Argentina
@@ -194,9 +232,8 @@ is the correct behaviour anyway. The flag matters for options priced afterwards 
 
 1. Whether the `Save €X` line still renders with `Exclude_From_RSP` set — the flag was applied
    on the last reload but the difference line was not separately confirmed.
-2. Whether the Sugati planner offers any way to reassign the included option. If it does, diff
-   the trip afterwards and the writes become known. If it does not, insertion order is the only
-   mechanism that exists and the Build tab must get it right first time.
+2. ~~Whether the Sugati planner offers any way to reassign the included option.~~ **Tested
+   Dec 9 2026 — it did not move it, and wrote nothing.** See above.
 
 ## Open questions
 
