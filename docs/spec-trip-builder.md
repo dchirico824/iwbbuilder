@@ -75,7 +75,7 @@ Two consequences for the Build tab. Copying a template city block by city block 
 
 **Decision (Peter, Dec 8 2026): ignore "Hidden Gems Sample Template".** It is hidden from the template picker rather than shown with a "no cities" message. `listLiveTemplates()` offers only templates with at least one line carrying a Where to go, so this generalises to any future template in the same state.
 
-## Option Number does not decide what is included (Dec 9 2026)
+## What decides the "included" option (Dec 9 2026)
 
 Answers open question #2. Tested on `TEST- Option Number included test` (`006P100000gCxKHIA0`),
 which is left in place: one hotel slot, two options, Hotel A at €1,000 and Hotel B at €2,000.
@@ -94,7 +94,7 @@ Swapping the Option Numbers changed **exactly two fields in the org — the two 
 | Individual Booking Details | none | none | no |
 | Journey | no Supplier Booking field references options; `sugati_journey__Hide_Option_Section__c` unused on all trips | unchanged | no |
 
-### What does decide it: the absence of cost, not a flag
+### What keeps an option out of the trip total: the absence of cost
 
 There is no "included" field anywhere. `Supplier_Booking_Choice__c` holds only Id, Name and
 CurrencyIsoCode — a pure grouping key. `SC_Selected__c` exists, but toggling it moves only
@@ -118,27 +118,91 @@ It would have to **move the money, not the number**: zero the outgoing option's 
 price on the incoming one, and swap Option Numbers for display order.
 
 **The app cannot do that.** Prices written via the API do not price (`docs/phase0-findings.md`)
-— Sugati's costing engine is only reachable through the planner's own save path. So the button
-cannot work from the Build tab as designed. Either it becomes a Sugati-side action, or the
-Build tab swaps display order only and repricing stays with whoever works the trip in Sugati —
-in which case it should not be called "Make included", because it would not be.
+— Sugati's costing engine is only reachable through the planner's own save path.
 
-### Still to confirm by eye (client-facing views render client-side)
+That was written before the itinerary itself was tested. The answer turned out to be simpler
+and more restrictive than "move the money": see below.
 
-On `TEST- Option Number included test`, currently Donna Camilla (€2,000) = option 1 and
-Argentina (€1,000) = option 2, with **both** priced:
+### What the digital itinerary actually uses: creation order (Dec 9 2026)
 
-1. Digital itinerary (`https://italy-with-bella.my.site.com/digitalitinerary/?id=006P100000gCxKH`) —
-   does it mark one as included, and does it show €2,000, €3,000, or a price difference?
-2. The Sugati planner — does it show one option as included, and does its price match the 3,000 in the database?
-3. Highest value: use the planner's own way of making option 2 included, then diff the trip —
-   that gives the exact field writes the button would have to reproduce.
+Tested on the same trip by reloading the client itinerary after each change. The included
+option never moved.
+
+| Test | Included stayed | Rules out |
+|---|---|---|
+| Swap Option Numbers | Argentina | Option Number |
+| Make Argentina the **dearest** (€3,000 vs €2,000) | Argentina | lowest price |
+| Add a third option that is **cheapest (€500) and Option Number 1**, created last | Argentina | price and Option Number together |
+
+Argentina's only remaining distinction is that it was **created first** (lowest Id).
+`SB_Order__c` is null on all of them, and `Supplier_Booking_Choice__c` has no lookup fields at
+all, so there is no "included line" pointer to write either.
+
+**Option Number does one real job: it orders the alternatives.** Moving the third option from
+Option Number 1 to 5 moved it from first alternative to last, even though it was still by far
+the cheapest — so the alternatives sort by Option Number, not by price.
+
+The client view labels the difference signed: `+€1,000.00 per person` when the alternative
+costs more, `Save €1,000.00` when it costs less.
+
+The renderer is `sugati_journey.AlternativeOptionsController`. Its body is `(hidden)` managed
+package source, which is why this was established by experiment rather than by reading it.
+
+### The rule for the Build tab
+
+**The included option is the oldest line in its choice group, so the app must insert the
+included option first and its alternatives afterwards.** Insertion order is the only lever,
+and it exists only at creation time.
+
+**Changing which option is included should happen in the Sugati planner, not the app.** To
+promote option X through the API you would have to delete every line created before it and
+recreate them, which loses:
+
+- **the prices** — the app cannot rewrite them (`docs/phase0-findings.md`), so the promoted
+  line would come back unpriced, which is worse than the problem being solved;
+- booking stage, assignee, notes, confirmation code and task history on every deleted line,
+  destroying real booking state if any line has moved past Research.
+
+So a "Make included" button in the Build tab is not safe to build. Get the insertion order
+right the first time.
+
+### Priced alternatives double-count unless excluded
+
+| Alternative | Client view | Trip `Amount` |
+|---|---|---|
+| Unpriced (what the planner does) | no difference line | correct |
+| Priced | shows `+€X` / `Save €X` | **double-counts** |
+| Priced + `sugati__SB_Exclude_From_RSP__c` | difference line still shown | **correct** |
+
+`sugati__SB_Exclude_From_RSP__c` is the flag, confirmed in isolation: setting it on the
+alternative took `Amount` from 5,000 to 3,000 — exactly removing that line — while the line
+kept its €2,000 sell price. With all alternatives excluded on the three-option version,
+`Amount` was 3,000, the included option alone.
+
+**`sugati__SB_Zero_Sell_Price_For_Tour__c` does nothing to `Amount`**, despite the name.
+
+The app *can* write `Exclude_From_RSP` — it is a plain boolean and not caught by the
+no-price guard in `lib/salesforce/build-save.ts`. But it cannot create a priced alternative in
+the first place, so for app-created options the flag is moot: they are always unpriced, which
+is the correct behaviour anyway. The flag matters for options priced afterwards in Sugati.
+
+### Still to confirm by eye
+
+`TEST- Option Number included test` is left in a correctly configured state: Argentina
+(created first, included, €3,000) and Donna Camilla (alternative, €2,000,
+`Exclude_From_RSP = true`), trip `Amount` = 3,000.
+
+1. Whether the `Save €X` line still renders with `Exclude_From_RSP` set — the flag was applied
+   on the last reload but the difference line was not separately confirmed.
+2. Whether the Sugati planner offers any way to reassign the included option. If it does, diff
+   the trip afterwards and the writes become known. If it does not, insertion order is the only
+   mechanism that exists and the Build tab must get it right first time.
 
 ## Open questions
 
 | # | Question | Owner |
 |---|---|---|
-| 2 | Does swapping Option Number make that line "included" in planner, pricing and Journey? | **Answered (Dec 9 2026): no.** See "Option Number does not decide what is included" below |
+| 2 | Does swapping Option Number make that line "included" in planner, pricing and Journey? | **Answered (Dec 9 2026): no.** Included = the oldest line in the choice group. Option Number only orders the alternatives. See below |
 | 3 | Option with no cost: show "included" or no price difference? | Derek |
 | 4 | ≈295 untagged Rome activities need Excursion Categories | IWB team |
 | 5 | Which field orders lines within a day? | **Answered (phase 0).** `sugati__SB_Order__c` — a trip-wide creation counter running 1..N across all days, not restarting per day and not unique (on a 118-line trip the value 1 appears on both day 3 and day 9). The planner assigns it; API inserts leave it null. The app stamps `max+1` in `lib/salesforce/stamping.ts` |
