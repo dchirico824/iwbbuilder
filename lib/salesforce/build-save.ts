@@ -14,46 +14,15 @@
  */
 
 import { soqlString, type SalesforceClient } from './client'
+import { assertNoPriceFields } from './guards'
 import { SUPPLIER_BOOKING, ensureChoiceGroup, nextOptionNumber, nextOrder } from './stamping'
 
-/** Objects that hold money. The Build tab never touches them. */
-export const FORBIDDEN_OBJECTS = [
-  'sugati__Supplier_Cost__c',
-  'sugati__Individual_Booking_Detail__c',
-  'sugati__Supplier_Cost_Payment__c',
-  'sugati__Price_Breakdown__c',
-] as const
-
-/** Field prefixes that carry money or roll up to it. */
-export const FORBIDDEN_FIELD_PREFIXES = [
-  'sugati__SC_',
-  'sugati__S_SC_',
-  'sugati__S_SB_Total_',
-  'sugati__SB_Total_Margin',
-  'sugati__SB_Cost',
-  'sugati__SB_Sell',
-  'sugati__SB_Marked_Up_Cost',
-  'sugati__SB_Option_Price',
-  'sugati__S_SB_Selling_Price',
-  'sugati__SB_Selling_Price',
-] as const
-
-export class PriceWriteAttemptedError extends Error {
-  constructor(fields: string[]) {
-    super(
-      `Build tab tried to write pricing fields: ${fields.join(', ')}. Pricing stays in Sugati (decision #6); see docs/phase0-findings.md.`,
-    )
-    this.name = 'PriceWriteAttemptedError'
-  }
-}
-
-/** Throws if a payload contains anything price-shaped. Called on every write. */
-export function assertNoPriceFields(fields: Record<string, unknown>): void {
-  const offenders = Object.keys(fields).filter((key) =>
-    FORBIDDEN_FIELD_PREFIXES.some((prefix) => key.startsWith(prefix)),
-  )
-  if (offenders.length > 0) throw new PriceWriteAttemptedError(offenders)
-}
+export {
+  FORBIDDEN_OBJECTS,
+  FORBIDDEN_FIELD_PREFIXES,
+  PriceWriteAttemptedError,
+  assertNoPriceFields,
+} from './guards'
 
 export interface NewLine {
   tripId: string

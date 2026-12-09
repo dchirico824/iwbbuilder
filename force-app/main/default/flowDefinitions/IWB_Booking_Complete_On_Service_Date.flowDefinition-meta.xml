@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Activation for the Booking Complete sweep, done the metadata way.
+
+  The flow itself ships as Draft. Setting <status>Active</status> on a SCHEDULED flow and
+  deploying it fails silently in this org: the deploy reports Failed with no component error,
+  no test failure and no coverage warning, and the version stays Draft. Deploying the same
+  file as Draft succeeds, so the flow shape is fine - it is activation-on-deploy that does
+  not work for scheduled flows here.
+
+  FlowDefinition.activeVersionNumber is the supported way to activate from source, and it
+  keeps activation in the repo rather than as a click in Setup (CLAUDE.md rule 1).
+  Bump this number whenever a new flow version should go live; set it to 0 to deactivate.
+-->
+<FlowDefinition xmlns="http://soap.sforce.com/2006/04/metadata">
+    <activeVersionNumber>3</activeVersionNumber>
+</FlowDefinition>

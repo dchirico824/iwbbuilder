@@ -1,0 +1,55 @@
+/**
+ * English strings. Italian follows (decision #5: every UI string goes through i18n from
+ * day one, EN first, IT later).
+ *
+ * The Italian team are the primary users of the My Work screens, so these are the strings
+ * most likely to need translating first. Keys are grouped by screen.
+ */
+
+export const en = {
+  app: {
+    name: 'IWB Team',
+  },
+  nav: {
+    myWork: 'My Work',
+    trips: 'Trips',
+  },
+  myWork: {
+    title: 'My Work',
+    empty: 'Nothing assigned to you right now.',
+    researchTitle: 'Research',
+    researchEmpty: 'No lines flagged for research.',
+    researchHint: 'Flagged by the trip builder before the contract is signed.',
+    countLabel: (n: number) => `${n} booking${n === 1 ? '' : 's'}`,
+  },
+  buckets: {
+    overdue: 'Overdue',
+    today: 'Due today',
+    thisWeek: 'Next 7 days',
+    later: 'Later',
+    noDate: 'No due date',
+  },
+  booking: {
+    stage: 'Stage',
+    dueDate: 'Due',
+    noDueDate: 'No due date',
+    supplier: 'Supplier',
+    trip: 'Trip',
+    serviceDate: 'Service date',
+    note: 'Note',
+    notePlaceholder: 'Internal note for this booking',
+    contact: 'Supplier contact',
+    finalDetails: 'Final details',
+    needsResearch: 'Needs research',
+    save: 'Save',
+    saving: 'Saving…',
+    // The due date is deliberately read-only: a Salesforce Flow owns it (decision #4).
+    dueDateOwnedBySalesforce: 'Set automatically from the stage',
+  },
+  errors: {
+    notFound: 'That booking could not be found.',
+    saveFailed: 'That change could not be saved.',
+  },
+} as const
+
+export type Strings = typeof en

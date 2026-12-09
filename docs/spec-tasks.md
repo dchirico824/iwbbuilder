@@ -43,7 +43,7 @@ Restaurant booking window: Supplier `BE_Booking_Lead_Time__c` (text, still empty
 | `IWB_Booking_Stage_Due_Date` | After-save on Supplier Booking, fires on `ISCHANGED(Booking_Stage__c)`. The section A table above, one formula per stage | **Active** |
 | `IWB_Stamp_Booking_Date_At_Contract_Signed` | Before-save on Opportunity; stamps `sugati__O_Booking_Date__c` when blank | **Active** |
 | `IWB_Assign_Bookings_At_Contract_Signed` | After-save on Opportunity; assigns from `IWB_Booking_Lane__mdt`. No-op until the lane table has rows | **Active** (no-op) |
-| `IWB_Booking_Complete_On_Service_Date` | Daily scheduled sweep; service date passed → Booking Complete | Metadata Active; **activation blocked, see below** |
+| `IWB_Booking_Complete_On_Service_Date` | Daily scheduled sweep; service date passed → Booking Complete | **Active**, next fire 06:00 UTC daily |
 
 Verified on a throwaway trip with `scripts/verify-phase2a.mjs`: 11/11 stage rules behave as specified, including the two "leave the date alone" cases and the empty-lane no-op.
 
@@ -65,11 +65,15 @@ Every booking whose service date has passed goes to Booking Complete, **includin
 
 **A scheduled flow's start element does not support `filterFormula` at all.** Even `{!$Record.sugati__SB_To_Date__c} < TODAY()` fails with "The formula expression is invalid." The start therefore uses plain `<filters>` (which become the SOQL the schedule runs) and the date comparison, which needs `TODAY()`, lives in a Decision. The same restriction is why the earlier `{!ServiceEndDate}` formula-resource reference failed.
 
-**Activation by deploy is currently blocked.** `enableFlowDeployAsActiveEnabled` was off, so `sf project deploy` accepted a flow with `<status>Active</status>`, reported **Succeeded**, and silently left it Draft with no scheduled job — a green deploy that did not do what the metadata said. That preference is now enabled from `force-app/main/default/settings/Flow.settings-meta.xml`.
+**How flows get activated here.** Setting `<status>Active</status>` on a **scheduled** flow and deploying it fails in this org: the deploy reports Failed with no component error, no test failure and no coverage warning, and the version stays Draft. Deploying the same file as Draft succeeds, so the shape is fine — activation-on-deploy simply does not work for scheduled flows.
 
-With it on, deploying an active flow to production runs Apex tests, and the org has **3 pre-existing failures in `IWBRoomDesignationTest`** (8 tests, 3 fail standalone with "Sugati replaced the hotel copy while populating the room" — unrelated to anything in this branch). Restricting to passing classes with `RunSpecifiedTests` then fails the org-wide 75% coverage gate, with no component error and no test failure reported. So the sweep's metadata is Active in `force-app/` but the org has not accepted it yet. **Fixing `IWBRoomDesignationTest` is the prerequisite.**
+The supported route is `FlowDefinition.activeVersionNumber`, in `force-app/main/default/flowDefinitions/`. Bump that number when a new version should go live; set it to 0 to deactivate. That keeps activation in the repo rather than as a click in Setup (rule 1).
 
-The other three flows were activated through the Tooling API before this preference existed, so they are Active in the org while their metadata still says Draft. That keeps `force-app/` deployable; the sweep is the only component that currently fails a full deploy.
+`enableFlowDeployAsActiveEnabled` is also now on (`force-app/main/default/settings/Flow.settings-meta.xml`). It was off, which was worse than it sounds: `sf project deploy` accepted `<status>Active</status>`, reported **Succeeded**, and silently left the flow Draft.
+
+Two gotchas met on the way: a Decision must carry `<defaultConnectorLabel>` or the version saves as `InvalidDraft`; and deploying an active flow to production needs org-wide Apex coverage ≥75%, which reads 0 until a full `sf apex run test --code-coverage` has populated it (then 92%).
+
+The other three flows were activated through the Tooling API before `flowDefinitions/` existed, so they are Active in the org while their metadata still says Draft.
 
 Open: Booking Date (`sugati__O_Booking_Date__c`) set on only 5 of ~1,150 trips — Flow should stamp it at Contract Signed.
 
@@ -140,3 +144,26 @@ Ad hoc tasks related to a Supplier or nothing (vetting, partner updates). Suppli
 | 5 | Email logging: force send-from-booking or Gmail extension? | Peter + IWB |
 | 6 | Does a booking change update the Journey itinerary live? | Phase 0 (planner half still outstanding) |
 | 7 | Tours with included car service: one booking or two linked? | Derek |
+
+## Phase 2b — My Work (built Dec 9 2026)
+
+The task app's first live screens, against the phase 2a rules.
+
+| Piece | Where |
+|---|---|
+| Queue + research list reads, stage/assignee/note writes | `lib/salesforce/bookings.ts` |
+| Types and the stage list, with no Salesforce client import | `lib/salesforce/booking-types.ts` |
+| Due-date and price write guards, shared with the Build tab | `lib/salesforce/guards.ts` |
+| Overdue / today / next 7 days / later bucketing | `lib/work-buckets.ts` |
+| Screen and drawer | `app/my-work/`, `components/booking-drawer.tsx` |
+| Strings (decision #5) | `lib/i18n/` |
+
+**Salesforce owns the due date, enforced in code.** `setBookingStage` writes `Booking_Stage__c` and nothing else, then re-reads so the booker sees the date the Flow computed rather than an optimistic guess. `assertNoDueDateWrite` throws if any payload contains `Booking_Action_By__c`, so a future change cannot quietly start racing the Flow.
+
+Design calls made along the way, none of which needed new fields:
+
+- **Booking Complete is excluded from the queue.** It is terminal and the daily sweep moves lines there automatically, so including it would bury live work.
+- **"This week" means the next 7 days**, not the calendar week — a booker cares how soon something is due, not which side of a Sunday it falls.
+- **Research is a separate list**, not mixed into the queue, because per section B it is the only work that reaches the Italian team before Contract Signed.
+- **Drawer records are pre-loaded** for the first 50 rows so opening one is instant. A queue is a working list, not a report; past that the drawer should fetch on demand.
+- **Types live in their own module.** Client components need the stage list and the shapes, and importing them from `bookings.ts` dragged the REST client — and `node:fs` — into the browser bundle.

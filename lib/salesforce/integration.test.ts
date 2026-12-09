@@ -20,6 +20,7 @@ import {
   loadTripLines,
 } from './templates'
 import { listStays, listCities } from './library'
+import { getBookingDetail, listMyWork, setBookingStage } from './bookings'
 
 const RUN = process.env.SF_INTEGRATION === '1'
 const RT_TRIP_FIT = '012QH000004O18oYAC'
@@ -193,6 +194,55 @@ describe.skipIf(!RUN)('salesforce integration', () => {
 
     expect(counts.some((c) => c.cityless > 0)).toBe(true)
   }, 180_000)
+
+  it('moves a stage and lets the Flow own the due date', async () => {
+    // Phase 2b's "done when": Book -> Confirm and the due date updates by itself.
+    const lineId = await createLine(client, {
+      tripId,
+      recordTypeId: RT_ACCOMMODATION,
+      day: 3,
+      supplierId: HOTEL_A,
+      whereToGoId: ROME,
+      fromDate: '2027-09-01',
+      toDate: '2027-09-04',
+    })
+
+    const booked = await setBookingStage(client, lineId, 'Book')
+    // Accommodation lead is 90 days, so Book is service date - 90.
+    expect(booked?.stage).toBe('Book')
+    expect(booked?.dueDate).toBe('2027-06-03')
+
+    const confirmed = await setBookingStage(client, lineId, 'Confirm')
+    // Confirm is service date - 30 with no supplier override.
+    expect(confirmed?.stage).toBe('Confirm')
+    expect(confirmed?.dueDate).toBe('2027-08-02')
+
+    // Booking Complete clears it.
+    const done = await setBookingStage(client, lineId, 'Booking Complete')
+    expect(done?.dueDate).toBeNull()
+  }, 120_000)
+
+  it('returns a booking in the assignee queue once assigned', async () => {
+    const [me] = await client.soql<{ Id: string }>(
+      `SELECT Id FROM User WHERE Username = ${soqlString(process.env.SF_USERNAME ?? '')}`,
+    )
+    const lineId = await createLine(client, {
+      tripId,
+      recordTypeId: RT_ACCOMMODATION,
+      day: 4,
+      supplierId: HOTEL_A,
+      whereToGoId: ROME,
+      fromDate: '2027-09-01',
+      toDate: '2027-09-04',
+    })
+    await client.update('sugati__Supplier_Booking__c', lineId, { Booking_Assignee__c: me.Id })
+
+    const queue = await listMyWork(client, me.Id)
+    expect(queue.map((b) => b.id)).toContain(lineId)
+
+    const detail = await getBookingDetail(client, lineId)
+    expect(detail?.supplierName).toContain('Argentina')
+  }, 120_000)
 
   it('lists library places for a city', async () => {
     const cities = await listCities(client)

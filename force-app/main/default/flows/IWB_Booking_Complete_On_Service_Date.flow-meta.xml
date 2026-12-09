@@ -48,7 +48,7 @@ Shape note: a SCHEDULED flow's start element does not support filterFormula at a
         </schedule>
         <triggerType>Scheduled</triggerType>
     </start>
-    <status>Active</status>
+    <status>Draft</status>
 
     <assignments>
         <name>Mark_Complete</name>
