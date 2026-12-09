@@ -1,50 +1,93 @@
 /**
  * Who is using the app.
  *
- * Google SSO is decision #2 and is NOT built yet — the IWB Workspace OAuth client is still
- * on the "needed from IWB" list in docs/build-plan.md. This module is the single seam where
- * it lands: when the OAuth client arrives, `getSession` starts reading a Cloudflare KV
- * session cookie and resolving the Google email to a Salesforce user, and nothing that
- * imports it has to change.
+ * This replaces the dev stub that stood in for Google SSO. The chain is now real:
+ * Google establishes the email, the email *is* the Salesforce username at IWB, and the
+ * per-user JWT exchange (lib/salesforce/jwt.ts) produces a token that acts as that user.
+ * Authorisation is Salesforce's: no "IWB Team App Access" permission set, no data.
  *
- * Until then it returns a dev user, and refuses to do so outside development so a half-built
- * auth path can never reach production.
+ * `DEV_LOGIN_AS` still bypasses Google locally so scripts and `next dev` work before the
+ * Google OAuth client exists — and it is ignored in production, so a half-configured deploy
+ * cannot fall back to acting as someone.
  */
 
-import { credentialsFromEnv } from '@/lib/salesforce/auth'
+import { redirect } from 'next/navigation'
+
+import { getEnv } from '../env'
+import { createClient, type SalesforceClient } from '../salesforce/client'
+import { SfAuthError } from '../salesforce/jwt'
+import { ROLES, roleFor, type Role, type RoleConfig } from '../config/roles'
+
+export type { Role, RoleConfig }
 
 export interface AppSession {
-  /** Google Workspace email. */
+  /** Google Workspace email, which is also the Salesforce username at IWB. */
   email: string
-  /** Salesforce username the Worker acts as. */
   salesforceUsername: string
-  /** Role from docs/roles.md. Drives which views are shown. */
-  role: AppRole
+  /** Salesforce user Id (005…), once the JWT exchange has run. */
+  salesforceUserId: string
+  name: string
+  role: Role
+  can: RoleConfig['can']
+  /** A client already acting as this user. */
+  sf: SalesforceClient
 }
-
-export type AppRole = 'booker' | 'builder' | 'liaison' | 'insurance' | 'payments' | 'owner'
 
 export class AuthNotConfiguredError extends Error {
   constructor() {
     super(
-      'Google SSO is not configured and dev auth is only allowed in development. Set GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET, or run with NODE_ENV=development.',
+      'No signed-in user and DEV_LOGIN_AS is not available. Configure Google SSO, or set DEV_LOGIN_AS in development.',
     )
     this.name = 'AuthNotConfiguredError'
   }
 }
 
-function devSession(): AppSession {
-  const { subject } = credentialsFromEnv()
-  return {
-    email: process.env.DEV_USER_EMAIL ?? subject,
-    salesforceUsername: subject,
-    // Builder is the role that sees the Build tab, which is what phase 4 is about.
-    role: (process.env.DEV_USER_ROLE as AppRole) ?? 'builder',
-  }
+/**
+ * Google email → Salesforce username.
+ *
+ * At IWB every Salesforce username is the person's @italywithbella.com email, so this is an
+ * identity mapping. If one ever diverges, map it here rather than looking it up with an
+ * admin token — that would reintroduce exactly the shared-admin access decision #3 removes.
+ */
+function salesforceUsernameFor(email: string): string {
+  return email.toLowerCase()
 }
 
 export async function getSession(): Promise<AppSession> {
-  // TODO(phase 1): read the KV-backed session cookie, verify it, map email -> Salesforce user.
-  if (process.env.NODE_ENV === 'development') return devSession()
-  throw new AuthNotConfiguredError()
+  const env = getEnv()
+
+  let email: string | undefined
+  if (process.env.NODE_ENV !== 'production' && env.DEV_LOGIN_AS) {
+    email = env.DEV_LOGIN_AS.toLowerCase()
+  } else {
+    // Imported lazily: pulling NextAuth into scripts and unit tests is unnecessary weight.
+    const { auth } = await import('./auth')
+    const session = await auth()
+    email = session?.user?.email?.toLowerCase()
+  }
+  if (!email) redirect('/login')
+
+  const username = salesforceUsernameFor(email)
+  const sf = createClient(username)
+
+  try {
+    const session = await (await import('../salesforce/jwt')).getSfSession(env, username)
+    const [user] = await sf.soql<{ Name: string }>(
+      `SELECT Name FROM User WHERE Id = '${session.userId}'`,
+    )
+    const role = roleFor(username)
+    return {
+      email,
+      salesforceUsername: username,
+      salesforceUserId: session.userId,
+      name: user?.Name ?? username,
+      role,
+      can: ROLES[role].can,
+      sf,
+    }
+  } catch (error) {
+    // invalid_app_access = authenticated with Google, but no permission set in Salesforce.
+    if (error instanceof SfAuthError) redirect(`/login?error=${encodeURIComponent(error.code)}`)
+    throw error
+  }
 }

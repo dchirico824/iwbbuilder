@@ -3,7 +3,6 @@
 import { revalidatePath } from 'next/cache'
 
 import { getSession } from '@/lib/auth/session'
-import { createClient } from '@/lib/salesforce/client'
 import { setBookingNote, setBookingStage, type BookingStage } from '@/lib/salesforce/bookings'
 
 /**
@@ -13,14 +12,14 @@ import { setBookingNote, setBookingStage, type BookingStage } from '@/lib/salesf
  * computed, rather than guessing it. The app never writes that date itself (decision #4).
  */
 export async function moveStage(bookingId: string, stage: BookingStage) {
-  await getSession()
-  const detail = await setBookingStage(createClient(), bookingId, stage)
+  const session = await getSession()
+  const detail = await setBookingStage(session.sf, bookingId, stage)
   revalidatePath('/my-work')
   return detail
 }
 
 export async function saveNote(bookingId: string, note: string) {
-  await getSession()
-  await setBookingNote(createClient(), bookingId, note)
+  const session = await getSession()
+  await setBookingNote(session.sf, bookingId, note)
   revalidatePath('/my-work')
 }

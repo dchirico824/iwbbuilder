@@ -46,6 +46,14 @@ export const en = {
     // The due date is deliberately read-only: a Salesforce Flow owns it (decision #4).
     dueDateOwnedBySalesforce: 'Set automatically from the stage',
   },
+  auth: {
+    signIn: 'Sign in with Google',
+    signInHelp: 'Use your @italywithbella.com account.',
+    noAccess:
+      'Your Google account signed in, but you do not have access to Salesforce data. Ask an admin for the IWB Team App Access permission set.',
+    wrongDomain: 'Sign in with your @italywithbella.com account.',
+    generic: 'Sign-in did not complete. Try again.',
+  },
   errors: {
     notFound: 'That booking could not be found.',
     saveFailed: 'That change could not be saved.',

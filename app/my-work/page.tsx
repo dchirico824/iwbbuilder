@@ -1,5 +1,5 @@
 import { getSession } from '@/lib/auth/session'
-import { createClient, soqlString } from '@/lib/salesforce/client'
+import { soqlString } from '@/lib/salesforce/client'
 import { getBookingDetail, listMyWork, listResearchQueue, type BookingDetail } from '@/lib/salesforce/bookings'
 import { loadConfig } from '@/lib/salesforce/config'
 import { strings } from '@/lib/i18n'
@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic'
 export default async function MyWorkPage() {
   const t = strings()
   const session = await getSession()
-  const client = createClient()
+  const client = session.sf
 
   const [user] = await client.soql<{ Id: string; Name: string }>(
     `SELECT Id, Name FROM User WHERE Username = ${soqlString(session.salesforceUsername)}`,
