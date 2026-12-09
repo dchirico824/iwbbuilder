@@ -49,8 +49,8 @@ export default async function MyWorkPage() {
   return (
     <main className="mx-auto max-w-4xl p-8">
       <header className="flex items-baseline justify-between">
-        <h1 className="text-2xl font-semibold">{t.myWork.title}</h1>
-        <span className="text-sm text-stone-500">
+        <h1 className="font-display text-2xl text-iwb-green">{t.myWork.title}</h1>
+        <span className="text-sm text-iwb-charcoal/70">
           {user?.Name ?? session.email} · {t.myWork.countLabel(bookings.length)}
         </span>
       </header>
@@ -58,10 +58,10 @@ export default async function MyWorkPage() {
       <WorkList bookings={bookings} details={details} amberDays={config.statusAmberDays} flagsByTrip={flagsByTrip} />
 
       <section className="mt-12">
-        <h2 className="text-lg font-medium">{t.myWork.researchTitle}</h2>
-        <p className="text-sm text-stone-500">{t.myWork.researchHint}</p>
+        <h2 className="font-display text-lg text-iwb-green">{t.myWork.researchTitle}</h2>
+        <p className="text-sm text-iwb-charcoal/70">{t.myWork.researchHint}</p>
         {research.length === 0 ? (
-          <p className="mt-3 text-sm text-stone-500">{t.myWork.researchEmpty}</p>
+          <p className="mt-3 text-sm text-iwb-charcoal/70">{t.myWork.researchEmpty}</p>
         ) : (
           <WorkList bookings={research} details={details} amberDays={config.statusAmberDays} flagsByTrip={flagsByTrip} />
         )}

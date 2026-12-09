@@ -21,22 +21,24 @@ export default async function TripTravelersPage({ params }: { params: Promise<{ 
   const travellers = await listTravellers(session.sf, id)
 
   if (travellers.length === 0) {
-    return <main className="p-8 text-sm text-stone-500">{t.travelers.empty}</main>
+    return <main className="p-8 text-sm text-iwb-charcoal/70">{t.travelers.empty}</main>
   }
 
   const missingDob = travellers.filter((traveller) => !traveller.dob).length
 
   return (
-    <main className="p-8">
+    <main className="p-6">
+      <div className="iwb-card overflow-x-auto">
+        <h2 className="mb-4 font-display text-xl text-iwb-green">{t.travelers.title}</h2>
       {missingDob > 0 && (
-        <p className="mb-4 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+        <p className="mb-4 rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
           {t.travelers.dobWarning} ({missingDob})
         </p>
       )}
 
       <table className="w-full border-collapse text-sm">
         <thead>
-          <tr className="border-b border-stone-200 text-left text-xs uppercase tracking-wide text-stone-500">
+          <tr className="border-b border-iwb-sand text-left text-xs uppercase tracking-wide text-iwb-charcoal/70">
             <th className="py-2 pr-3 font-medium">{t.travelers.title}</th>
             <th className="py-2 pr-3 font-medium">{t.travelers.dob}</th>
             <th className="py-2 pr-3 font-medium">{t.travelers.age}</th>
@@ -46,11 +48,11 @@ export default async function TripTravelersPage({ params }: { params: Promise<{ 
         </thead>
         <tbody>
           {travellers.map((traveller) => (
-            <tr key={traveller.id} className="border-b border-stone-100 align-top">
+            <tr key={traveller.id} className="border-b border-iwb-sand/60 align-top">
               <td className="py-2 pr-3">
                 {traveller.fullName}
                 {traveller.isLead && (
-                  <span className="ml-2 rounded bg-stone-100 px-1.5 py-0.5 text-xs text-stone-600">
+                  <span className="ml-2 rounded-2xl bg-iwb-sand px-1.5 py-0.5 text-xs text-iwb-charcoal/80">
                     {t.travelers.lead}
                   </span>
                 )}
@@ -58,9 +60,9 @@ export default async function TripTravelersPage({ params }: { params: Promise<{ 
               <td className="py-2 pr-3">
                 {traveller.dob ?? <span className="text-amber-700">{t.travelers.noDob}</span>}
               </td>
-              <td className="py-2 pr-3 text-stone-600">{traveller.ageAtDeparture ?? '—'}</td>
-              <td className="py-2 pr-3 text-stone-600">{traveller.occupancyType ?? '—'}</td>
-              <td className="py-2 text-stone-600">
+              <td className="py-2 pr-3 text-iwb-charcoal/80">{traveller.ageAtDeparture ?? '—'}</td>
+              <td className="py-2 pr-3 text-iwb-charcoal/80">{traveller.occupancyType ?? '—'}</td>
+              <td className="py-2 text-iwb-charcoal/80">
                 {traveller.redFlags ? (
                   <span className="text-red-700">
                     <span aria-hidden>⚑</span> {traveller.redFlags}
@@ -73,6 +75,7 @@ export default async function TripTravelersPage({ params }: { params: Promise<{ 
           ))}
         </tbody>
       </table>
+      </div>
     </main>
   )
 }

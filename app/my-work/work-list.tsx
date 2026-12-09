@@ -32,7 +32,7 @@ export function WorkList({
   const groups = groupByBucket(bookings)
 
   if (bookings.length === 0) {
-    return <p className="mt-6 text-sm text-stone-500">{t.myWork.empty}</p>
+    return <p className="mt-6 text-sm text-iwb-charcoal/70">{t.myWork.empty}</p>
   }
 
   return (
@@ -47,23 +47,23 @@ export function WorkList({
             }
           >
             {t.buckets[bucket]}
-            <span className="ml-2 font-normal text-stone-400">{items.length}</span>
+            <span className="ml-2 font-normal text-iwb-charcoal/50">{items.length}</span>
           </h2>
-          <ul className="mt-2 divide-y divide-stone-200 rounded border border-stone-200 bg-white">
+          <ul className="mt-2 divide-y divide-iwb-sand rounded-2xl border border-iwb-sand bg-white">
             {items.map((booking) => (
               <li key={booking.id}>
                 <button
                   onClick={() => setOpenId(booking.id)}
-                  className="flex w-full items-baseline justify-between px-4 py-3 text-left text-sm hover:bg-stone-50"
+                  className="flex w-full items-baseline justify-between px-4 py-3 text-left text-sm hover:bg-iwb-canvas"
                 >
                   <span className="flex min-w-0 items-center gap-2">
                     <span className="truncate">
                       {booking.taskTitle ?? booking.name}
-                      <span className="ml-2 text-stone-400">{booking.tripName}</span>
+                      <span className="ml-2 text-iwb-charcoal/50">{booking.tripName}</span>
                     </span>
                     <TravelerFlagRow flags={booking.tripId ? (flagsByTrip[booking.tripId] ?? []) : []} />
                   </span>
-                  <span className="shrink-0 text-stone-500">
+                  <span className="shrink-0 text-iwb-charcoal/70">
                     {booking.stage}
                     {booking.dueDate && (
                       <span className={`ml-3 ${STATUS_CLASS[statusColour(booking.dueDate, amberDays)]}`}>

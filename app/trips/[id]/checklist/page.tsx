@@ -22,29 +22,31 @@ export default async function TripChecklistPage({ params }: { params: Promise<{ 
   const [items, config] = await Promise.all([listChecklist(client, id), loadConfig(client)])
 
   if (items.length === 0) {
-    return <main className="p-8 text-sm text-stone-500">{t.checklist.empty}</main>
+    return <main className="p-8 text-sm text-iwb-charcoal/70">{t.checklist.empty}</main>
   }
 
   const open = items.filter((item) => !item.complete)
   const done = items.filter((item) => item.complete)
 
   return (
-    <main className="p-8">
-      <p className="text-sm text-stone-500">
+    <main className="p-6">
+      <div className="iwb-card overflow-x-auto">
+        <h2 className="mb-4 font-display text-xl text-iwb-green">{t.checklist.title}</h2>
+      <p className="text-sm text-iwb-charcoal/70">
         {open.length} {t.checklist.open.toLowerCase()} · {done.length} {t.checklist.done.toLowerCase()}
       </p>
 
-      <ul className="mt-4 divide-y divide-stone-100 rounded border border-stone-200 bg-white">
+      <ul className="mt-4 divide-y divide-iwb-sand/60 rounded-2xl border border-iwb-sand bg-white">
         {[...open, ...done].map((item) => (
           <li key={item.id} className="flex items-baseline justify-between px-4 py-3 text-sm">
             <span className={item.complete ? 'text-stone-400 line-through' : ''}>
               {item.question ?? item.name}
-              {item.category && <span className="ml-2 text-stone-400">{item.category}</span>}
+              {item.category && <span className="ml-2 text-iwb-charcoal/50">{item.category}</span>}
             </span>
-            <span className="shrink-0 text-right text-stone-500">
+            <span className="shrink-0 text-right text-iwb-charcoal/70">
               <span className="mr-3">{item.ownerName ?? t.checklist.unowned}</span>
               {item.complete ? (
-                <span className="text-stone-400">{t.checklist.done}</span>
+                <span className="text-iwb-charcoal/50">{t.checklist.done}</span>
               ) : (
                 <span className={STATUS_CLASS[statusColour(item.dueDate, config.statusAmberDays)]}>
                   {item.dueDate ?? t.booking.noDueDate}
@@ -54,6 +56,7 @@ export default async function TripChecklistPage({ params }: { params: Promise<{ 
           </li>
         ))}
       </ul>
+      </div>
     </main>
   )
 }

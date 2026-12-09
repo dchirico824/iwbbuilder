@@ -75,14 +75,16 @@ export default async function TripBookingsPage({ params }: { params: Promise<{ i
   const canFlagResearch = session.can.build
 
   if (rows.length === 0) {
-    return <main className="p-8 text-sm text-stone-500">{t.bookings.empty}</main>
+    return <main className="p-8 text-sm text-iwb-charcoal/70">{t.bookings.empty}</main>
   }
 
   return (
-    <main className="p-8">
+    <main className="p-6">
+      <div className="iwb-card overflow-x-auto">
+        <h2 className="mb-4 font-display text-xl text-iwb-green">{t.bookings.title}</h2>
       <table className="w-full border-collapse text-sm">
         <thead>
-          <tr className="border-b border-stone-200 text-left text-xs uppercase tracking-wide text-stone-500">
+          <tr className="border-b border-iwb-sand text-left text-xs uppercase tracking-wide text-iwb-charcoal/70">
             <th className="py-2 pr-3 font-medium">{t.bookings.component}</th>
             <th className="py-2 pr-3 font-medium">{t.booking.stage}</th>
             <th className="py-2 pr-3 font-medium">{t.booking.dueDate}</th>
@@ -94,7 +96,7 @@ export default async function TripBookingsPage({ params }: { params: Promise<{ i
           {rows.map((row) => {
             const rowFlags = flagsByBooking.get(row.Id) ?? []
             return (
-              <tr key={row.Id} className="border-b border-stone-100 align-top">
+              <tr key={row.Id} className="border-b border-iwb-sand/60 align-top">
                 <td className="py-2 pr-3">
                   {rowFlags.length > 0 && (
                     <span className="mr-1 text-red-600" title={rowFlags.join('\n')} aria-label={t.trip.deadlineAlerts}>
@@ -102,17 +104,17 @@ export default async function TripBookingsPage({ params }: { params: Promise<{ i
                     </span>
                   )}
                   {row.Task_Title__c ?? row.Name}
-                  <span className="ml-2 text-stone-400">{row.sugati__SB_Component_Name__c}</span>
+                  <span className="ml-2 text-iwb-charcoal/50">{row.sugati__SB_Component_Name__c}</span>
                   <TravelerFlagRow flags={travelerFlags} className="ml-2 align-middle" />
                 </td>
-                <td className="py-2 pr-3 text-stone-600">{row.Booking_Stage__c}</td>
+                <td className="py-2 pr-3 text-iwb-charcoal/80">{row.Booking_Stage__c}</td>
                 <td className={`py-2 pr-3 ${STATUS_CLASS[statusColour(row.Booking_Action_By__c, config.statusAmberDays)]}`}>
                   {row.Booking_Action_By__c ?? t.booking.noDueDate}
                 </td>
-                <td className="py-2 pr-3 text-stone-600">
+                <td className="py-2 pr-3 text-iwb-charcoal/80">
                   {row.Booking_Assignee__c
                     ? (userName.get(row.Booking_Assignee__c) ?? row.Booking_Assignee__c)
-                    : <span className="text-stone-400">{t.bookings.unassigned}</span>}
+                    : <span className="text-iwb-charcoal/50">{t.bookings.unassigned}</span>}
                 </td>
                 <td className="py-2">
                   {canFlagResearch ? (
@@ -127,6 +129,7 @@ export default async function TripBookingsPage({ params }: { params: Promise<{ i
           })}
         </tbody>
       </table>
+      </div>
     </main>
   )
 }

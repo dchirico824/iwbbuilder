@@ -53,20 +53,20 @@ export function BookingDrawer({
   }
 
   return (
-    <aside className="fixed inset-y-0 right-0 z-10 w-full max-w-md overflow-y-auto border-l border-stone-200 bg-white shadow-xl">
-      <header className="flex items-start justify-between border-b border-stone-200 p-4">
+    <aside className="fixed inset-y-0 right-0 z-10 w-full max-w-md overflow-y-auto border-l border-iwb-sand bg-white shadow-xl">
+      <header className="flex items-start justify-between border-b border-iwb-sand p-4">
         <div>
           <h2 className="font-medium">{current.taskTitle ?? current.name}</h2>
-          <p className="text-sm text-stone-500">{current.tripName}</p>
+          <p className="text-sm text-iwb-charcoal/70">{current.tripName}</p>
         </div>
-        <button onClick={onClose} className="text-stone-400 hover:text-stone-700" aria-label="Close">
+        <button onClick={onClose} className="text-iwb-charcoal/50 hover:text-iwb-green" aria-label="Close">
           ×
         </button>
       </header>
 
       <div className="space-y-5 p-4 text-sm">
         <div>
-          <label htmlFor="stage" className="block text-xs font-medium uppercase tracking-wide text-stone-500">
+          <label htmlFor="stage" className="block text-xs font-medium uppercase tracking-wide text-iwb-charcoal/70">
             {t.booking.stage}
           </label>
           <select
@@ -74,7 +74,7 @@ export function BookingDrawer({
             value={current.stage ?? ''}
             disabled={pending}
             onChange={(event) => changeStage(event.target.value as BookingStage)}
-            className="mt-1 w-full rounded border border-stone-300 px-2 py-1 disabled:opacity-50"
+            className="mt-1 w-full rounded-2xl border border-iwb-sand px-2 py-1 disabled:opacity-50"
           >
             {BOOKING_STAGES.map((stage) => (
               <option key={stage} value={stage}>
@@ -85,13 +85,13 @@ export function BookingDrawer({
         </div>
 
         <div>
-          <span className="block text-xs font-medium uppercase tracking-wide text-stone-500">
+          <span className="block text-xs font-medium uppercase tracking-wide text-iwb-charcoal/70">
             {t.booking.dueDate}
           </span>
           <p className="mt-1">
             {pending ? t.booking.saving : (current.dueDate ?? t.booking.noDueDate)}
           </p>
-          <p className="text-xs text-stone-400">{t.booking.dueDateOwnedBySalesforce}</p>
+          <p className="text-xs text-iwb-charcoal/50">{t.booking.dueDateOwnedBySalesforce}</p>
         </div>
 
         <Field label={t.booking.supplier} value={current.supplierName} />
@@ -99,7 +99,7 @@ export function BookingDrawer({
         <Field label={t.booking.contact} value={current.supplierContact} />
 
         <div>
-          <label htmlFor="note" className="block text-xs font-medium uppercase tracking-wide text-stone-500">
+          <label htmlFor="note" className="block text-xs font-medium uppercase tracking-wide text-iwb-charcoal/70">
             {t.booking.note}
           </label>
           <textarea
@@ -110,18 +110,18 @@ export function BookingDrawer({
             onBlur={commitNote}
             placeholder={t.booking.notePlaceholder}
             rows={3}
-            className="mt-1 w-full rounded border border-stone-300 px-2 py-1 disabled:opacity-50"
+            className="mt-1 w-full rounded-2xl border border-iwb-sand px-2 py-1 disabled:opacity-50"
           />
         </div>
 
         {current.finalDetails && (
           <div>
-            <span className="block text-xs font-medium uppercase tracking-wide text-stone-500">
+            <span className="block text-xs font-medium uppercase tracking-wide text-iwb-charcoal/70">
               {t.booking.finalDetails}
             </span>
             {/* Authored by the IWB team in Salesforce, not user input. */}
             <div
-              className="mt-1 text-stone-600"
+              className="mt-1 text-iwb-charcoal/80"
               dangerouslySetInnerHTML={{ __html: current.finalDetails }}
             />
           </div>
@@ -137,8 +137,8 @@ function Field({ label, value }: { label: string; value: string | null }) {
   if (!value) return null
   return (
     <div>
-      <span className="block text-xs font-medium uppercase tracking-wide text-stone-500">{label}</span>
-      <p className="mt-1 text-stone-700">{value}</p>
+      <span className="block text-xs font-medium uppercase tracking-wide text-iwb-charcoal/70">{label}</span>
+      <p className="mt-1 text-iwb-charcoal">{value}</p>
     </div>
   )
 }
