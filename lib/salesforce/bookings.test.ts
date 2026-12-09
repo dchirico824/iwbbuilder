@@ -26,6 +26,9 @@ function fakeClient(queryResults: unknown[][] = []) {
     async createMany() {
       throw new Error('bookings.ts must never create records')
     },
+    async deleteMany() {
+      throw new Error('bookings.ts must never delete records')
+    },
   }
   return { client, writes }
 }

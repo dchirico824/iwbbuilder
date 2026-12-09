@@ -1,37 +1,28 @@
 import { getSession } from '@/lib/auth/session'
-import { listCities, listStays, listTransfers, listRecommendations } from '@/lib/salesforce/library'
-import { listLiveTemplates, loadTripLines, type TemplateLine } from '@/lib/salesforce/templates'
+import { listCities } from '@/lib/salesforce/library'
+import { listLiveTemplates } from '@/lib/salesforce/templates'
 import { getTripHeader } from '@/lib/salesforce/trip'
 import { loadEnquiry, type Enquiry } from '@/lib/salesforce/enquiry'
 import { strings } from '@/lib/i18n'
 import { StartPanel } from './start-panel'
+import { DayView } from './day-view'
+import { hasGlutenFree } from '@/lib/day-view'
+import { loadDayLines } from '@/lib/salesforce/day-lines'
+import { rollUpTravelerFlags } from '@/lib/traveler-flags'
+import { loadTravelerFlagConfig, loadTravelersForFlags } from '@/lib/salesforce/traveler-flags'
 
 export const dynamic = 'force-dynamic'
 
-function groupByDay(lines: TemplateLine[]): Array<[number | null, TemplateLine[]]> {
-  const byDay = new Map<number | null, TemplateLine[]>()
-  for (const line of lines) {
-    const existing = byDay.get(line.day)
-    if (existing) existing.push(line)
-    else byDay.set(line.day, [line])
-  }
-  return [...byDay.entries()].sort((a, b) => (a[0] ?? 0) - (b[0] ?? 0))
-}
-
 export default async function BuildPage({
   params,
-  searchParams,
 }: {
   params: Promise<{ id: string }>
-  searchParams: Promise<{ city?: string }>
 }) {
-  const t = strings().build
   const session = await getSession()
   const { id } = await params
-  const { city } = await searchParams
 
   const client = session.sf
-  const [lines, cities] = await Promise.all([loadTripLines(client, id), listCities(client)])
+  const [lines, cities] = await Promise.all([loadDayLines(client, id), listCities(client)])
 
   // An empty trip starts from a template (step 1). Only builders can lay one out.
   if (lines.length === 0 && session.can.build) {
@@ -53,99 +44,26 @@ export default async function BuildPage({
     )
   }
 
-  // The library only loads once a city is chosen — there is no useful "all cities" list.
-  const [stays, transfers, recommendations] = city
-    ? await Promise.all([
-        listStays(client, city),
-        listTransfers(client, city),
-        listRecommendations(client, city),
-      ])
-    : [[], [], []]
-
-  const days = groupByDay(lines)
-  const dayCount = days.filter(([day]) => day !== null).length
+  // Lines exist: the day view (step 2). Gluten-free and the call notes feed its checks.
+  const [trip, enquiry, flagConfig, people] = await Promise.all([
+    getTripHeader(client, id),
+    loadEnquiry(client, id),
+    loadTravelerFlagConfig(client),
+    loadTravelersForFlags(client, id),
+  ])
+  const flags = rollUpTravelerFlags(people.travelers, people.trip, flagConfig)
 
   return (
-    <main className="flex h-[calc(100vh-10rem)]">
-      <section className="flex-1 overflow-y-auto p-6">
-        <header className="flex items-baseline justify-between">
-          <h2 className="font-display text-xl text-iwb-green">{t.title}</h2>
-          {/* Live line count: 200+ lines is the friction this tab exists to remove. */}
-          <span className="rounded-full bg-iwb-sand px-3 py-1 text-xs text-iwb-charcoal">
-            {t.dayCount(dayCount)} · {t.lineCount(lines.length)}
-          </span>
-        </header>
-
-        {days.map(([day, dayLines]) => (
-          <div key={day ?? 'unassigned'} className="mt-6">
-            <h3 className="font-display text-sm text-iwb-green">{day === null ? t.noDay : t.day(day)}</h3>
-            <ul className="mt-2 space-y-1">
-              {dayLines.map((line) => (
-                <li key={line.id} className="rounded-xl border border-iwb-sand bg-white px-3 py-2 text-sm">
-                  <span className="text-iwb-charcoal/60">{line.recordTypeName}</span>{' '}
-                  {line.itineraryTitle ?? line.supplierName ?? '—'}
-                  {line.optionNumber !== null && line.choiceId && (
-                    <span className="ml-2 text-xs text-iwb-charcoal/60">{t.option(line.optionNumber)}</span>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
-        {lines.length === 0 && <p className="mt-6 text-sm text-iwb-charcoal/70">{t.noLines}</p>}
-      </section>
-
-      <aside className="w-96 overflow-y-auto border-l border-iwb-sand bg-white p-6">
-        <h2 className="font-display text-sm text-iwb-green">{t.library}</h2>
-        <form className="mt-3">
-          <select
-            name="city"
-            defaultValue={city ?? ''}
-            className="w-full rounded-full border border-iwb-sand px-3 py-1 text-sm"
-          >
-            <option value="">{t.pickCity}</option>
-            {cities.map((option) => (
-              <option key={option.id} value={option.id}>
-                {option.name}
-              </option>
-            ))}
-          </select>
-          <button type="submit" className="iwb-button mt-2 w-full">
-            {t.showPlaces}
-          </button>
-        </form>
-
-        <LibrarySection title={t.stays}>
-          {stays.map((stay) => (
-            <li key={stay.id} className="py-1">
-              {stay.name}
-              {stay.rating && <span className="ml-2 text-iwb-charcoal/60">{stay.rating}★</span>}
-              {stay.recommendedLabel && <span className="ml-2 text-iwb-charcoal/50">{stay.recommendedLabel}</span>}
-            </li>
-          ))}
-        </LibrarySection>
-
-        <LibrarySection title={t.transfers}>
-          {transfers.map((transfer) => (
-            <li key={transfer.id} className="py-1">
-              {transfer.name}
-            </li>
-          ))}
-        </LibrarySection>
-
-        <LibrarySection title={t.recommendations}>
-          {recommendations.slice(0, 50).map((place) => (
-            <li key={place.id} className="py-1">
-              {place.name}
-              {place.neighborhood && <span className="ml-2 text-iwb-charcoal/50">{place.neighborhood}</span>}
-            </li>
-          ))}
-        </LibrarySection>
-      </aside>
-    </main>
+    <DayView
+      tripId={id}
+      lines={lines}
+      departureDate={trip?.departureDate ?? null}
+      glutenFree={hasGlutenFree(flags)}
+      cities={cities}
+      callNotes={[enquiry.enquiryNote, enquiry.description].filter(Boolean).join('\n')}
+    />
   )
 }
-
 function EnquiryCard({ enquiry }: { enquiry: Enquiry }) {
   const t = strings().build.start
   const facts: Array<[string, string | null]> = [
@@ -196,18 +114,6 @@ function Note({ title, text }: { title: string; text: string }) {
     <div className="mt-4">
       <h3 className="text-xs font-semibold uppercase tracking-wide text-iwb-charcoal/70">{title}</h3>
       <p className="mt-1 whitespace-pre-line text-sm">{text}</p>
-    </div>
-  )
-}
-
-function LibrarySection({ title, children }: { title: string; children: React.ReactNode }) {
-  const items = Array.isArray(children) ? children : [children]
-  return (
-    <div className="mt-6">
-      <h3 className="text-xs font-semibold uppercase tracking-wide text-iwb-charcoal/70">{title}</h3>
-      <ul className="mt-1 text-sm">
-        {items.length > 0 ? items : <li className="py-1 text-iwb-charcoal/50">—</li>}
-      </ul>
     </div>
   )
 }

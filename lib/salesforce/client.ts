@@ -19,6 +19,8 @@ export interface SalesforceClient {
   update(sobject: string, id: string, fields: Record<string, unknown>): Promise<void>
   /** Insert records in the order given, all or none per call of up to 200 (sObject Collections). */
   createMany(sobject: string, records: Array<Record<string, unknown>>): Promise<string[]>
+  /** Delete records by Id, all or none per call of up to 200. They go to the recycle bin. */
+  deleteMany(ids: readonly string[]): Promise<void>
 }
 
 export class SalesforceError extends Error {
@@ -118,6 +120,21 @@ export function createClient(username?: string): SalesforceClient {
         ids.push(...results.map((result) => result.id as string))
       }
       return ids
+    },
+
+    async deleteMany(ids) {
+      for (let start = 0; start < ids.length; start += 200) {
+        const chunk = ids.slice(start, start + 200).map(encodeURIComponent).join(',')
+        const results = (await call('DELETE', `${api}/composite/sobjects?allOrNone=true&ids=${chunk}`)) as Array<{
+          success: boolean
+          errors: Array<{ message: string; statusCode?: string }>
+        }>
+        const failed = results.find((result) => !result.success && result.errors.length > 0)
+        if (failed) {
+          const error = failed.errors[0]
+          throw new SalesforceError(`Delete failed: ${error.message}`, 400, error.statusCode)
+        }
+      }
     },
   }
 }

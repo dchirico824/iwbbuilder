@@ -270,3 +270,40 @@ Shown on the Build tab of a trip with **no lines**, to builders only. Code: `lib
 
 Tested on `TEST- Build start step` (`006P100000gFFmXIAW`): Rome Amalfi, 114 lines over 9 days,
 titles and descriptions kept, nights 3 and 4 computed by Sugati, Research stage set by the IWB Flow.
+
+## Day view and line panel (Dec 9 2026, Build tab step 2)
+
+Code: `lib/day-view.ts` (rows, status, outline; unit-tested), `app/trips/[id]/build/day-view.tsx`,
+step 2 functions in `lib/salesforce/build-save.ts`, reads in `lib/salesforce/day-lines.ts`.
+
+| Rule | Detail |
+|---|---|
+| Rows | Priced (Accommodation, car transfers, Excursion/Tour): one row per option group, oldest line = included. Place types (Lunch Options, Aperitivo Time, Recommendation, Walk In Dinner Options / Dinner Reservation): one row per type per day. Rail, other travel and notes: one row per line |
+| Order in a day | From Date, then `SB_Order__c`. Move up/down renumbers the day's rows; all lines of a row share one Order |
+| Status | Gold dot when a row is TBD (TBD supplier or no place), or a place row has no gluten-free place while a traveller's Dietary flag mentions gluten/coeliac |
+| Include | Resolves the row's TBD line to the place (keeps creation order, so it stays the included one). With no row yet, creates the line |
+| + Client option | `addOption` on the included line: created after it, so it is an alternative. No "Make included" (decision 15) |
+| Places | One line per ticked place; unticked places are deleted; lines without a place (template text lines) are left alone |
+| + Add line | Stay / transfer / experience start on the "– TBD" supplier with Research on; train starts in Research; check out / free time start with a title; lunch / aperitivo / gelato / dinner create nothing until places are ticked |
+| Rail | Preferred departure is the line's **From time** (`sugati__S_SB_From_Time__c`, and the text `sugati__SB_From_Time__c`; Morning/Midday/Afternoon presets = 09:00/12:00/15:00, or any time). Class, which has no field, goes in `Booking_Note__c` ("Class: First"). "Queue for the booking team" = `Needs_Research__c` (Peter, Dec 9 2026) |
+| Move | Any day (decision 13); dates shift by the same number of days |
+| Remove | Deletes the row's lines (recycle bin); every write checks the lines belong to the trip |
+
+Findings: Sugati re-titles new Lunch Options lines "Lunch Options — <city>" on insert (Aperitivo keeps the
+title), so place rows show the activity name. The template's lunch/aperitivo/dinner lines point at generic
+activities ("Lunch (your choice)") with the places in the description, not one line per place. Rome has
+duplicate Activity records (two "Adelaide Ristorante & Salotto").
+### Generic meal lines become places (Peter, Dec 9 2026)
+
+"Yes, as long as it doesn't create redundant or duplicative rows." When the Start step lays out a
+template (`lib/place-expansion.ts`, run inside `loadTemplateForStart`):
+
+- A **generic** line is a Lunch Options / Lunch Reservation / Aperitivo Time / Walk In Dinner Options /
+  Dinner Reservation line whose activity has no `Labels_Tags__c` ("Lunch (your choice)", "Aperitivo Time").
+- Its title and description are matched against that city's places tagged for the meal (whole words,
+  4+ characters, case and accents ignored), in the order the text names them.
+- Duplicate place records (same name) → one, the oldest. A place already on that day → skipped.
+- The generic line is **replaced** by its places, and kept only when the text names none.
+
+Rome Amalfi: of 17 generic lines only day 3's aperitivo names places (Latteria Trastevere, Essenza Wine
+Bar); the others say "see Recommendations → Rome → Lunch" and are kept as they are.

@@ -1,0 +1,738 @@
+'use client'
+
+import { useEffect, useMemo, useState, useTransition } from 'react'
+import { useRouter } from 'next/navigation'
+
+import {
+  PLACE_KINDS,
+  PRICED_KINDS,
+  addDays,
+  buildOutline,
+  buildRows,
+  lineLabel,
+  type DayLine,
+  type Row,
+  type RowKind,
+} from '@/lib/day-view'
+import type { LibraryPlace } from '@/lib/salesforce/day-lines'
+import { strings } from '@/lib/i18n'
+import {
+  addClientOption,
+  addLine,
+  includePlace,
+  libraryFor,
+  moveRow,
+  removeRow,
+  reorderDayRows,
+  savePlaces,
+  saveRail,
+  saveText,
+  type EditResult,
+  type Slot,
+} from './actions'
+
+interface Props {
+  tripId: string
+  lines: DayLine[]
+  departureDate: string | null
+  glutenFree: boolean
+  cities: Array<{ id: string; name: string }>
+  /** Enquiry call notes, for the library's "From the call" filter. */
+  callNotes: string
+}
+
+const TILE_COLOURS: Record<RowKind, string> = {
+  stay: 'bg-iwb-green text-iwb-canvas',
+  car: 'bg-iwb-charcoal text-white',
+  tour: 'bg-iwb-apricot text-iwb-green',
+  lunch: 'bg-amber-100 text-amber-900',
+  drinks: 'bg-rose-100 text-rose-900',
+  gelato: 'bg-sky-100 text-sky-900',
+  dinner: 'bg-violet-100 text-violet-900',
+  rail: 'bg-emerald-100 text-emerald-900',
+  travel: 'bg-stone-200 text-stone-800',
+  note: 'bg-iwb-sand text-iwb-charcoal',
+}
+
+type Panel = { anchor: string; day: number; kind: RowKind; recordTypeName?: string }
+
+const stripHtml = (html: string | null) =>
+  (html ?? '')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/p>\s*<p>/gi, '\n\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&amp;/g, '&')
+    .replace(/&nbsp;/g, ' ')
+    .trim()
+const toHtml = (text: string) =>
+  text
+    .split(/\n{2,}/)
+    .map((para) => `<p>${para.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br>')}</p>`)
+    .join('')
+
+export function DayView({ tripId, lines, departureDate, glutenFree, cities, callNotes }: Props) {
+  const t = strings().dayView
+  const router = useRouter()
+  const context = { glutenFree }
+  const outline = useMemo(() => buildOutline(lines, departureDate, context), [lines, departureDate, glutenFree]) // eslint-disable-line react-hooks/exhaustive-deps
+  const days = outline.flatMap((group) => group.days)
+  const firstBusy = days.find((d) => d.day > 1 && d.lineCount > 0)?.day ?? 1
+  const [selected, setSelected] = useState(firstBusy)
+  const [panel, setPanel] = useState<Panel | null>(null)
+  const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null)
+  const [busy, startBusy] = useTransition()
+
+  const summary = days.find((d) => d.day === selected) ?? days[0]
+  const dayLines = lines.filter((line) => line.day === selected)
+  const rows = buildRows(dayLines, context)
+  const maxDay = Math.max(1, ...days.map((d) => d.day))
+
+  const slotFor = (kind: RowKind, row: Row | null): Slot => {
+    const date = summary?.date ?? (departureDate ? addDays(departureDate, selected - 1) : null)
+    const first = row?.included ?? row?.lines[0] ?? null
+    return {
+      day: selected,
+      kind,
+      whereToGoId: first?.whereToGoId ?? summary?.whereToGoId ?? null,
+      fromDate: first?.fromDate ?? date,
+      toDate: first?.toDate ?? (kind === 'stay' && date ? addDays(date, 1) : date),
+    }
+  }
+
+  /** Run an edit, refresh the page data, and show "Sugati lines before → after". */
+  function run(action: () => Promise<EditResult>, after?: (result: EditResult & { ok: true }) => void) {
+    const before = lines.length
+    startBusy(async () => {
+      const result = await action()
+      if (result.ok) {
+        setToast({ text: t.toast(before, result.lineCount) })
+        after?.(result)
+        router.refresh()
+      } else {
+        setToast({ text: `${t.failed} (${result.error})`, error: true })
+      }
+    })
+  }
+
+  function addFromMenu(choice: string) {
+    const kind = (choice === 'checkOut' || choice === 'freeTime' ? 'note' : choice) as RowKind
+    if (PLACE_KINDS.includes(kind)) {
+      const recordTypeName = { lunch: 'Lunch Options', drinks: 'Aperitivo Time', gelato: 'Recommendation', dinner: 'Walk In Dinner Options' }[kind as 'lunch']
+      setPanel({ anchor: `places:${recordTypeName}`, day: selected, kind, recordTypeName })
+      return
+    }
+    const title = choice === 'checkOut' ? 'Check Out' : choice === 'freeTime' ? t.add.freeTime : ''
+    run(
+      () => addLine(tripId, slotFor(kind, null), title),
+      (result) => result.lineId && setPanel({ anchor: result.lineId, day: selected, kind }),
+    )
+  }
+
+  const panelRow = panel
+    ? rows.find((row) => row.key === panel.anchor || row.lineIds.includes(panel.anchor)) ?? null
+    : null
+
+  return (
+    <div className="grid gap-6 p-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
+      {/* Outline */}
+      <nav className="space-y-4">
+        {outline.map((group, index) => (
+          <div key={index}>
+            <h3 className="font-display text-xs uppercase tracking-wide text-iwb-charcoal/70">
+              {group.cityName ?? t.beforeFirstStay}
+            </h3>
+            <ul className="mt-1 space-y-1">
+              {group.days.map((day) => (
+                <li key={day.day}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelected(day.day)
+                      setPanel(null)
+                    }}
+                    className={`flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm ${
+                      day.day === selected ? 'bg-iwb-green text-iwb-canvas' : 'bg-white hover:bg-iwb-sand'
+                    }`}
+                  >
+                    <span
+                      aria-hidden
+                      className={`h-2 w-2 shrink-0 rounded-full ${day.needsAttention ? 'bg-iwb-apricot' : 'bg-emerald-500'}`}
+                    />
+                    <span className="min-w-0 flex-1 truncate">
+                      {strings().build.day(day.day)} · {day.title}
+                    </span>
+                    <span className="shrink-0 text-xs opacity-70">{day.date?.slice(5)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </nav>
+
+      {/* Day card */}
+      <section className="iwb-card">
+        <header className="flex items-start gap-4">
+          <div className="flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-2xl bg-iwb-green text-iwb-canvas">
+            <span className="text-[10px] uppercase tracking-widest opacity-80">{strings().build.title}</span>
+            <span className="font-display text-xl leading-none">{selected}</span>
+          </div>
+          <div className="min-w-0 flex-1">
+            <h2 className="font-display text-xl text-iwb-green">{summary?.title || strings().build.day(selected)}</h2>
+            <p className="text-sm text-iwb-charcoal/80">
+              {[summary?.date, summary?.cityName, t.rows(rows.length), t.sugatiLines(dayLines.length)].filter(Boolean).join(' · ')}
+            </p>
+          </div>
+          <div className="flex gap-1">
+            <RoundButton label={t.previous} disabled={selected <= 1} onClick={() => setSelected(selected - 1)}>
+              ‹
+            </RoundButton>
+            <RoundButton label={t.next} disabled={selected >= maxDay} onClick={() => setSelected(selected + 1)}>
+              ›
+            </RoundButton>
+          </div>
+        </header>
+
+        <ul className="mt-5 space-y-2">
+          {rows.map((row) => (
+            <li key={row.key}>
+              <div className="flex items-center gap-3 rounded-2xl border border-iwb-sand bg-iwb-canvas/60 px-3 py-2 hover:border-iwb-apricot">
+                <button
+                  type="button"
+                  onClick={() => setPanel({ anchor: row.key, day: selected, kind: row.kind, recordTypeName: row.recordTypeName })}
+                  className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                >
+                  <span className={`w-16 shrink-0 rounded-lg py-1 text-center text-[10px] font-semibold tracking-wide ${TILE_COLOURS[row.kind]}`}>
+                    {t.tiles[row.kind]}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-semibold text-iwb-green">
+                      {row.included ? lineLabel(row.included) : PLACE_KINDS.includes(row.kind) ? row.recordTypeName : row.label}
+                    </span>
+                    <span className="block truncate text-xs text-iwb-charcoal/70">
+                      {row.alternatives.length > 0
+                        ? `${t.alternatives}: ${row.alternatives.map(lineLabel).join(', ')}`
+                        : PLACE_KINDS.includes(row.kind)
+                          ? row.label
+                          : row.lines[0]?.whereToGoName ?? ''}
+                    </span>
+                  </span>
+                  <StatusPill row={row} />
+                  <span className="hidden shrink-0 text-xs text-iwb-charcoal/60 md:inline">{t.sugatiLines(row.lineIds.length)}</span>
+                </button>
+                <RoundButton
+                  label={t.removeRow}
+                  disabled={busy}
+                  onClick={() => {
+                    if (window.confirm(t.confirmRemove(row.lineIds.length))) run(() => removeRow(tripId, row.lineIds))
+                  }}
+                >
+                  🗑
+                </RoundButton>
+              </div>
+            </li>
+          ))}
+          {rows.length === 0 && <li className="text-sm text-iwb-charcoal/70">{t.empty}</li>}
+        </ul>
+
+        <AddMenu disabled={busy} onChoose={addFromMenu} />
+      </section>
+
+      {panel && (
+        <LinePanel
+          // Remount when the row first appears (after "+ Add line" refreshes), so its fields fill in.
+          key={`${panel.anchor}-${panel.day}-${panelRow ? 'row' : 'new'}`}
+          tripId={tripId}
+          panel={panel}
+          row={panelRow}
+          rows={rows}
+          slot={slotFor(panel.kind, panelRow)}
+          maxDay={maxDay}
+          cities={cities}
+          glutenFree={glutenFree}
+          callNotes={callNotes}
+          busy={busy}
+          run={run}
+          onAnchor={(anchor) => setPanel({ ...panel, anchor })}
+          onClose={() => setPanel(null)}
+        />
+      )}
+
+      {toast && (
+        <div
+          role="status"
+          className={`fixed bottom-6 left-1/2 z-30 -translate-x-1/2 rounded-full px-5 py-2 text-sm shadow-lg ${
+            toast.error ? 'bg-red-700 text-white' : 'bg-iwb-green text-iwb-canvas'
+          }`}
+        >
+          {toast.text}
+          <button type="button" className="ml-3 opacity-70 hover:opacity-100" onClick={() => setToast(null)} aria-label="×">
+            ×
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function StatusPill({ row }: { row: Row }) {
+  const t = strings().dayView.status
+  const s = row.status
+  const [text, tone] =
+    s.kind === 'tbd'
+      ? [t.tbd, 'bg-iwb-apricot/30 text-iwb-green']
+      : s.kind === 'included'
+        ? [t.included(s.alternatives), 'bg-emerald-100 text-emerald-900']
+        : s.kind === 'places'
+          ? [t.places(s.count), 'bg-emerald-100 text-emerald-900']
+          : s.kind === 'needsGlutenFree'
+            ? [t.needsGlutenFree, 'bg-iwb-apricot/30 text-iwb-green']
+            : s.kind === 'research'
+              ? [t.research, 'bg-iwb-apricot/30 text-iwb-green']
+              : [t.note, 'bg-iwb-sand text-iwb-charcoal']
+  return <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs ${tone}`}>{text}</span>
+}
+
+function RoundButton({
+  label,
+  onClick,
+  disabled,
+  children,
+}: {
+  label: string
+  onClick: () => void
+  disabled?: boolean
+  children: React.ReactNode
+}) {
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      onClick={onClick}
+      disabled={disabled}
+      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-iwb-sand bg-white text-iwb-green hover:border-iwb-apricot disabled:opacity-30"
+    >
+      {children}
+    </button>
+  )
+}
+
+function AddMenu({ disabled, onChoose }: { disabled: boolean; onChoose: (choice: string) => void }) {
+  const t = strings().dayView
+  const [open, setOpen] = useState(false)
+  const choices = Object.entries(t.add) as Array<[string, string]>
+  return (
+    <div className="relative mt-4">
+      <button type="button" className="iwb-button-secondary" disabled={disabled} onClick={() => setOpen(!open)}>
+        {t.addLine}
+      </button>
+      {open && (
+        <ul className="absolute z-20 mt-2 w-56 overflow-hidden rounded-2xl border border-iwb-sand bg-white py-1 shadow-lg">
+          {choices.map(([key, label]) => (
+            <li key={key}>
+              <button
+                type="button"
+                className="w-full px-4 py-2 text-left text-sm hover:bg-iwb-canvas"
+                onClick={() => {
+                  setOpen(false)
+                  onChoose(key)
+                }}
+              >
+                {label}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+interface PanelProps {
+  tripId: string
+  panel: Panel
+  row: Row | null
+  rows: Row[]
+  slot: Slot
+  maxDay: number
+  cities: Array<{ id: string; name: string }>
+  glutenFree: boolean
+  callNotes: string
+  busy: boolean
+  run: (action: () => Promise<EditResult>, after?: (result: EditResult & { ok: true }) => void) => void
+  onAnchor: (anchor: string) => void
+  onClose: () => void
+}
+
+function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree, callNotes, busy, run, onAnchor, onClose }: PanelProps) {
+  const t = strings().dayView
+  const p = t.panel
+  const kind = row?.kind ?? panel.kind
+  const priced = PRICED_KINDS.includes(kind)
+  const placeKind = PLACE_KINDS.includes(kind)
+  const first = row?.lines[0] ?? null
+
+  // Library (priced and place rows)
+  const [cityId, setCityId] = useState(slot.whereToGoId ?? '')
+  const [library, setLibrary] = useState<LibraryPlace[] | null>(null)
+  const [query, setQuery] = useState('')
+  const [chip, setChip] = useState<string | null>(null)
+  useEffect(() => {
+    if (!(priced || placeKind) || !cityId) return
+    let live = true
+    setLibrary(null)
+    libraryFor(cityId, kind).then((places) => live && setLibrary(places))
+    return () => {
+      live = false
+    }
+  }, [cityId, kind, priced, placeKind])
+
+  // Places (recommendation rows)
+  const existingPlaces = (row?.lines ?? []).filter((line) => line.activityId)
+  const [ticked, setTicked] = useState<Map<string, string>>(
+    () => new Map(existingPlaces.map((line) => [line.activityId!, line.activityName ?? lineLabel(line)])),
+  )
+
+  // Rail
+  const railNote = first?.bookingNote ?? ''
+  const [departure, setDeparture] = useState(first?.fromTime ?? '')
+  const [travelClass, setTravelClass] = useState(/Class: (\w+)/.exec(railNote)?.[1] ?? '')
+  const [queue, setQueue] = useState(first?.needsResearch ?? true)
+
+  // Notes
+  const [title, setTitle] = useState(first?.title ?? '')
+  const [text, setText] = useState(stripHtml(first?.description ?? null))
+
+  const callText = callNotes.toLowerCase()
+  const fromCall = (place: LibraryPlace) => callText.length > 0 && callText.includes(place.name.toLowerCase())
+  const chips = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const place of library ?? []) for (const tag of place.tags) counts.set(tag, (counts.get(tag) ?? 0) + 1)
+    const stars = kind === 'stay' ? ['5★', '4★', '3★'] : []
+    return [...stars, ...[...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([tag]) => tag)]
+  }, [library, kind])
+  const visible = (library ?? [])
+    .filter((place) => !query || place.name.toLowerCase().includes(query.toLowerCase()))
+    .filter((place) =>
+      !chip ? true : chip === 'call' ? fromCall(place) : chip.endsWith('★') ? place.rating?.startsWith(chip[0]) : place.tags.includes(chip),
+    )
+    .slice(0, 80)
+
+  const included = row?.included ?? null
+  const includedIsTbd = !included || row?.status.kind === 'tbd'
+  const gfMissing =
+    glutenFree && placeKind && ticked.size > 0 && ![...ticked.keys()].some((id) => {
+      const place = library?.find((l) => l.id === id)
+      return /gluten|celiac|coeliac/i.test(`${place?.tags.join(' ') ?? ''} ${place?.name ?? ticked.get(id)}`)
+    })
+
+  const lineCount = placeKind ? (row?.lines.length ?? 0) - existingPlaces.length + ticked.size : row?.lineIds.length ?? 0
+  const delta = lineCount - (row?.lineIds.length ?? 0)
+  const rowIndex = row ? rows.findIndex((r) => r.key === row.key) : -1
+
+  function moveWithinDay(by: -1 | 1) {
+    if (rowIndex < 0) return
+    const target = rowIndex + by
+    if (target < 0 || target >= rows.length) return
+    const order = rows.map((r) => r.lineIds)
+    ;[order[rowIndex], order[target]] = [order[target], order[rowIndex]]
+    run(() => reorderDayRows(tripId, order))
+  }
+
+  function apply() {
+    if (placeKind) {
+      run(
+        () =>
+          savePlaces(
+            tripId,
+            { ...slot, whereToGoId: cityId || slot.whereToGoId },
+            existingPlaces.map((line) => ({ lineId: line.id, activityId: line.activityId })),
+            [...ticked.entries()].map(([activityId, name]) => ({ activityId, name })),
+          ),
+        onClose,
+      )
+    } else if (kind === 'rail' && first) {
+      run(() => saveRail(tripId, first.id, departure, travelClass, queue), onClose)
+    } else if (first && !priced) {
+      run(() => saveText(tripId, first.id, title, text ? toHtml(text) : ''), onClose)
+    } else {
+      onClose()
+    }
+  }
+
+  return (
+    <aside className="fixed inset-y-0 right-0 z-20 flex w-full max-w-md flex-col border-l border-iwb-sand bg-white shadow-xl">
+      <header className="flex items-center gap-3 border-b border-iwb-sand px-5 py-4">
+        <span className={`rounded-lg px-2 py-1 text-[10px] font-semibold tracking-wide ${TILE_COLOURS[kind]}`}>{t.tiles[kind]}</span>
+        <h2 className="min-w-0 flex-1 truncate font-display text-base text-iwb-green">
+          {row ? (row.included ? lineLabel(row.included) : placeKind ? row.recordTypeName : row.label) : panel.recordTypeName ?? ''}
+        </h2>
+        <RoundButton label={p.close} onClick={onClose}>
+          ×
+        </RoundButton>
+      </header>
+
+      <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4 text-sm">
+        {priced && (
+          <section>
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-iwb-charcoal/70">{p.choices}</h3>
+            <ul className="mt-2 space-y-1">
+              {(row?.lines ?? []).map((line, index) => (
+                <li key={line.id} className="flex items-center gap-2 rounded-xl bg-iwb-canvas px-3 py-2">
+                  <span className="text-xs text-iwb-charcoal/60">{index === 0 ? p.includedOption : p.option(index + 1)}</span>
+                  <span className="min-w-0 flex-1 truncate">{lineLabel(line)}</span>
+                  <button
+                    type="button"
+                    className="text-xs text-red-700 hover:underline disabled:opacity-40"
+                    disabled={busy}
+                    onClick={() => {
+                      if (window.confirm(t.confirmRemove(1))) run(() => removeRow(tripId, [line.id]), () => index === 0 && row!.lines.length === 1 && onClose())
+                    }}
+                  >
+                    {t.remove}
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-2 text-xs text-iwb-charcoal/60">{p.includedHint}</p>
+          </section>
+        )}
+
+        {(priced || placeKind) && (
+          <section>
+            <div className="flex items-center gap-2">
+              <h3 className="flex-1 text-xs font-semibold uppercase tracking-wide text-iwb-charcoal/70">
+                {placeKind ? p.places : p.library}
+              </h3>
+              <select
+                value={cityId}
+                onChange={(event) => setCityId(event.target.value)}
+                aria-label={p.city}
+                className="max-w-[10rem] rounded-full border border-iwb-sand px-3 py-1 text-xs"
+              >
+                <option value="">{p.city}…</option>
+                {cities.map((city) => (
+                  <option key={city.id} value={city.id}>
+                    {city.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <input
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder={p.search}
+              className="mt-2 w-full rounded-full border border-iwb-sand px-4 py-1.5"
+            />
+            <div className="mt-2 flex flex-wrap gap-1">
+              {[...(callText ? ['call'] : []), ...chips].map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => setChip(chip === value ? null : value)}
+                  className={`rounded-full border px-2 py-0.5 text-xs ${
+                    chip === value ? 'border-iwb-green bg-iwb-green text-iwb-canvas' : 'border-iwb-sand hover:border-iwb-apricot'
+                  }`}
+                >
+                  {value === 'call' ? p.fromCall : value}
+                </button>
+              ))}
+              {placeKind && ticked.size > 0 && (
+                <button type="button" onClick={() => setTicked(new Map())} className="ml-auto text-xs text-iwb-charcoal/70 underline">
+                  {p.clear}
+                </button>
+              )}
+            </div>
+            {gfMissing && <p className="mt-2 rounded-xl bg-iwb-apricot/20 px-3 py-2 text-xs text-iwb-green">{p.glutenWarning}</p>}
+
+            {library === null && cityId && <p className="mt-3 text-iwb-charcoal/60">{p.loading}</p>}
+            {library !== null && visible.length === 0 && <p className="mt-3 text-iwb-charcoal/60">{p.noPlaces}</p>}
+            <ul className="mt-2 divide-y divide-iwb-sand">
+              {placeKind &&
+                existingPlaces
+                  .filter((line) => !(library ?? []).some((place) => place.id === line.activityId))
+                  .map((line) => (
+                    <PlaceTick key={line.id} id={line.activityId!} name={line.activityName ?? lineLabel(line)} detail={line.whereToGoName} ticked={ticked} setTicked={setTicked} />
+                  ))}
+              {visible.map((place) =>
+                placeKind ? (
+                  <PlaceTick key={place.id} id={place.id} name={place.name} detail={[place.detail, ...place.tags.slice(0, 2)].filter(Boolean).join(' · ')} ticked={ticked} setTicked={setTicked} />
+                ) : (
+                  <li key={place.id} className="flex items-center gap-2 py-2">
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate">{place.name}</span>
+                      <span className="block truncate text-xs text-iwb-charcoal/60">
+                        {[place.rating && `${place.rating}★`, place.detail, ...place.tags.slice(0, 2), fromCall(place) && p.fromCall].filter(Boolean).join(' · ')}
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      className="iwb-button-secondary shrink-0 !px-3 !py-1 text-xs"
+                      onClick={() =>
+                        includedIsTbd
+                          ? run(
+                              () => includePlace(tripId, { ...slot, whereToGoId: cityId || slot.whereToGoId }, place, included?.id ?? null),
+                              (result) => result.lineId && onAnchor(result.lineId),
+                            )
+                          : run(() => addClientOption(tripId, { ...slot, whereToGoId: cityId || slot.whereToGoId }, included!.id, place))
+                      }
+                    >
+                      {includedIsTbd ? p.include : p.addOption}
+                    </button>
+                  </li>
+                ),
+              )}
+            </ul>
+          </section>
+        )}
+
+        {kind === 'rail' && first && (
+          <section className="space-y-3">
+            <div>
+              <span className="text-xs text-iwb-charcoal/70">{p.departure}</span>
+              <div className="mt-1 flex flex-wrap items-center gap-2">
+                <input
+                  type="time"
+                  value={departure}
+                  onChange={(e) => setDeparture(e.target.value)}
+                  aria-label={p.departure}
+                  className="rounded-full border border-iwb-sand px-3 py-1.5"
+                />
+                {(
+                  [
+                    [p.morning, '09:00'],
+                    [p.midday, '12:00'],
+                    [p.afternoon, '15:00'],
+                  ] as const
+                ).map(([label, time]) => (
+                  <button
+                    key={time}
+                    type="button"
+                    onClick={() => setDeparture(time)}
+                    className={`rounded-full border px-3 py-1 text-xs ${
+                      departure === time ? 'border-iwb-green bg-iwb-green text-iwb-canvas' : 'border-iwb-sand hover:border-iwb-apricot'
+                    }`}
+                  >
+                    {label} · {time}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-1 text-xs text-iwb-charcoal/60">{p.departureHint}</p>
+            </div>
+            <label className="block">
+              <span className="text-xs text-iwb-charcoal/70">{p.travelClass}</span>
+              <select value={travelClass} onChange={(e) => setTravelClass(e.target.value)} className="mt-1 w-full rounded-full border border-iwb-sand px-3 py-1.5">
+                <option value="" />
+                <option value="Standard">{p.standard}</option>
+                <option value="Business">{p.business}</option>
+                <option value="First">{p.first}</option>
+              </select>
+            </label>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={queue} onChange={(e) => setQueue(e.target.checked)} />
+              {p.queue}
+            </label>
+          </section>
+        )}
+
+        {!priced && !placeKind && kind !== 'rail' && first && (
+          <section className="space-y-3">
+            <label className="block">
+              <span className="text-xs text-iwb-charcoal/70">{p.title}</span>
+              <input value={title} onChange={(e) => setTitle(e.target.value)} className="mt-1 w-full rounded-full border border-iwb-sand px-4 py-1.5" />
+            </label>
+            <label className="block">
+              <span className="text-xs text-iwb-charcoal/70">{p.text}</span>
+              <textarea value={text} onChange={(e) => setText(e.target.value)} rows={6} className="mt-1 w-full rounded-2xl border border-iwb-sand px-4 py-2" />
+            </label>
+          </section>
+        )}
+
+        {row && (
+          <section>
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-iwb-charcoal/70">{p.position}</h3>
+            <div className="mt-2 flex items-center gap-2">
+              <select
+                value={panel.day}
+                disabled={busy}
+                aria-label={p.day}
+                onChange={(event) => run(() => moveRow(tripId, row.lineIds, Number(event.target.value)), onClose)}
+                className="rounded-full border border-iwb-sand px-3 py-1.5"
+              >
+                {Array.from({ length: maxDay }, (_, i) => i + 1).map((day) => (
+                  <option key={day} value={day}>
+                    {p.day} {day}
+                  </option>
+                ))}
+              </select>
+              <button type="button" className="iwb-button-secondary !px-3 !py-1 text-xs" disabled={busy || rowIndex <= 0} onClick={() => moveWithinDay(-1)}>
+                {p.moveUp}
+              </button>
+              <button type="button" className="iwb-button-secondary !px-3 !py-1 text-xs" disabled={busy || rowIndex < 0 || rowIndex >= rows.length - 1} onClick={() => moveWithinDay(1)}>
+                {p.moveDown}
+              </button>
+            </div>
+            <button
+              type="button"
+              className="mt-3 text-xs text-red-700 hover:underline disabled:opacity-40"
+              disabled={busy}
+              onClick={() => {
+                if (window.confirm(t.confirmRemove(row.lineIds.length))) run(() => removeRow(tripId, row.lineIds), onClose)
+              }}
+            >
+              {t.removeRow}
+            </button>
+          </section>
+        )}
+      </div>
+
+      <footer className="flex items-center gap-2 border-t border-iwb-sand px-5 py-3">
+        <span className="flex-1 text-xs text-iwb-charcoal/70">{p.thisLine(lineCount, delta)}</span>
+        <button type="button" className="iwb-button-secondary" onClick={onClose} disabled={busy}>
+          {p.cancel}
+        </button>
+        <button type="button" className="iwb-button" onClick={apply} disabled={busy}>
+          {busy ? p.saving : p.apply}
+        </button>
+      </footer>
+    </aside>
+  )
+}
+
+function PlaceTick({
+  id,
+  name,
+  detail,
+  ticked,
+  setTicked,
+}: {
+  id: string
+  name: string
+  detail: string | null
+  ticked: Map<string, string>
+  setTicked: (next: Map<string, string>) => void
+}) {
+  return (
+    <li className="py-2">
+      <label className="flex items-center gap-2">
+        <input
+          type="checkbox"
+          checked={ticked.has(id)}
+          onChange={(event) => {
+            const next = new Map(ticked)
+            if (event.target.checked) next.set(id, name)
+            else next.delete(id)
+            setTicked(next)
+          }}
+        />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate">{name}</span>
+          {detail && <span className="block truncate text-xs text-iwb-charcoal/60">{detail}</span>}
+        </span>
+      </label>
+    </li>
+  )
+}

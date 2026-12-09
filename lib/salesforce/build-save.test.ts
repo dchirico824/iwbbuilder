@@ -7,6 +7,11 @@ import {
   assertNoPriceFields,
   createLine,
   createPlannedLines,
+  moveLines,
+  removeLines,
+  setLinePlace,
+  setPlaces,
+  updateLineText,
   reorderDay,
   setResearchFlag,
 } from './build-save'
@@ -14,7 +19,7 @@ import { ensureChoiceGroup, nextOptionNumber, nextOrder } from './stamping'
 import type { StartLine } from './templates'
 
 interface Write {
-  kind: 'create' | 'update'
+  kind: 'create' | 'update' | 'delete'
   sobject: string
   id?: string
   fields: Record<string, unknown>
@@ -43,6 +48,9 @@ function fakeClient(queryResults: unknown[][] = []) {
         writes.push({ kind: 'create', sobject, fields })
         return `new-${writes.length}`
       })
+    },
+    async deleteMany(ids) {
+      for (const id of ids) writes.push({ kind: 'delete', sobject: '', id, fields: {} })
     },
   }
 
@@ -241,6 +249,8 @@ describe('createPlannedLines (Start step)', () => {
     whereToGoName: 'Rome',
     supplierId: null,
     activityId: 'ACT',
+    activityName: null,
+    activityTags: null,
     nights: null,
     fromDate: null,
     toDate: null,
@@ -285,5 +295,87 @@ describe('createPlannedLines (Start step)', () => {
     const { client, writes } = fakeClient()
     expect(await createPlannedLines(client, '006TRIP', [])).toBe(0)
     expect(writes).toHaveLength(0)
+  })
+})
+
+describe('step 2 edits', () => {
+  const owned = (ids: string[], day = 2) =>
+    ids.map((Id) => ({ Id, sugati__SB_Day__c: day, sugati__SB_From_Date__c: '2027-10-02', sugati__SB_To_Date__c: '2027-10-05' }))
+
+  it('removeLines refuses lines that are not on the trip', async () => {
+    const { client, writes } = fakeClient([owned(['L1'])])
+    await expect(removeLines(client, '006TRIP', ['L1', 'L2'])).rejects.toThrow('not on this trip')
+    expect(writes).toHaveLength(0)
+  })
+
+  it('removeLines deletes the row lines', async () => {
+    const { client, writes } = fakeClient([owned(['L1', 'L2'])])
+    expect(await removeLines(client, '006TRIP', ['L1', 'L2'])).toBe(2)
+    expect(writes.map((w) => [w.kind, w.id])).toEqual([
+      ['delete', 'L1'],
+      ['delete', 'L2'],
+    ])
+  })
+
+  it('moveLines shifts day and dates together and keeps one Order for the slot', async () => {
+    const { client, writes } = fakeClient([owned(['L1', 'L2']), [{ expr0: 40 }]])
+    await moveLines(client, '006TRIP', ['L1', 'L2'], 5)
+    expect(writes.map((w) => w.fields)).toEqual([
+      { sugati__SB_Day__c: 5, sugati__SB_Order__c: 41, sugati__SB_From_Date__c: '2027-10-05', sugati__SB_To_Date__c: '2027-10-08' },
+      { sugati__SB_Day__c: 5, sugati__SB_Order__c: 41, sugati__SB_From_Date__c: '2027-10-05', sugati__SB_To_Date__c: '2027-10-08' },
+    ])
+  })
+
+  it('setPlaces adds new places, keeps ticked ones, removes unticked ones', async () => {
+    const { client, writes } = fakeClient([owned(['OLD_B']), [{ expr0: 10 }]])
+    const result = await setPlaces(
+      client,
+      { tripId: '006TRIP', day: 3, recordTypeId: '012LUNCH', whereToGoId: 'ROME', fromDate: '2027-10-03' },
+      [
+        { lineId: 'OLD_A', activityId: 'A' },
+        { lineId: 'OLD_B', activityId: 'B' },
+      ],
+      [
+        { activityId: 'A', name: 'Da Enzo' },
+        { activityId: 'C', name: 'Roscioli' },
+      ],
+    )
+    expect(result).toEqual({ added: 1, removed: 1 })
+    expect(writes[0]).toMatchObject({ kind: 'delete', id: 'OLD_B' })
+    expect(writes[1].fields).toMatchObject({
+      RecordTypeId: '012LUNCH',
+      sugati__SB_Day__c: 3,
+      sugati__SB_What_to_do__c: 'C',
+      sugati__SB_Itinerary_Title__c: 'Roscioli',
+      sugati__SB_Order__c: 11,
+    })
+  })
+
+  it('setLinePlace and updateLineText write only what they are given, never a price', async () => {
+    const { client, writes } = fakeClient([owned(['L1']), owned(['L1'])])
+    await setLinePlace(client, '006TRIP', 'L1', { supplierId: 'HOTEL', title: 'Hotel Artemide' })
+    await updateLineText(client, '006TRIP', 'L1', { bookingNote: 'Departure: Morning · Class: First', needsResearch: true })
+    expect(writes.map((w) => w.fields)).toEqual([
+      { sugati__SB_Itinerary_Title__c: 'Hotel Artemide', sugati__SB_Supplier__c: 'HOTEL' },
+      { Booking_Note__c: 'Departure: Morning · Class: First', Needs_Research__c: true },
+    ])
+  })
+})
+
+describe('train departure time', () => {
+  it('writes both Sugati From Time fields, and clears them with an empty time', async () => {
+    const owned = [{ Id: 'R1', sugati__SB_Day__c: 5, sugati__SB_From_Date__c: null, sugati__SB_To_Date__c: null }]
+    const { client, writes } = fakeClient([owned, owned])
+    await updateLineText(client, '006TRIP', 'R1', { fromTime: '09:00', bookingNote: 'Class: First' })
+    await updateLineText(client, '006TRIP', 'R1', { fromTime: '' })
+    expect(writes.map((w) => w.fields)).toEqual([
+      { sugati__S_SB_From_Time__c: '09:00:00.000Z', sugati__SB_From_Time__c: '09:00', Booking_Note__c: 'Class: First' },
+      { sugati__S_SB_From_Time__c: null, sugati__SB_From_Time__c: null },
+    ])
+  })
+
+  it('refuses something that is not a time', async () => {
+    const { client } = fakeClient([[{ Id: 'R1', sugati__SB_Day__c: 5, sugati__SB_From_Date__c: null, sugati__SB_To_Date__c: null }]])
+    await expect(updateLineText(client, '006TRIP', 'R1', { fromTime: 'morning' })).rejects.toThrow('Not a time')
   })
 })

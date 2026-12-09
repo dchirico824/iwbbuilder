@@ -248,3 +248,170 @@ export async function reorderDay(
     await client.update(SUPPLIER_BOOKING, lineId, fields)
   }
 }
+
+// ---------------------------------------------------------------------------------------
+// Step 2: editing lines from the day view. Every function checks that the lines it touches
+// belong to the trip it was given, so a forged line Id cannot reach another trip.
+// ---------------------------------------------------------------------------------------
+
+interface OwnedLine {
+  Id: string
+  sugati__SB_Day__c: number | null
+  sugati__SB_From_Date__c: string | null
+  sugati__SB_To_Date__c: string | null
+}
+
+async function ownedLines(client: SalesforceClient, tripId: string, lineIds: readonly string[]): Promise<OwnedLine[]> {
+  if (lineIds.length === 0) return []
+  const rows = await client.soql<OwnedLine>(
+    `SELECT Id, sugati__SB_Day__c, sugati__SB_From_Date__c, sugati__SB_To_Date__c FROM ${SUPPLIER_BOOKING}
+     WHERE sugati__SB_Opportunity__c = ${soqlString(tripId)} AND Id IN (${lineIds.map(soqlString).join(',')})`,
+  )
+  if (rows.length !== new Set(lineIds).size) throw new Error('Some lines are not on this trip')
+  return rows
+}
+
+/** Remove lines (a row's Sugati lines). They go to the Salesforce recycle bin. */
+export async function removeLines(client: SalesforceClient, tripId: string, lineIds: readonly string[]): Promise<number> {
+  const rows = await ownedLines(client, tripId, lineIds)
+  await client.deleteMany(rows.map((row) => row.Id))
+  return rows.length
+}
+
+function shiftDate(isoDate: string | null, days: number): string | null {
+  if (!isoDate) return null
+  const date = new Date(`${isoDate}T00:00:00Z`)
+  date.setUTCDate(date.getUTCDate() + days)
+  return date.toISOString().slice(0, 10)
+}
+
+/**
+ * Move lines to another day (any city, decision 13). Dates shift by the same number of days,
+ * and the lines go to the end of their new day, keeping one Order so options stay one slot.
+ */
+export async function moveLines(
+  client: SalesforceClient,
+  tripId: string,
+  lineIds: readonly string[],
+  toDay: number,
+): Promise<void> {
+  const rows = await ownedLines(client, tripId, lineIds)
+  const order = await nextOrder(client, tripId)
+  for (const row of rows) {
+    const delta = toDay - (row.sugati__SB_Day__c ?? toDay)
+    const fields: Record<string, unknown> = { sugati__SB_Day__c: toDay, sugati__SB_Order__c: order }
+    const from = shiftDate(row.sugati__SB_From_Date__c, delta)
+    const to = shiftDate(row.sugati__SB_To_Date__c, delta)
+    if (from) fields.sugati__SB_From_Date__c = from
+    if (to) fields.sugati__SB_To_Date__c = to
+    assertNoPriceFields(fields)
+    await client.update(SUPPLIER_BOOKING, row.Id, fields)
+  }
+}
+
+/** Point a line at a real place: a TBD line being resolved ("Include"). Prices untouched. */
+export async function setLinePlace(
+  client: SalesforceClient,
+  tripId: string,
+  lineId: string,
+  place: { supplierId?: string | null; activityId?: string | null; title: string },
+): Promise<void> {
+  await ownedLines(client, tripId, [lineId])
+  const fields: Record<string, unknown> = { sugati__SB_Itinerary_Title__c: place.title }
+  if (place.supplierId !== undefined) fields.sugati__SB_Supplier__c = place.supplierId
+  if (place.activityId !== undefined) fields.sugati__SB_What_to_do__c = place.activityId
+  assertNoPriceFields(fields)
+  await client.update(SUPPLIER_BOOKING, lineId, fields)
+}
+
+/** Edit a line's client text, booking note or research flag. */
+export async function updateLineText(
+  client: SalesforceClient,
+  tripId: string,
+  lineId: string,
+  change: { title?: string; description?: string; bookingNote?: string; needsResearch?: boolean; fromTime?: string },
+): Promise<void> {
+  await ownedLines(client, tripId, [lineId])
+  const fields: Record<string, unknown> = {}
+  if (change.fromTime !== undefined) {
+    // Sugati keeps the time twice: a Time field and a text "HH:MM" one (both filled on real lines).
+    const time = /^([01]\d|2[0-3]):[0-5]\d$/.test(change.fromTime) ? change.fromTime : null
+    if (change.fromTime && !time) throw new Error(`Not a time: ${change.fromTime}`)
+    fields.sugati__S_SB_From_Time__c = time ? `${time}:00.000Z` : null
+    fields.sugati__SB_From_Time__c = time
+  }
+  if (change.title !== undefined) fields.sugati__SB_Itinerary_Title__c = change.title
+  if (change.description !== undefined) fields.sugati__SB_Itinerary_Description__c = change.description
+  if (change.bookingNote !== undefined) fields.Booking_Note__c = change.bookingNote.slice(0, 255)
+  if (change.needsResearch !== undefined) fields.Needs_Research__c = change.needsResearch
+  if (Object.keys(fields).length === 0) return
+  assertNoPriceFields(fields)
+  await client.update(SUPPLIER_BOOKING, lineId, fields)
+}
+
+/**
+ * Tick and untick a recommendation's places for one day: one line per place. Places already
+ * on the day stay as they are; new ones are added at the end of the day; unticked ones are
+ * removed. Returns how many lines were added and removed.
+ */
+export async function setPlaces(
+  client: SalesforceClient,
+  slot: { tripId: string; day: number; recordTypeId: string; whereToGoId?: string; fromDate?: string },
+  existing: ReadonlyArray<{ lineId: string; activityId: string | null }>,
+  wanted: ReadonlyArray<{ activityId: string; name: string }>,
+): Promise<{ added: number; removed: number }> {
+  const wantedIds = new Set(wanted.map((place) => place.activityId))
+  const have = new Set(existing.map((line) => line.activityId).filter(Boolean) as string[])
+  const toRemove = existing.filter((line) => line.activityId && !wantedIds.has(line.activityId)).map((l) => l.lineId)
+  const toAdd = wanted.filter((place) => !have.has(place.activityId))
+
+  if (toRemove.length > 0) await removeLines(client, slot.tripId, toRemove)
+  if (toAdd.length > 0) {
+    const base = await nextOrder(client, slot.tripId)
+    const records = toAdd.map((place, index) => {
+      const fields = lineToFields(
+        {
+          tripId: slot.tripId,
+          recordTypeId: slot.recordTypeId,
+          day: slot.day,
+          fromDate: slot.fromDate,
+          toDate: slot.fromDate,
+          activityId: place.activityId,
+          whereToGoId: slot.whereToGoId,
+          itineraryTitle: place.name,
+        },
+        base + index,
+      )
+      assertNoPriceFields(fields)
+      return fields
+    })
+    await client.createMany(SUPPLIER_BOOKING, records)
+  }
+  return { added: toAdd.length, removed: toRemove.length }
+}
+
+/**
+ * Reorder a day's rows (Move up / Move down). Each row gets one Order for all its lines, so
+ * the options of a slot stay together; rows are renumbered from the day's lowest Order.
+ */
+export async function reorderRows(
+  client: SalesforceClient,
+  tripId: string,
+  rows: ReadonlyArray<readonly string[]>,
+): Promise<void> {
+  const all = rows.flat()
+  if (all.length === 0) return
+  await ownedLines(client, tripId, all)
+  const current = await client.soql<{ sugati__SB_Order__c: number | null }>(
+    `SELECT sugati__SB_Order__c FROM ${SUPPLIER_BOOKING} WHERE Id IN (${all.map(soqlString).join(',')})`,
+  )
+  const orders = current.map((r) => r.sugati__SB_Order__c).filter((o): o is number => o !== null)
+  const base = orders.length > 0 ? Math.min(...orders) : await nextOrder(client, tripId)
+  for (const [index, lineIds] of rows.entries()) {
+    for (const lineId of lineIds) {
+      const fields = { sugati__SB_Order__c: base + index }
+      assertNoPriceFields(fields)
+      await client.update(SUPPLIER_BOOKING, lineId, fields)
+    }
+  }
+}
