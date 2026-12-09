@@ -22,6 +22,8 @@ import {
 import { listStays, listCities } from './library'
 import { getBookingDetail, listMyWork, setBookingStage } from './bookings'
 import { loadConfig, loadConfirmLeads } from './config'
+import { getFlaggableBookings, getTripHeader, listChecklist, listTravellers } from './trip'
+import { evaluateRedFlags } from '../red-flags'
 import { IMPLEMENTED_RULE_KEYS } from '../red-flags'
 
 const RUN = process.env.SF_INTEGRATION === '1'
@@ -273,6 +275,52 @@ describe.skipIf(!RUN)('salesforce integration', () => {
     expect(leads.get('Int Flight')).toBe(3)
     expect(leads.get('Default')).toBe(30)
   }, 60_000)
+
+  it('reads a trip header, checklist and travellers for the merged trip page', async () => {
+    // A real signed trip with all three populated, rather than the sparse one we create.
+    const POPULATED_TRIP = '006P100000cphcwIAA'
+
+    const header = await getTripHeader(client, POPULATED_TRIP)
+    expect(header?.name).toContain('Dean Martin')
+    expect(header?.stage).toBe('Contract Signed')
+    expect(header?.departureDate).toBeTruthy()
+
+    const [checklist, travellers] = await Promise.all([
+      listChecklist(client, POPULATED_TRIP),
+      listTravellers(client, POPULATED_TRIP),
+    ])
+    expect(checklist.length).toBeGreaterThan(0)
+    expect(travellers.length).toBeGreaterThan(0)
+    // Exactly one lead passenger is what the rest of Sugati assumes.
+    expect(travellers.filter((t) => t.isLead)).toHaveLength(1)
+  }, 120_000)
+
+  it('raises red flags on a real signed trip', async () => {
+    const POPULATED_TRIP = '006P100000cphcwIAA'
+    const [header, bookings, config] = await Promise.all([
+      getTripHeader(client, POPULATED_TRIP),
+      getFlaggableBookings(client, POPULATED_TRIP),
+      loadConfig(client),
+    ])
+    expect(bookings.length).toBeGreaterThan(0)
+
+    const flags = evaluateRedFlags(header!, bookings, config.redFlagRules)
+    // This trip is signed with unassigned bookings, so that rule must fire.
+    expect(flags.map((f) => f.key)).toContain('Unassigned_Booking')
+    // Every flagged booking id must be a booking we actually loaded.
+    const known = new Set(bookings.map((b) => b.id))
+    for (const flag of flags) {
+      for (const id of flag.bookingIds) expect(known.has(id)).toBe(true)
+    }
+  }, 120_000)
+
+  it('derives payment-paid from the stage, since no paid field exists', async () => {
+    const bookings = await getFlaggableBookings(client, '006P100000cphcwIAA')
+    const paidStages = new Set(['Confirm', 'Final Details', 'Booking Complete'])
+    for (const booking of bookings) {
+      expect(booking.paymentPaid).toBe(booking.stage !== null && paidStages.has(booking.stage))
+    }
+  }, 120_000)
 
   it('lists library places for a city', async () => {
     const cities = await listCities(client)

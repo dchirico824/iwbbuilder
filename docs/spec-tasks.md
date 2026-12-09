@@ -235,3 +235,23 @@ region per city and replaces the placeholder bookers. Both are data edits, no de
 The placeholder bookers are not real usernames, so the User lookup finds nothing and the flow
 falls through to the fallback even where a lane does match. That is deliberate: it fails to a
 real person rather than to nobody.
+
+## Phase 3 — trip page notes (Dec 9 2026)
+
+Red flags are computed in `lib/red-flags.ts` from `IWB_Red_Flag_Rule__mdt` and shown twice: as
+chips in the trip header, and as a ⚑ on each booking row the flag is actually about, so a
+header count can always be traced to rows.
+
+**`paymentPaid` is derived from the booking stage**, because no field records whether a
+supplier payment has gone out: a booking at Confirm or beyond is treated as paid. That is an
+assumption and the reason `Payment_Due` can over-report on a booking that skipped stages.
+Replace it as soon as a real paid indicator exists — `lib/salesforce/trip.ts` is the only
+place it is derived, and an integration test pins the current behaviour.
+
+**Missing dates of birth are surfaced on the Travelers tab.** Tickets and trains cannot be
+booked without them (section C), and a booker discovering that at booking time is exactly the
+failure the tab exists to prevent.
+
+Traveller red flags come from the free-text `Contact.Red_Flags__c` that holds them today. The
+multi-select replacement and its values are still owed by Derek (section G), so the text is
+shown as-is rather than parsed into categories that might not match what he chooses.
