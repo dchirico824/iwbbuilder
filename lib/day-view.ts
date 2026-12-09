@@ -266,3 +266,11 @@ export function buildOutline(
 export function hasGlutenFree(flags: ReadonlyArray<{ key: string; details: string[] }>): boolean {
   return flags.some((flag) => flag.key === 'Dietary' && flag.details.some((d) => /gluten|celiac|coeliac/i.test(d)))
 }
+
+/** The days a place (an activity or a supplier) is already on, for the "On Day n" badge. */
+export function daysWithPlace(lines: readonly DayLine[], placeId: string): number[] {
+  const days = lines
+    .filter((line) => line.day !== null && (line.activityId === placeId || line.supplierId === placeId))
+    .map((line) => line.day as number)
+  return [...new Set(days)].sort((a, b) => a - b)
+}

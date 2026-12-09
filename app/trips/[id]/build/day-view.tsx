@@ -9,6 +9,7 @@ import {
   addDays,
   buildOutline,
   buildRows,
+  daysWithPlace,
   lineLabel,
   type DayLine,
   type Row,
@@ -133,7 +134,7 @@ export function DayView({ tripId, lines, departureDate, glutenFree, cities, call
     : null
 
   return (
-    <div className="grid gap-6 p-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
+    <div className="grid gap-6 p-6 lg:grid-cols-[16rem_minmax(0,1fr)] xl:grid-cols-[15rem_minmax(0,1fr)_20rem]">
       {/* Outline */}
       <nav className="space-y-4">
         {outline.map((group, index) => (
@@ -237,6 +238,28 @@ export function DayView({ tripId, lines, departureDate, glutenFree, cities, call
 
         <AddMenu disabled={busy} onChoose={addFromMenu} />
       </section>
+
+      <CityPicks
+        key={summary?.whereToGoId ?? 'none'}
+        lines={lines}
+        day={selected}
+        dayRows={rows}
+        defaultCity={summary?.whereToGoId ?? null}
+        cities={cities}
+        callNotes={callNotes}
+        busy={busy}
+        onAdd={(kind, place, cityId) => {
+          const row = rows.find((r) => r.kind === kind && PRICED_KINDS.includes(kind)) ?? null
+          const slot = { ...slotFor(kind, row), whereToGoId: cityId }
+          const tbdRow = rows.find((r) => r.kind === kind && r.status.kind === 'tbd' && r.included)
+          if (tbdRow) return run(() => includePlace(tripId, slot, place, tbdRow.included!.id))
+          // One stay / one car per slot: a second choice is a client option. Experiences add up.
+          if (row?.included && (kind === 'stay' || kind === 'car')) {
+            return run(() => addClientOption(tripId, slot, row.included!.id, place))
+          }
+          return run(() => includePlace(tripId, { ...slotFor(kind, null), whereToGoId: cityId }, place, null))
+        }}
+      />
 
       {panel && (
         <LinePanel
@@ -734,5 +757,136 @@ function PlaceTick({
         </span>
       </label>
     </li>
+  )
+}
+
+const PICK_KINDS: RowKind[] = ['lunch', 'drinks', 'gelato', 'dinner', 'tour', 'stay', 'car']
+
+/**
+ * City picks rail (step 3): always open beside the day. Browse a city's places by component,
+ * see which are already on the trip ("On Day n") or came up on the call, and add one to the
+ * selected day in a click. Other cities are allowed (decision 13).
+ */
+function CityPicks({
+  lines,
+  day,
+  dayRows,
+  defaultCity,
+  cities,
+  callNotes,
+  busy,
+  onAdd,
+}: {
+  lines: DayLine[]
+  day: number
+  dayRows: Row[]
+  defaultCity: string | null
+  cities: Array<{ id: string; name: string }>
+  callNotes: string
+  busy: boolean
+  onAdd: (kind: RowKind, place: LibraryPlace, cityId: string) => void
+}) {
+  const t = strings().dayView
+  const [cityId, setCityId] = useState(defaultCity ?? '')
+  const [kind, setKind] = useState<RowKind>('lunch')
+  const [query, setQuery] = useState('')
+  const [library, setLibrary] = useState<LibraryPlace[] | null>(null)
+
+  useEffect(() => {
+    if (!cityId) return
+    let live = true
+    setLibrary(null)
+    libraryFor(cityId, kind).then((places) => live && setLibrary(places))
+    return () => {
+      live = false
+    }
+  }, [cityId, kind])
+
+  const callText = callNotes.toLowerCase()
+  const visible = (library ?? [])
+    .filter((place) => !query || place.name.toLowerCase().includes(query.toLowerCase()))
+    .slice(0, 60)
+  const kindOnDay = dayRows.some((row) => row.kind === kind)
+
+  return (
+    <aside className="iwb-card self-start lg:col-span-2 xl:col-span-1 xl:sticky xl:top-4">
+      <h2 className="font-display text-base text-iwb-green">{t.picks.title}</h2>
+      <select
+        value={cityId}
+        onChange={(event) => setCityId(event.target.value)}
+        aria-label={t.panel.city}
+        className="mt-3 w-full rounded-full border border-iwb-sand px-3 py-1.5 text-sm"
+      >
+        <option value="">{t.panel.city}…</option>
+        {cities.map((city) => (
+          <option key={city.id} value={city.id}>
+            {city.name}
+          </option>
+        ))}
+      </select>
+      <div className="mt-3 flex flex-wrap gap-1">
+        {PICK_KINDS.map((value) => (
+          <button
+            key={value}
+            type="button"
+            onClick={() => setKind(value)}
+            className={`rounded-full border px-2.5 py-0.5 text-xs ${
+              kind === value ? 'border-iwb-green bg-iwb-green text-iwb-canvas' : 'border-iwb-sand hover:border-iwb-apricot'
+            }`}
+          >
+            {t.picks.kinds[value as keyof typeof t.picks.kinds]}
+          </button>
+        ))}
+      </div>
+      <input
+        type="search"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+        placeholder={t.panel.search}
+        className="mt-3 w-full rounded-full border border-iwb-sand px-4 py-1.5 text-sm"
+      />
+
+      {!cityId && <p className="mt-3 text-sm text-iwb-charcoal/60">{t.picks.pickCity}</p>}
+      {cityId && library === null && <p className="mt-3 text-sm text-iwb-charcoal/60">{t.panel.loading}</p>}
+      {library !== null && visible.length === 0 && <p className="mt-3 text-sm text-iwb-charcoal/60">{t.panel.noPlaces}</p>}
+
+      <ul className="mt-2 max-h-[60vh] divide-y divide-iwb-sand overflow-y-auto text-sm">
+        {visible.map((place) => {
+          const onDays = daysWithPlace(lines, place.id)
+          const here = onDays.includes(day)
+          const fromCall = callText.length > 0 && callText.includes(place.name.toLowerCase())
+          return (
+            <li key={place.id} className="py-2">
+              <div className="flex items-start gap-2">
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-semibold text-iwb-green">{place.name}</span>
+                  <span className="block truncate text-xs text-iwb-charcoal/60">
+                    {[place.rating && `${place.rating}★`, place.detail, ...place.tags.slice(0, 2)].filter(Boolean).join(' · ')}
+                  </span>
+                  <span className="mt-1 flex flex-wrap gap-1">
+                    {fromCall && <span className="rounded-full bg-iwb-apricot/30 px-2 text-[11px] text-iwb-green">{t.panel.fromCall}</span>}
+                    {onDays.length > 0 && (
+                      <span className="rounded-full bg-iwb-sand px-2 text-[11px] text-iwb-charcoal">{t.picks.onDay(onDays)}</span>
+                    )}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  disabled={busy || here}
+                  title={here ? t.picks.alreadyHere : undefined}
+                  onClick={() => onAdd(kind, place, cityId)}
+                  className="iwb-button-secondary shrink-0 !px-3 !py-1 text-xs"
+                >
+                  {here ? t.picks.added : t.picks.addTo(day)}
+                </button>
+              </div>
+            </li>
+          )
+        })}
+      </ul>
+      {!kindOnDay && library !== null && visible.length > 0 && (
+        <p className="mt-2 text-xs text-iwb-charcoal/60">{t.picks.newRowHint}</p>
+      )}
+    </aside>
   )
 }

@@ -144,6 +144,16 @@ export const it: Strings = {
     },
   },
   dayView: {
+    picks: {
+      title: 'Scelte per città',
+      pickCity: 'Scegli una città per vedere i suoi luoghi.',
+      kinds: { lunch: 'Pranzo', drinks: 'Aperitivo', gelato: 'Gelato', dinner: 'Cena libera', tour: 'Esperienze', stay: 'Hotel', car: 'Transfer' },
+      onDay: (days: number[]) => `Nel giorno ${days.join(', ')}`,
+      addTo: (day: number) => `Aggiungi al giorno ${day}`,
+      added: 'Già nel giorno',
+      alreadyHere: 'Già in questo giorno',
+      newRowHint: 'Questo giorno non ne ha ancora: aggiungendone uno si crea una nuova riga.',
+    },
     beforeFirstStay: 'Prima del primo soggiorno',
     previous: 'Giorno precedente',
     next: 'Giorno successivo',

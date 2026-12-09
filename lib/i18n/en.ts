@@ -140,6 +140,16 @@ export const en = {
     },
   },
   dayView: {
+    picks: {
+      title: 'City picks',
+      pickCity: 'Choose a city to browse its places.',
+      kinds: { lunch: 'Lunch', drinks: 'Aperitivo', gelato: 'Gelato', dinner: 'Walk-in dinner', tour: 'Experiences', stay: 'Stays', car: 'Transfers' },
+      onDay: (days: number[]) => `On Day ${days.join(', ')}`,
+      addTo: (day: number) => `Add to Day ${day}`,
+      added: 'On this day',
+      alreadyHere: 'Already on this day',
+      newRowHint: 'This day has none yet: adding one starts a new row.',
+    },
     beforeFirstStay: 'Before the first stay',
     previous: 'Previous day',
     next: 'Next day',
