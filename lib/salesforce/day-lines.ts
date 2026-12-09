@@ -1,0 +1,148 @@
+/**
+ * Reads for the Build tab's day view: the trip's lines with what the rows show, the record
+ * types and TBD suppliers that "+ Add line" uses, and the city library per component.
+ */
+
+import { soqlString, type SalesforceClient } from './client'
+import { listExperiences, listRecommendations, listStays, listTransfers } from './library'
+import type { DayLine, RowKind } from '../day-view'
+
+export async function loadDayLines(client: SalesforceClient, tripId: string): Promise<DayLine[]> {
+  const rows = await client.soql<Record<string, unknown>>(
+    `SELECT Id, sugati__SB_Day__c, sugati__SB_Order__c, RecordTypeId, RecordType.Name,
+       sugati__SB_Where_to_go__c, sugati__SB_Where_to_go__r.Name, sugati__SB_Supplier__c, sugati__SB_Supplier__r.Name,
+       sugati__SB_What_to_do__c, sugati__SB_What_to_do__r.Name, sugati__SB_What_to_do__r.Labels_Tags__c,
+       sugati__SB_Night__c, sugati__SB_From_Date__c, sugati__SB_To_Date__c,
+       sugati__S_SB_Supplier_Booking_Choice__c, sugati__S_SB_Option_Number__c,
+       sugati__SB_Itinerary_Title__c, sugati__SB_Itinerary_Description__c, Booking_Note__c,
+       Needs_Research__c, Booking_Stage__c
+     FROM sugati__Supplier_Booking__c
+     WHERE sugati__SB_Opportunity__c = ${soqlString(tripId)}
+     ORDER BY sugati__SB_Day__c NULLS FIRST, sugati__SB_Order__c NULLS FIRST, Id`,
+  )
+  const name = (row: Record<string, unknown>, rel: string) => (row[rel] as { Name?: string } | null)?.Name ?? null
+  return rows.map((row) => ({
+    id: row.Id as string,
+    day: (row.sugati__SB_Day__c as number) ?? null,
+    order: (row.sugati__SB_Order__c as number) ?? null,
+    recordTypeId: row.RecordTypeId as string,
+    recordTypeName: name(row, 'RecordType') ?? '',
+    whereToGoId: (row.sugati__SB_Where_to_go__c as string) ?? null,
+    whereToGoName: name(row, 'sugati__SB_Where_to_go__r'),
+    supplierId: (row.sugati__SB_Supplier__c as string) ?? null,
+    supplierName: name(row, 'sugati__SB_Supplier__r'),
+    activityId: (row.sugati__SB_What_to_do__c as string) ?? null,
+    activityName: name(row, 'sugati__SB_What_to_do__r'),
+    activityTags: ((row.sugati__SB_What_to_do__r as { Labels_Tags__c?: string } | null)?.Labels_Tags__c as string) ?? null,
+    nights: (row.sugati__SB_Night__c as number) ?? null,
+    fromDate: (row.sugati__SB_From_Date__c as string) ?? null,
+    toDate: (row.sugati__SB_To_Date__c as string) ?? null,
+    choiceId: (row.sugati__S_SB_Supplier_Booking_Choice__c as string) ?? null,
+    optionNumber: (row.sugati__S_SB_Option_Number__c as number) ?? null,
+    title: (row.sugati__SB_Itinerary_Title__c as string) ?? null,
+    description: (row.sugati__SB_Itinerary_Description__c as string) ?? null,
+    bookingNote: (row.Booking_Note__c as string) ?? null,
+    needsResearch: Boolean(row.Needs_Research__c),
+    stage: (row.Booking_Stage__c as string) ?? null,
+  }))
+}
+
+export async function countLines(client: SalesforceClient, tripId: string): Promise<number> {
+  const [row] = await client.soql<{ expr0: number }>(
+    `SELECT COUNT(Id) FROM sugati__Supplier_Booking__c WHERE sugati__SB_Opportunity__c = ${soqlString(tripId)}`,
+  )
+  return row?.expr0 ?? 0
+}
+
+export async function recordTypeId(client: SalesforceClient, name: string): Promise<string> {
+  const [row] = await client.soql<{ Id: string }>(
+    `SELECT Id FROM RecordType WHERE SobjectType = 'sugati__Supplier_Booking__c' AND IsActive = true AND Name = ${soqlString(name)}`,
+  )
+  if (!row) throw new Error(`No Supplier Booking record type ${name}`)
+  return row.Id
+}
+
+/** The "– TBD" placeholder suppliers (Hotel / Transfer / Activity), by name. */
+const TBD_SUPPLIER: Partial<Record<RowKind, string>> = {
+  stay: 'Hotel – TBD',
+  car: 'Transfer – TBD',
+  tour: 'Activity – TBD',
+}
+
+export async function tbdSupplierId(client: SalesforceClient, kind: RowKind): Promise<string | null> {
+  const name = TBD_SUPPLIER[kind]
+  if (!name) return null
+  const [row] = await client.soql<{ Id: string }>(
+    `SELECT Id FROM sugati__Supplier__c WHERE Name = ${soqlString(name)} LIMIT 1`,
+  )
+  return row?.Id ?? null
+}
+
+export interface LibraryPlace {
+  id: string
+  name: string
+  /** Stars for stays, neighbourhood for places. */
+  detail: string | null
+  rating: string | null
+  tags: string[]
+  /** Writes into Supplier (stays, cars) or What to do (experiences, places). */
+  field: 'supplier' | 'activity'
+  /** For experiences: the activity's supplier, written alongside. */
+  supplierId: string | null
+}
+
+/** Library filter per place kind (Labels_Tags__c), per docs/spec-trip-builder.md. */
+const PLACE_TAG: Partial<Record<RowKind, string>> = {
+  lunch: 'Lunch',
+  drinks: 'Aperitivo',
+  gelato: 'Gelato',
+  dinner: 'Dinner',
+}
+
+const splitTags = (value: string | null) =>
+  (value ?? '')
+    .split(/[,;]/)
+    .map((tag) => tag.trim())
+    .filter(Boolean)
+
+export async function loadLibrary(client: SalesforceClient, whereToGoId: string, kind: RowKind): Promise<LibraryPlace[]> {
+  const notTbd = (name: string) => !/\bTBD\b/i.test(name)
+  if (kind === 'stay') {
+    return (await listStays(client, whereToGoId)).filter((s) => notTbd(s.name)).map((s) => ({
+      id: s.id,
+      name: s.name,
+      detail: s.region,
+      rating: s.rating,
+      tags: s.recommendedLabel ? [s.recommendedLabel] : [],
+      field: 'supplier',
+      supplierId: null,
+    }))
+  }
+  if (kind === 'car') {
+    return (await listTransfers(client, whereToGoId)).filter((t) => notTbd(t.name)).map((t) => ({
+      id: t.id,
+      name: t.name,
+      detail: null,
+      rating: null,
+      tags: [],
+      field: 'supplier',
+      supplierId: null,
+    }))
+  }
+  const places =
+    kind === 'tour'
+      ? await listExperiences(client, whereToGoId)
+      : await listRecommendations(client, whereToGoId, { tag: PLACE_TAG[kind] })
+  return places
+    .filter((p) => notTbd(p.name))
+    .slice(0, 300)
+    .map((p) => ({
+      id: p.id,
+      name: p.name,
+      detail: p.neighborhood,
+      rating: null,
+      tags: [...new Set([...splitTags(p.tags), ...p.categories])],
+      field: 'activity',
+      supplierId: p.supplierId,
+    }))
+}

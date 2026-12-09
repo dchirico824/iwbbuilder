@@ -4,8 +4,20 @@ import { revalidatePath } from 'next/cache'
 
 import { getSession } from '@/lib/auth/session'
 import { layoutTrip, type PlanCity } from '@/lib/build-layout'
-import { createPlannedLines } from '@/lib/salesforce/build-save'
-import { soqlString } from '@/lib/salesforce/client'
+import {
+  addOption,
+  createLine,
+  createPlannedLines,
+  moveLines,
+  removeLines,
+  reorderRows,
+  setLinePlace,
+  setPlaces,
+  updateLineText,
+} from '@/lib/salesforce/build-save'
+import { PLACE_KINDS, PRICED_KINDS, RECORD_TYPE_FOR_KIND, type RowKind } from '@/lib/day-view'
+import { countLines, loadLibrary, recordTypeId, tbdSupplierId, type LibraryPlace } from '@/lib/salesforce/day-lines'
+import { soqlString, type SalesforceClient } from '@/lib/salesforce/client'
 import { loadTemplateForStart, type StartLine } from '@/lib/salesforce/templates'
 import { getTripHeader } from '@/lib/salesforce/trip'
 
@@ -62,4 +74,179 @@ export async function buildDays(tripId: string, templateId: string, plan: PlanCi
     console.error('buildDays failed', error)
     return { ok: false, error: 'failed' }
   }
+}
+
+// ---------------------------------------------------------------------------------------
+// Step 2: the day view's edits. Each returns the trip's Sugati line count afterwards, so the
+// toast can show "before → after".
+// ---------------------------------------------------------------------------------------
+
+export type EditResult = { ok: true; lineCount: number; lineId?: string } | { ok: false; error: string }
+
+async function builder() {
+  const session = await getSession()
+  if (!session.can.build) throw new Error('Not allowed to build')
+  return session
+}
+
+async function finish(tripId: string, client: SalesforceClient, lineId?: string): Promise<EditResult> {
+  revalidatePath(`/trips/${tripId}`, 'layout')
+  return { ok: true, lineCount: await countLines(client, tripId), lineId }
+}
+
+async function attempt(tripId: string, run: (client: SalesforceClient) => Promise<string | void>): Promise<EditResult> {
+  try {
+    if (!SF_ID.test(tripId)) return { ok: false, error: 'invalid' }
+    const session = await builder()
+    const lineId = await run(session.sf)
+    return finish(tripId, session.sf, lineId ?? undefined)
+  } catch (error) {
+    console.error('build edit failed', error)
+    return { ok: false, error: error instanceof Error ? error.message : 'failed' }
+  }
+}
+
+const ids = (values: readonly string[]) => {
+  if (!values.every((value) => SF_ID.test(value))) throw new Error('invalid id')
+  return values
+}
+
+export async function libraryFor(whereToGoId: string, kind: RowKind): Promise<LibraryPlace[]> {
+  const session = await builder()
+  if (!SF_ID.test(whereToGoId)) return []
+  return loadLibrary(session.sf, whereToGoId, kind)
+}
+
+export interface Slot {
+  day: number
+  kind: RowKind
+  whereToGoId: string | null
+  fromDate: string | null
+  toDate: string | null
+}
+
+function placeFields(place: LibraryPlace): { supplierId?: string; activityId?: string } {
+  ids([place.id])
+  return place.field === 'supplier'
+    ? { supplierId: place.id }
+    : { activityId: place.id, ...(place.supplierId ? { supplierId: ids([place.supplierId])[0] } : {}) }
+}
+
+/** "Include": resolve the row's TBD line to this place, or create the row's first line. */
+export async function includePlace(tripId: string, slot: Slot, place: LibraryPlace, tbdLineId: string | null) {
+  return attempt(tripId, async (client) => {
+    if (tbdLineId) {
+      await setLinePlace(client, tripId, ids([tbdLineId])[0], { supplierId: null, activityId: null, ...placeFields(place), title: place.name })
+      return tbdLineId
+    }
+    return createLine(client, {
+      tripId,
+      recordTypeId: await recordTypeId(client, RECORD_TYPE_FOR_KIND[slot.kind]),
+      day: slot.day,
+      fromDate: slot.fromDate ?? undefined,
+      toDate: slot.toDate ?? slot.fromDate ?? undefined,
+      whereToGoId: slot.whereToGoId ?? undefined,
+      itineraryTitle: place.name,
+      ...placeFields(place),
+    })
+  })
+}
+
+/** "+ Client option": an alternative to the row's included line (created after it). */
+export async function addClientOption(tripId: string, slot: Slot, includedLineId: string, place: LibraryPlace) {
+  return attempt(tripId, async (client) => {
+    const [base] = await client.soql<{ RecordTypeId: string; sugati__SB_Opportunity__c: string }>(
+      `SELECT RecordTypeId, sugati__SB_Opportunity__c FROM sugati__Supplier_Booking__c WHERE Id = ${soqlString(ids([includedLineId])[0])}`,
+    )
+    if (!base || base.sugati__SB_Opportunity__c.slice(0, 15) !== tripId.slice(0, 15)) throw new Error('Line is not on this trip')
+    return addOption(client, includedLineId, {
+      tripId,
+      recordTypeId: base.RecordTypeId,
+      day: slot.day,
+      fromDate: slot.fromDate ?? undefined,
+      toDate: slot.toDate ?? slot.fromDate ?? undefined,
+      whereToGoId: slot.whereToGoId ?? undefined,
+      itineraryTitle: place.name,
+      ...placeFields(place),
+    })
+  })
+}
+
+export async function removeRow(tripId: string, lineIds: string[]) {
+  return attempt(tripId, async (client) => {
+    await removeLines(client, tripId, ids(lineIds))
+  })
+}
+
+export async function moveRow(tripId: string, lineIds: string[], toDay: number) {
+  return attempt(tripId, async (client) => {
+    if (!Number.isInteger(toDay) || toDay < 1 || toDay > 60) throw new Error('invalid day')
+    await moveLines(client, tripId, ids(lineIds), toDay)
+  })
+}
+
+export async function reorderDayRows(tripId: string, rows: string[][]) {
+  return attempt(tripId, async (client) => {
+    await reorderRows(client, tripId, rows.map((row) => ids(row)))
+  })
+}
+
+export async function savePlaces(
+  tripId: string,
+  slot: Slot,
+  existing: Array<{ lineId: string; activityId: string | null }>,
+  wanted: Array<{ activityId: string; name: string }>,
+) {
+  return attempt(tripId, async (client) => {
+    ids(existing.map((line) => line.lineId))
+    ids(wanted.map((place) => place.activityId))
+    await setPlaces(
+      client,
+      {
+        tripId,
+        day: slot.day,
+        recordTypeId: await recordTypeId(client, RECORD_TYPE_FOR_KIND[slot.kind]),
+        whereToGoId: slot.whereToGoId ?? undefined,
+        fromDate: slot.fromDate ?? undefined,
+      },
+      existing,
+      wanted,
+    )
+  })
+}
+
+export async function saveText(tripId: string, lineId: string, title: string, description: string) {
+  return attempt(tripId, async (client) => {
+    await updateLineText(client, tripId, ids([lineId])[0], { title: title.slice(0, 255), description })
+  })
+}
+
+export async function saveRail(tripId: string, lineId: string, departure: string, travelClass: string, queue: boolean) {
+  return attempt(tripId, async (client) => {
+    const note = [departure && `Departure: ${departure}`, travelClass && `Class: ${travelClass}`].filter(Boolean).join(' · ')
+    await updateLineText(client, tripId, ids([lineId])[0], { bookingNote: note, needsResearch: queue })
+  })
+}
+
+/**
+ * "+ Add line": priced kinds start on the TBD supplier in Research, rail starts in Research,
+ * notes start with a title. Place kinds create nothing until places are ticked.
+ */
+export async function addLine(tripId: string, slot: Slot, title: string) {
+  return attempt(tripId, async (client) => {
+    if (PLACE_KINDS.includes(slot.kind)) return
+    const priced = PRICED_KINDS.includes(slot.kind)
+    const recordType = slot.kind === 'note' && title === 'Check Out' ? 'Check Out' : RECORD_TYPE_FOR_KIND[slot.kind]
+    return createLine(client, {
+      tripId,
+      recordTypeId: await recordTypeId(client, recordType),
+      day: slot.day,
+      fromDate: slot.fromDate ?? undefined,
+      toDate: slot.toDate ?? slot.fromDate ?? undefined,
+      whereToGoId: slot.whereToGoId ?? undefined,
+      supplierId: priced ? ((await tbdSupplierId(client, slot.kind)) ?? undefined) : undefined,
+      needsResearch: priced || slot.kind === 'rail' ? true : undefined,
+      itineraryTitle: title || undefined,
+    })
+  })
 }

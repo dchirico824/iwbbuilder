@@ -1,0 +1,266 @@
+/**
+ * The Build tab's day view, as data: a trip's Supplier Booking lines → days → the rows the
+ * client sees. Pure, so it is unit-tested and shared by the server page and the browser.
+ *
+ * Rows follow how the itinerary reads, not one row per Sugati line:
+ * - priced components (stay, private car, tour): one row per option group — the included
+ *   option (the oldest line in the group, spec "creation order") plus its alternatives;
+ * - recommendation types (lunch, aperitivo, gelato, walk-in dinner): one row per type per
+ *   day, listing its places (one Sugati line per place);
+ * - rail and other travel, and notes: one row per line.
+ */
+
+import { deriveSegments, type LayoutLine } from './build-layout'
+
+export interface DayLine extends LayoutLine {
+  recordTypeId: string
+  supplierId: string | null
+  supplierName: string | null
+  activityId: string | null
+  activityName: string | null
+  /** Labels_Tags__c of the line's activity, for the gluten-free check. */
+  activityTags: string | null
+  title: string | null
+  description: string | null
+  bookingNote: string | null
+  needsResearch: boolean
+  stage: string | null
+}
+
+export type RowKind = 'stay' | 'car' | 'tour' | 'lunch' | 'drinks' | 'gelato' | 'dinner' | 'rail' | 'travel' | 'note'
+
+export const PRICED_KINDS: readonly RowKind[] = ['stay', 'car', 'tour']
+export const PLACE_KINDS: readonly RowKind[] = ['lunch', 'drinks', 'gelato', 'dinner']
+
+const KIND_BY_RECORD_TYPE: Record<string, RowKind> = {
+  Accommodation: 'stay',
+  'Private Road Transfer': 'car',
+  Transfer: 'car',
+  'Private Speed Boat Transfer': 'car',
+  'Private Transfer with Excursion': 'car',
+  'Car Hire': 'car',
+  Excursion: 'tour',
+  Tour: 'tour',
+  'Lunch Options': 'lunch',
+  'Lunch Reservation': 'lunch',
+  'Aperitivo Time': 'drinks',
+  Recommendation: 'gelato',
+  'Walk In Dinner Options': 'dinner',
+  'Dinner Reservation': 'dinner',
+  Rail: 'rail',
+  Ferry: 'travel',
+  'Dom Flights': 'travel',
+  'Int Flight': 'travel',
+}
+
+/** The Supplier Booking record type each "+ Add line" choice creates. */
+export const RECORD_TYPE_FOR_KIND: Record<RowKind, string> = {
+  stay: 'Accommodation',
+  car: 'Private Road Transfer',
+  tour: 'Excursion',
+  lunch: 'Lunch Options',
+  drinks: 'Aperitivo Time',
+  gelato: 'Recommendation',
+  dinner: 'Walk In Dinner Options',
+  rail: 'Rail',
+  travel: 'Ferry',
+  note: 'Free Time',
+}
+
+export function kindOf(recordTypeName: string): RowKind {
+  return KIND_BY_RECORD_TYPE[recordTypeName] ?? 'note'
+}
+
+export type RowStatus =
+  | { kind: 'tbd' }
+  | { kind: 'included'; alternatives: number }
+  | { kind: 'places'; count: number }
+  | { kind: 'needsGlutenFree'; count: number }
+  | { kind: 'research' }
+  | { kind: 'note' }
+
+export interface Row {
+  key: string
+  kind: RowKind
+  recordTypeName: string
+  /** Every Sugati line this row stands for (what "n Sugati lines" and Remove act on). */
+  lineIds: string[]
+  /** Priced rows: the included option, then alternatives in option order. */
+  included: DayLine | null
+  alternatives: DayLine[]
+  /** Place rows: one line per place. Other rows: the single line. */
+  lines: DayLine[]
+  label: string
+  status: RowStatus
+}
+
+export interface DayContext {
+  /** A traveller on the trip is gluten-free (Dietary flag detail mentions gluten/coeliac). */
+  glutenFree: boolean
+}
+
+const compareIds = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
+const isTbd = (line: DayLine) => /\bTBD\b/i.test(line.supplierName ?? '') || (!line.supplierId && !line.activityId)
+const isGlutenFriendly = (line: DayLine) => /gluten|celiac|coeliac/i.test(`${line.activityTags ?? ''} ${line.activityName ?? ''}`)
+
+/** Position within the day: From Date, then Sugati's Order, then creation. */
+function byPosition(a: DayLine, b: DayLine): number {
+  return (
+    (a.fromDate ?? '').localeCompare(b.fromDate ?? '') ||
+    (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER) ||
+    compareIds(a.id, b.id)
+  )
+}
+
+export function lineLabel(line: DayLine): string {
+  return line.title || line.activityName || line.supplierName || line.recordTypeName
+}
+
+/** The rows of one day, in itinerary order. */
+export function buildRows(dayLines: readonly DayLine[], context: DayContext): Row[] {
+  const rows: Array<Row & { first: DayLine }> = []
+  const priced = new Map<string, DayLine[]>()
+  const places = new Map<string, DayLine[]>()
+
+  for (const line of [...dayLines].sort(byPosition)) {
+    const kind = kindOf(line.recordTypeName)
+    if (PRICED_KINDS.includes(kind)) {
+      const key = line.choiceId ?? line.id
+      priced.set(key, [...(priced.get(key) ?? []), line])
+    } else if (PLACE_KINDS.includes(kind)) {
+      places.set(line.recordTypeName, [...(places.get(line.recordTypeName) ?? []), line])
+    } else {
+      rows.push({
+        key: line.id,
+        kind,
+        recordTypeName: line.recordTypeName,
+        lineIds: [line.id],
+        included: null,
+        alternatives: [],
+        lines: [line],
+        label: lineLabel(line),
+        status: kind === 'note' ? { kind: 'note' } : line.needsResearch ? { kind: 'research' } : { kind: 'note' },
+        first: line,
+      })
+    }
+  }
+
+  for (const [key, members] of priced) {
+    const [included, ...alternatives] = [...members].sort((a, b) => compareIds(a.id, b.id))
+    alternatives.sort((a, b) => (a.optionNumber ?? 0) - (b.optionNumber ?? 0) || compareIds(a.id, b.id))
+    rows.push({
+      key,
+      kind: kindOf(included.recordTypeName),
+      recordTypeName: included.recordTypeName,
+      lineIds: members.map((m) => m.id),
+      included,
+      alternatives,
+      lines: [included, ...alternatives],
+      label: lineLabel(included),
+      status: isTbd(included) ? { kind: 'tbd' } : { kind: 'included', alternatives: alternatives.length },
+      first: [...members].sort(byPosition)[0],
+    })
+  }
+
+  for (const [recordTypeName, members] of places) {
+    const withPlace = members.filter((line) => line.activityId)
+    const count = withPlace.length
+    const needsGf = context.glutenFree && count > 0 && !withPlace.some(isGlutenFriendly)
+    rows.push({
+      key: `places:${recordTypeName}`,
+      kind: kindOf(recordTypeName),
+      recordTypeName,
+      lineIds: members.map((m) => m.id),
+      included: null,
+      alternatives: [],
+      lines: members,
+      // A place is its activity: on insert Sugati titles every Lunch Options line
+      // "Lunch Options — <city>", so the title does not name the place.
+      label: members.map((line) => line.activityName ?? lineLabel(line)).join(' · '),
+      status: needsGf ? { kind: 'needsGlutenFree', count } : count === 0 ? { kind: 'tbd' } : { kind: 'places', count },
+      first: members[0],
+    })
+  }
+
+  return rows.sort((a, b) => byPosition(a.first, b.first)).map(({ first: _first, ...row }) => row)
+}
+
+export function rowNeedsAttention(row: Row): boolean {
+  return row.status.kind === 'tbd' || row.status.kind === 'needsGlutenFree'
+}
+
+export interface DaySummary {
+  day: number
+  date: string | null
+  title: string
+  whereToGoId: string | null
+  cityName: string | null
+  lineCount: number
+  needsAttention: boolean
+}
+
+export interface CityGroup {
+  whereToGoId: string | null
+  cityName: string | null
+  days: DaySummary[]
+}
+
+export function addDays(isoDate: string, days: number): string {
+  const date = new Date(`${isoDate}T00:00:00Z`)
+  date.setUTCDate(date.getUTCDate() + days)
+  return date.toISOString().slice(0, 10)
+}
+
+/**
+ * The outline: every day from 1 to the last line's day, grouped by the city stay it falls in
+ * (days before the first stay form their own group). A day's title is its first City Info
+ * line, else its city.
+ */
+export function buildOutline(
+  lines: readonly DayLine[],
+  departureDate: string | null,
+  context: DayContext,
+): CityGroup[] {
+  const segments = deriveSegments(lines)
+  const byDay = new Map<number, DayLine[]>()
+  for (const line of lines) if (line.day !== null) byDay.set(line.day, [...(byDay.get(line.day) ?? []), line])
+  const lastDay = Math.max(0, ...byDay.keys(), ...segments.map((s) => s.startDay + s.nights))
+
+  const groups: CityGroup[] = []
+  for (let day = 1; day <= lastDay; day++) {
+    const dayLines = byDay.get(day) ?? []
+    // The stay a day belongs to: the latest one that has started (a departure day is the next
+    // city's arrival day, so it belongs to the city being arrived in).
+    let city = null as (typeof segments)[number] | null
+    for (const candidate of segments) if (candidate.startDay <= day) city = candidate
+    const info = [...dayLines].sort(byPosition).find((line) => line.recordTypeName === 'City Info' && line.title)
+    const date = dayLines.find((line) => line.fromDate)?.fromDate ?? (departureDate ? addDays(departureDate, day - 1) : null)
+    const summary: DaySummary = {
+      day,
+      date,
+      // Before the first stay there is no city: fall back to the day's first non-place line
+      // (the international flight), not the recommendation pool parked there.
+      title:
+        info?.title ??
+        city?.whereToGoName ??
+        [...dayLines].sort(byPosition).filter((line) => !PLACE_KINDS.includes(kindOf(line.recordTypeName))).map(lineLabel)[0] ??
+        '',
+      whereToGoId: city?.whereToGoId ?? null,
+      cityName: city?.whereToGoName ?? null,
+      lineCount: dayLines.length,
+      needsAttention: buildRows(dayLines, context).some(rowNeedsAttention),
+    }
+    const last = groups[groups.length - 1]
+    if (last && last.whereToGoId === summary.whereToGoId && last.days[last.days.length - 1]?.day === day - 1) {
+      last.days.push(summary)
+    } else {
+      groups.push({ whereToGoId: summary.whereToGoId, cityName: summary.cityName, days: [summary] })
+    }
+  }
+  return groups
+}
+
+/** Gluten-free from the trip's raised traveller flags (the Dietary flag's detail lines). */
+export function hasGlutenFree(flags: ReadonlyArray<{ key: string; details: string[] }>): boolean {
+  return flags.some((flag) => flag.key === 'Dietary' && flag.details.some((d) => /gluten|celiac|coeliac/i.test(d)))
+}

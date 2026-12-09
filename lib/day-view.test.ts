@@ -1,0 +1,120 @@
+import { describe, expect, it } from 'vitest'
+
+import { buildOutline, buildRows, hasGlutenFree, kindOf, type DayLine } from './day-view'
+
+let seq = 0
+function line(type: string, extra: Partial<DayLine> = {}): DayLine {
+  seq += 1
+  return {
+    id: `a0X${String(seq).padStart(15, '0')}`,
+    day: 2,
+    order: seq,
+    recordTypeId: '012',
+    recordTypeName: type,
+    whereToGoId: 'ROME',
+    whereToGoName: 'Rome',
+    nights: null,
+    fromDate: '2027-10-02',
+    toDate: '2027-10-02',
+    choiceId: null,
+    optionNumber: 1,
+    supplierId: 'SUP',
+    supplierName: 'Somewhere',
+    activityId: null,
+    activityName: null,
+    activityTags: null,
+    title: null,
+    description: null,
+    bookingNote: null,
+    needsResearch: false,
+    stage: null,
+    ...extra,
+  }
+}
+
+describe('kindOf', () => {
+  it('maps Sugati record types to row kinds', () => {
+    expect(['Accommodation', 'Private Road Transfer', 'Excursion', 'Lunch Options', 'Aperitivo Time', 'Recommendation', 'Walk In Dinner Options', 'Rail', 'Ferry', 'Check Out', 'City Info'].map(kindOf)).toEqual([
+      'stay', 'car', 'tour', 'lunch', 'drinks', 'gelato', 'dinner', 'rail', 'travel', 'note', 'note',
+    ])
+  })
+})
+
+describe('buildRows', () => {
+  it('one row per option group: oldest line included, the rest alternatives by option number', () => {
+    seq = 0
+    const a = line('Accommodation', { id: 'a0X000000000000001', choiceId: 'C', supplierName: 'Hotel A' })
+    const c = line('Accommodation', { id: 'a0X000000000000003', choiceId: 'C', optionNumber: 2, supplierName: 'Hotel C' })
+    const b = line('Accommodation', { id: 'a0X000000000000002', choiceId: 'C', optionNumber: 3, supplierName: 'Hotel B' })
+    const [row] = buildRows([c, b, a], { glutenFree: false })
+    expect(row.included?.supplierName).toBe('Hotel A')
+    expect(row.alternatives.map((l) => l.supplierName)).toEqual(['Hotel C', 'Hotel B'])
+    expect(row.status).toEqual({ kind: 'included', alternatives: 2 })
+    expect(row.lineIds).toHaveLength(3)
+  })
+
+  it('a TBD supplier is to be resolved', () => {
+    const [row] = buildRows([line('Private Road Transfer', { supplierName: 'Transfer – TBD' })], { glutenFree: false })
+    expect(row.status).toEqual({ kind: 'tbd' })
+  })
+
+  it('places of one recommendation type on one day share a row', () => {
+    const lunch1 = line('Lunch Options', { supplierId: null, activityId: 'A1', activityName: 'Da Enzo' })
+    const lunch2 = line('Lunch Options', { supplierId: null, activityId: 'A2', activityName: 'Roscioli' })
+    const drinks = line('Aperitivo Time', { supplierId: null, activityId: 'A3', activityName: 'Freni e Frizioni' })
+    const rows = buildRows([lunch1, drinks, lunch2], { glutenFree: false })
+    expect(rows.map((r) => [r.kind, r.lineIds.length])).toEqual([
+      ['lunch', 2],
+      ['drinks', 1],
+    ])
+    expect(rows[0].status).toEqual({ kind: 'places', count: 2 })
+  })
+
+  it('flags a recommendation with no gluten-free place when a traveller is gluten-free', () => {
+    const plain = line('Lunch Options', { supplierId: null, activityId: 'A1', activityName: 'Da Enzo', activityTags: 'Lunch' })
+    expect(buildRows([plain], { glutenFree: true })[0].status).toEqual({ kind: 'needsGlutenFree', count: 1 })
+    const gf = line('Lunch Options', { supplierId: null, activityId: 'A2', activityName: 'Mama Eat', activityTags: 'Lunch, Gluten Free' })
+    expect(buildRows([plain, gf], { glutenFree: true })[0].status).toEqual({ kind: 'places', count: 2 })
+  })
+
+  it('a recommendation line with no place is to be resolved', () => {
+    const textOnly = line('Lunch Options', { supplierId: null, activityId: null, title: 'Lunch Options — Rome' })
+    expect(buildRows([textOnly], { glutenFree: false })[0].status).toEqual({ kind: 'tbd' })
+  })
+
+  it('orders rows by From Date, then Order', () => {
+    seq = 0
+    const later = line('Check Out', { fromDate: '2027-10-02', order: 9 })
+    const first = line('Accommodation', { fromDate: '2027-10-02', order: 1 })
+    expect(buildRows([later, first], { glutenFree: false }).map((r) => r.kind)).toEqual(['stay', 'note'])
+  })
+})
+
+describe('buildOutline', () => {
+  it('groups days by stay, titles them from City Info, and marks days needing attention', () => {
+    seq = 0
+    const lines = [
+      line('Int Flight', { day: 1, whereToGoId: null, whereToGoName: null }),
+      line('Accommodation', { day: 2, nights: 2, supplierName: 'Hotel A' }),
+      line('City Info', { day: 2, title: 'Welcome to Rome' }),
+      line('Private Road Transfer', { day: 3, supplierName: 'Transfer – TBD' }),
+      line('Accommodation', { day: 4, nights: 1, whereToGoId: 'FLO', whereToGoName: 'Florence', supplierName: 'Hotel F' }),
+    ]
+    const outline = buildOutline(lines, '2027-10-01', { glutenFree: false })
+    expect(outline.map((g) => [g.cityName, g.days.map((d) => d.day)])).toEqual([
+      [null, [1]],
+      ['Rome', [2, 3]],
+      ['Florence', [4, 5]],
+    ])
+    expect(outline[1].days[0].title).toBe('Welcome to Rome')
+    expect(outline[1].days[1].needsAttention).toBe(true)
+    expect(outline[2].days[1]).toMatchObject({ day: 5, date: '2027-10-05', lineCount: 0 })
+  })
+})
+
+describe('hasGlutenFree', () => {
+  it('reads the Dietary flag details', () => {
+    expect(hasGlutenFree([{ key: 'Dietary', details: ['Gluten-free: Sarah'] }])).toBe(true)
+    expect(hasGlutenFree([{ key: 'Dietary', details: ['Vegetarian: Tom'] }])).toBe(false)
+  })
+})
