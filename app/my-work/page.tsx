@@ -2,6 +2,8 @@ import { getSession } from '@/lib/auth/session'
 import { soqlString } from '@/lib/salesforce/client'
 import { getBookingDetail, listMyWork, listResearchQueue, type BookingDetail } from '@/lib/salesforce/bookings'
 import { loadConfig } from '@/lib/salesforce/config'
+import { rollUpTravelerFlags, type RaisedTravelerFlag } from '@/lib/traveler-flags'
+import { loadTravelerFlagConfig, loadTravelersForFlags } from '@/lib/salesforce/traveler-flags'
 import { strings } from '@/lib/i18n'
 import { WorkList } from './work-list'
 
@@ -16,11 +18,24 @@ export default async function MyWorkPage() {
     `SELECT Id, Name FROM User WHERE Username = ${soqlString(session.salesforceUsername)}`,
   )
 
-  const [bookings, research, config] = await Promise.all([
+  const [bookings, research, config, flagConfig] = await Promise.all([
     user ? listMyWork(client, user.Id) : Promise.resolve([]),
     listResearchQueue(client),
     loadConfig(client),
+    loadTravelerFlagConfig(client),
   ])
+
+  // The queue spans trips, so flags are rolled up once per trip and shared by its cards.
+  // One query per distinct trip rather than per booking - a queue of 40 bookings is usually
+  // a handful of trips.
+  const tripIds = [...new Set([...bookings, ...research].map((b) => b.tripId).filter(Boolean))] as string[]
+  const flagsByTrip: Record<string, RaisedTravelerFlag[]> = {}
+  await Promise.all(
+    tripIds.map(async (tripId) => {
+      const people = await loadTravelersForFlags(client, tripId)
+      flagsByTrip[tripId] = rollUpTravelerFlags(people.travelers, people.trip, flagConfig)
+    }),
+  )
 
   // Pre-load the drawer records so opening one is instant. Safe because a queue is a
   // working list, not a report — if it ever grows past a few dozen the drawer should
@@ -40,7 +55,7 @@ export default async function MyWorkPage() {
         </span>
       </header>
 
-      <WorkList bookings={bookings} details={details} amberDays={config.statusAmberDays} />
+      <WorkList bookings={bookings} details={details} amberDays={config.statusAmberDays} flagsByTrip={flagsByTrip} />
 
       <section className="mt-12">
         <h2 className="text-lg font-medium">{t.myWork.researchTitle}</h2>
@@ -48,7 +63,7 @@ export default async function MyWorkPage() {
         {research.length === 0 ? (
           <p className="mt-3 text-sm text-stone-500">{t.myWork.researchEmpty}</p>
         ) : (
-          <WorkList bookings={research} details={details} amberDays={config.statusAmberDays} />
+          <WorkList bookings={research} details={details} amberDays={config.statusAmberDays} flagsByTrip={flagsByTrip} />
         )}
       </section>
     </main>

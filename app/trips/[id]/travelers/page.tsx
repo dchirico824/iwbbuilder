@@ -41,7 +41,7 @@ export default async function TripTravelersPage({ params }: { params: Promise<{ 
             <th className="py-2 pr-3 font-medium">{t.travelers.dob}</th>
             <th className="py-2 pr-3 font-medium">{t.travelers.age}</th>
             <th className="py-2 pr-3 font-medium">{t.travelers.occupancy}</th>
-            <th className="py-2 font-medium">{t.trip.redFlags}</th>
+            <th className="py-2 font-medium">{t.travelerFlags.label}</th>
           </tr>
         </thead>
         <tbody>

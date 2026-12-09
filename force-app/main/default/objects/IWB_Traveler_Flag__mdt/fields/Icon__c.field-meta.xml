@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
-    <fullName>Rule_Key__c</fullName>
-    <label>Rule Key</label>
-    <description>Stable key the evaluator matches on. Changing this detaches the rule from its logic.</description>
+    <fullName>Icon__c</fullName>
+    <label>Icon</label>
+    <description>The glyph shown on a card. Emoji so it needs no icon pipeline and renders the same everywhere; swap for an SLDS name if the design calls for it.</description>
     <externalId>false</externalId>
     <fieldManageability>DeveloperControlled</fieldManageability>
-    <length>60</length>
+    <length>16</length>
     <required>false</required>
     <unique>false</unique>
     <type>Text</type>

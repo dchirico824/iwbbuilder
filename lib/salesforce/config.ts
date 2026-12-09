@@ -11,7 +11,7 @@
 
 import { soqlString, type SalesforceClient } from './client'
 
-export interface RedFlagRule {
+export interface DeadlineAlert {
   key: string
   thresholdDays: number
   enabled: boolean
@@ -25,10 +25,10 @@ export interface AppConfig {
   experienceBookByDays: number
   /** Username assigned when no lane matches. */
   laneFallbackBooker: string
-  redFlagRules: RedFlagRule[]
+  deadlineAlerts: DeadlineAlert[]
 }
 
-export const CONFIG_DEFAULTS: Omit<AppConfig, 'redFlagRules'> = {
+export const CONFIG_DEFAULTS: Omit<AppConfig, 'deadlineAlerts'> = {
   statusAmberDays: 3,
   experienceBookByDays: 2,
   laneFallbackBooker: '',
@@ -49,12 +49,12 @@ export async function loadConfig(client: SalesforceClient): Promise<AppConfig> {
       `SELECT DeveloperName, Value__c FROM IWB_Setting__mdt`,
     ),
     client.soql<{
-      Rule_Key__c: string
+      Alert_Key__c: string
       Threshold_Days__c: number | null
       Enabled__c: boolean
       Message__c: string | null
     }>(
-      `SELECT Rule_Key__c, Threshold_Days__c, Enabled__c, Message__c FROM IWB_Red_Flag_Rule__mdt`,
+      `SELECT Alert_Key__c, Threshold_Days__c, Enabled__c, Message__c FROM IWB_Deadline_Alert__mdt`,
     ),
   ])
 
@@ -67,11 +67,11 @@ export async function loadConfig(client: SalesforceClient): Promise<AppConfig> {
       CONFIG_DEFAULTS.experienceBookByDays,
     ),
     laneFallbackBooker: byName.get('Lane_Fallback_Booker') ?? CONFIG_DEFAULTS.laneFallbackBooker,
-    redFlagRules: rules.map((row) => ({
-      key: row.Rule_Key__c,
+    deadlineAlerts: rules.map((row) => ({
+      key: row.Alert_Key__c,
       thresholdDays: row.Threshold_Days__c ?? 0,
       enabled: row.Enabled__c,
-      message: row.Message__c ?? row.Rule_Key__c,
+      message: row.Message__c ?? row.Alert_Key__c,
     })),
   }
   return cached

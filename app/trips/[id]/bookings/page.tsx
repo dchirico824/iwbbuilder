@@ -2,9 +2,12 @@ import { getSession } from '@/lib/auth/session'
 import { soqlString } from '@/lib/salesforce/client'
 import { loadConfig } from '@/lib/salesforce/config'
 import { getFlaggableBookings, getTripHeader } from '@/lib/salesforce/trip'
-import { evaluateRedFlags } from '@/lib/red-flags'
+import { evaluateDeadlineAlerts } from '@/lib/deadline-alerts'
 import { STATUS_CLASS, statusColour } from '@/lib/status-colour'
 import { strings } from '@/lib/i18n'
+import { rollUpTravelerFlags } from '@/lib/traveler-flags'
+import { loadTravelerFlagConfig, loadTravelersForFlags } from '@/lib/salesforce/traveler-flags'
+import { TravelerFlagRow } from '@/components/traveler-flag-row'
 import { ResearchToggle } from './research-toggle'
 
 export const dynamic = 'force-dynamic'
@@ -32,7 +35,7 @@ export default async function TripBookingsPage({ params }: { params: Promise<{ i
   const { id } = await params
   const client = session.sf
 
-  const [rows, trip, flaggable, config, assignees] = await Promise.all([
+  const [rows, trip, flaggable, config, assignees, flagConfig, people] = await Promise.all([
     client.soql<Row>(
       `SELECT Id, Name, Task_Title__c, Booking_Stage__c, Booking_Action_By__c,
               sugati__SB_Component_Name__c, sugati__SB_Day__c, Needs_Research__c,
@@ -50,9 +53,15 @@ export default async function TripBookingsPage({ params }: { params: Promise<{ i
          SELECT Booking_Assignee__c FROM sugati__Supplier_Booking__c
          WHERE sugati__SB_Opportunity__c = ${soqlString(id)} AND Booking_Assignee__c != null)`,
     ),
+    loadTravelerFlagConfig(client),
+    loadTravelersForFlags(client, id),
   ])
 
-  const flags = trip ? evaluateRedFlags(trip, flaggable, config.redFlagRules) : []
+  // Traveller flags belong to the party, not the line, so the same strip appears on every
+  // row - a booker working one booking still needs to know about the wheelchair.
+  const travelerFlags = rollUpTravelerFlags(people.travelers, people.trip, flagConfig)
+
+  const flags = trip ? evaluateDeadlineAlerts(trip, flaggable, config.deadlineAlerts) : []
   // Which flags touch which row, so the header count and the row icons agree.
   const flagsByBooking = new Map<string, string[]>()
   for (const flag of flags) {
@@ -88,12 +97,13 @@ export default async function TripBookingsPage({ params }: { params: Promise<{ i
               <tr key={row.Id} className="border-b border-stone-100 align-top">
                 <td className="py-2 pr-3">
                   {rowFlags.length > 0 && (
-                    <span className="mr-1 text-red-600" title={rowFlags.join('\n')} aria-label={t.trip.redFlags}>
+                    <span className="mr-1 text-red-600" title={rowFlags.join('\n')} aria-label={t.trip.deadlineAlerts}>
                       ⚑
                     </span>
                   )}
                   {row.Task_Title__c ?? row.Name}
                   <span className="ml-2 text-stone-400">{row.sugati__SB_Component_Name__c}</span>
+                  <TravelerFlagRow flags={travelerFlags} className="ml-2 align-middle" />
                 </td>
                 <td className="py-2 pr-3 text-stone-600">{row.Booking_Stage__c}</td>
                 <td className={`py-2 pr-3 ${STATUS_CLASS[statusColour(row.Booking_Action_By__c, config.statusAmberDays)]}`}>

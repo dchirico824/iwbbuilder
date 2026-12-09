@@ -4,17 +4,20 @@ import { notFound } from 'next/navigation'
 import { getSession } from '@/lib/auth/session'
 import { loadConfig } from '@/lib/salesforce/config'
 import { getFlaggableBookings, getTripHeader } from '@/lib/salesforce/trip'
-import { evaluateRedFlags } from '@/lib/red-flags'
+import { evaluateDeadlineAlerts } from '@/lib/deadline-alerts'
+import { rollUpTravelerFlags } from '@/lib/traveler-flags'
+import { loadTravelerFlagConfig, loadTravelersForFlags } from '@/lib/salesforce/traveler-flags'
+import { TravelerFlagRow } from '@/components/traveler-flag-row'
 import { strings } from '@/lib/i18n'
 
 export const dynamic = 'force-dynamic'
 
 /**
  * The merged trip page. Phase 3's "done when" is that the builder and the booker see the
- * same trip, so the header, the tabs and the red flags are identical for both roles — what
+ * same trip, so the header, the tabs and the alerts are identical for both roles — what
  * differs is what each can edit, decided inside the tabs.
  *
- * Red flags are computed here rather than per tab so the count is consistent wherever you
+ * Deadline alerts are computed here rather than per tab so the count is consistent wherever you
  * are, and so one query serves every tab.
  */
 export default async function TripLayout({
@@ -32,11 +35,14 @@ export default async function TripLayout({
   const trip = await getTripHeader(client, id)
   if (!trip) notFound()
 
-  const [bookings, config] = await Promise.all([
+  const [bookings, config, flagConfig, people] = await Promise.all([
     getFlaggableBookings(client, id),
     loadConfig(client),
+    loadTravelerFlagConfig(client),
+    loadTravelersForFlags(client, id),
   ])
-  const flags = evaluateRedFlags(trip, bookings, config.redFlagRules)
+  const flags = evaluateDeadlineAlerts(trip, bookings, config.deadlineAlerts)
+  const travelerFlags = rollUpTravelerFlags(people.travelers, people.trip, flagConfig)
 
   const tabs = [
     { href: `/trips/${id}/build`, label: t.trip.tabs.build },
@@ -49,7 +55,10 @@ export default async function TripLayout({
   return (
     <div className="min-h-screen">
       <header className="border-b border-stone-200 bg-white px-8 pt-6">
-        <h1 className="text-xl font-semibold">{trip.name}</h1>
+        <div className="flex items-center gap-2">
+          <h1 className="text-xl font-semibold">{trip.name}</h1>
+          <TravelerFlagRow flags={travelerFlags} />
+        </div>
         <p className="mt-1 text-sm text-stone-500">
           {trip.stage}
           {trip.departureDate && ` · ${t.trip.departs} ${trip.departureDate}`}

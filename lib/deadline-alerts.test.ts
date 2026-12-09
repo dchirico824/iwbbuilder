@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
-import { IMPLEMENTED_RULE_KEYS, evaluateRedFlags, type FlaggableBooking, type FlaggableTrip } from './red-flags'
-import type { RedFlagRule } from './salesforce/config'
+import { IMPLEMENTED_ALERT_KEYS, evaluateDeadlineAlerts, type FlaggableBooking, type FlaggableTrip } from './deadline-alerts'
+import type { DeadlineAlert } from './salesforce/config'
 
 const NOW = new Date('2026-12-09T12:00:00.000Z') // a Wednesday
 
-function rule(key: string, thresholdDays: number, enabled = true): RedFlagRule {
+function rule(key: string, thresholdDays: number, enabled = true): DeadlineAlert {
   return { key, thresholdDays, enabled, message: `${key} fired` }
 }
 
@@ -28,7 +28,7 @@ const booking = (over: Partial<FlaggableBooking> = {}): FlaggableBooking => ({
 
 describe('config wiring', () => {
   it('implements every rule key the meeting settled', () => {
-    expect(IMPLEMENTED_RULE_KEYS.sort()).toEqual(
+    expect(IMPLEMENTED_ALERT_KEYS.sort()).toEqual(
       [
         'Final_Details_Missing',
         'Flight_Not_Booked',
@@ -42,7 +42,7 @@ describe('config wiring', () => {
   })
 
   it('skips a disabled rule', () => {
-    const flags = evaluateRedFlags(
+    const flags = evaluateDeadlineAlerts(
       trip(),
       [booking({ assigneeId: null })],
       [rule('Unassigned_Booking', 1, false)],
@@ -52,14 +52,14 @@ describe('config wiring', () => {
   })
 
   it('ignores a rule key with no evaluator rather than guessing', () => {
-    expect(evaluateRedFlags(trip(), [booking()], [rule('Not_A_Real_Rule', 1)], NOW)).toEqual([])
+    expect(evaluateDeadlineAlerts(trip(), [booking()], [rule('Not_A_Real_Rule', 1)], NOW)).toEqual([])
   })
 })
 
 describe('Unassigned_Booking', () => {
   it('fires once a business day has passed since signing', () => {
     // Signed Dec 1 (Tue), now Dec 9 — comfortably past one business day.
-    const flags = evaluateRedFlags(
+    const flags = evaluateDeadlineAlerts(
       trip(),
       [booking({ assigneeId: null })],
       [rule('Unassigned_Booking', 1)],
@@ -70,7 +70,7 @@ describe('Unassigned_Booking', () => {
   })
 
   it('does not fire on the day of signing', () => {
-    const flags = evaluateRedFlags(
+    const flags = evaluateDeadlineAlerts(
       trip({ bookingDate: '2026-12-09' }),
       [booking({ assigneeId: null })],
       [rule('Unassigned_Booking', 1)],
@@ -82,7 +82,7 @@ describe('Unassigned_Booking', () => {
   it('excludes weekends, so a Friday signing is not flagged on Saturday', () => {
     const friday = '2026-12-04'
     const saturday = new Date('2026-12-05T12:00:00.000Z')
-    const flags = evaluateRedFlags(
+    const flags = evaluateDeadlineAlerts(
       trip({ bookingDate: friday }),
       [booking({ assigneeId: null })],
       [rule('Unassigned_Booking', 1)],
@@ -93,14 +93,14 @@ describe('Unassigned_Booking', () => {
 
   it('leaves assigned bookings alone', () => {
     expect(
-      evaluateRedFlags(trip(), [booking({ assigneeId: '005' })], [rule('Unassigned_Booking', 1)], NOW),
+      evaluateDeadlineAlerts(trip(), [booking({ assigneeId: '005' })], [rule('Unassigned_Booking', 1)], NOW),
     ).toEqual([])
   })
 })
 
 describe('Flight and hotel not booked', () => {
   it('flags a flight still in Book after 1 day', () => {
-    const flags = evaluateRedFlags(
+    const flags = evaluateDeadlineAlerts(
       trip(),
       [booking({ componentType: 'Int Flight' })],
       [rule('Flight_Not_Booked', 1)],
@@ -111,7 +111,7 @@ describe('Flight and hotel not booked', () => {
 
   it('does not flag a flight that has moved past Book', () => {
     expect(
-      evaluateRedFlags(
+      evaluateDeadlineAlerts(
         trip(),
         [booking({ componentType: 'Int Flight', stage: 'Confirm' })],
         [rule('Flight_Not_Booked', 1)],
@@ -124,14 +124,14 @@ describe('Flight and hotel not booked', () => {
     const signedYesterday = trip({ bookingDate: '2026-12-08' })
     // 1 day since signing: the flight rule would fire, the 3-day hotel rule must not.
     expect(
-      evaluateRedFlags(signedYesterday, [booking()], [rule('Hotel_Not_Booked', 3)], NOW),
+      evaluateDeadlineAlerts(signedYesterday, [booking()], [rule('Hotel_Not_Booked', 3)], NOW),
     ).toEqual([])
   })
 })
 
 describe('near-travel rules', () => {
   it('flags anything unconfirmed inside 14 days', () => {
-    const flags = evaluateRedFlags(
+    const flags = evaluateDeadlineAlerts(
       trip({ departureDate: '2026-12-15' }),
       [booking({ stage: 'Book' })],
       [rule('Unconfirmed_Near_Travel', 14)],
@@ -143,7 +143,7 @@ describe('near-travel rules', () => {
   it('treats Confirm and beyond as confirmed', () => {
     for (const stage of ['Confirm', 'Final Details', 'Booking Complete']) {
       expect(
-        evaluateRedFlags(
+        evaluateDeadlineAlerts(
           trip({ departureDate: '2026-12-15' }),
           [booking({ stage })],
           [rule('Unconfirmed_Near_Travel', 14)],
@@ -155,7 +155,7 @@ describe('near-travel rules', () => {
 
   it('stays quiet when the trip is further out than the threshold', () => {
     expect(
-      evaluateRedFlags(
+      evaluateDeadlineAlerts(
         trip({ departureDate: '2027-06-01' }),
         [booking({ stage: 'Book' })],
         [rule('Unconfirmed_Near_Travel', 14)],
@@ -165,7 +165,7 @@ describe('near-travel rules', () => {
   })
 
   it('flags open bookings inside 30 days', () => {
-    const flags = evaluateRedFlags(
+    const flags = evaluateDeadlineAlerts(
       trip({ departureDate: '2027-01-01' }),
       [booking({ stage: 'Research' })],
       [rule('Open_Bookings_Near_Travel', 30)],
@@ -175,7 +175,7 @@ describe('near-travel rules', () => {
   })
 
   it('flags missing final details inside 7 days', () => {
-    const flags = evaluateRedFlags(
+    const flags = evaluateDeadlineAlerts(
       trip({ departureDate: '2026-12-12' }),
       [booking({ finalDetailsDone: false })],
       [rule('Final_Details_Missing', 7)],
@@ -187,7 +187,7 @@ describe('near-travel rules', () => {
 
 describe('Payment_Due', () => {
   it('flags an unpaid payment inside the window', () => {
-    const flags = evaluateRedFlags(
+    const flags = evaluateDeadlineAlerts(
       trip(),
       [booking({ paymentDueDate: '2026-12-11', paymentPaid: false })],
       [rule('Payment_Due', 3)],
@@ -198,7 +198,7 @@ describe('Payment_Due', () => {
 
   it('ignores one already paid', () => {
     expect(
-      evaluateRedFlags(
+      evaluateDeadlineAlerts(
         trip(),
         [booking({ paymentDueDate: '2026-12-11', paymentPaid: true })],
         [rule('Payment_Due', 3)],
@@ -208,7 +208,7 @@ describe('Payment_Due', () => {
   })
 
   it('flags an overdue payment, not just an upcoming one', () => {
-    const flags = evaluateRedFlags(
+    const flags = evaluateDeadlineAlerts(
       trip(),
       [booking({ paymentDueDate: '2026-12-01', paymentPaid: false })],
       [rule('Payment_Due', 3)],
@@ -227,6 +227,6 @@ describe('trips with missing dates', () => {
       rule('Unconfirmed_Near_Travel', 14),
       rule('Final_Details_Missing', 7),
     ]
-    expect(evaluateRedFlags(bare, [booking({ assigneeId: null })], rules, NOW)).toEqual([])
+    expect(evaluateDeadlineAlerts(bare, [booking({ assigneeId: null })], rules, NOW)).toEqual([])
   })
 })

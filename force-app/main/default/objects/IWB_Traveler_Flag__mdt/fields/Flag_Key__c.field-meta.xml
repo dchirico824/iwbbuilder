@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Flag_Key__c</fullName>
+    <label>Flag Key</label>
+    <description>Stable key. Matches the derivation in lib/traveler-flags.ts and the value stored in the IWB_Traveler_Flags__c picklists. Changing it detaches the flag from both.</description>
+    <externalId>false</externalId>
+    <fieldManageability>DeveloperControlled</fieldManageability>
+    <length>60</length>
+    <required>false</required>
+    <unique>false</unique>
+    <type>Text</type>
+</CustomField>

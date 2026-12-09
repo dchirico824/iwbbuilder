@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <CustomMetadata xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
-    <label>Unassigned booking</label>
+    <label>Final details missing</label>
     <protected>false</protected>
     <values>
-        <field>Rule_Key__c</field>
-        <value xsi:type="xsd:string">Unassigned_Booking</value>
+        <field>Alert_Key__c</field>
+        <value xsi:type="xsd:string">Final_Details_Missing</value>
     </values>
     <values>
         <field>Threshold_Days__c</field>
-        <value xsi:type="xsd:double">1</value>
+        <value xsi:type="xsd:double">7</value>
     </values>
     <values>
         <field>Enabled__c</field>
@@ -16,6 +16,6 @@
     </values>
     <values>
         <field>Message__c</field>
-        <value xsi:type="xsd:string">No booker assigned 1 business day after Contract Signed.</value>
+        <value xsi:type="xsd:string">Trip is 7 days out or less and Final Details are not done.</value>
     </values>
 </CustomMetadata>

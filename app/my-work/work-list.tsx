@@ -5,6 +5,8 @@ import { useState } from 'react'
 import type { BookingDetail, BookingSummary } from '@/lib/salesforce/booking-types'
 import { groupByBucket } from '@/lib/work-buckets'
 import { STATUS_CLASS, statusColour } from '@/lib/status-colour'
+import type { RaisedTravelerFlag } from '@/lib/traveler-flags'
+import { TravelerFlagRow } from '@/components/traveler-flag-row'
 import { strings } from '@/lib/i18n'
 import { BookingDrawer } from '@/components/booking-drawer'
 
@@ -16,11 +18,14 @@ export function WorkList({
   bookings,
   details,
   amberDays,
+  flagsByTrip,
 }: {
   bookings: BookingSummary[]
   details: Record<string, BookingDetail>
   /** From IWB_Setting__mdt.Status_Amber_Days — editable by IWB, not hardcoded. */
   amberDays: number
+  /** Traveller flags per trip, since the queue spans trips. */
+  flagsByTrip: Record<string, RaisedTravelerFlag[]>
 }) {
   const t = strings()
   const [openId, setOpenId] = useState<string | null>(null)
@@ -51,9 +56,12 @@ export function WorkList({
                   onClick={() => setOpenId(booking.id)}
                   className="flex w-full items-baseline justify-between px-4 py-3 text-left text-sm hover:bg-stone-50"
                 >
-                  <span>
-                    {booking.taskTitle ?? booking.name}
-                    <span className="ml-2 text-stone-400">{booking.tripName}</span>
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span className="truncate">
+                      {booking.taskTitle ?? booking.name}
+                      <span className="ml-2 text-stone-400">{booking.tripName}</span>
+                    </span>
+                    <TravelerFlagRow flags={booking.tripId ? (flagsByTrip[booking.tripId] ?? []) : []} />
                   </span>
                   <span className="shrink-0 text-stone-500">
                     {booking.stage}

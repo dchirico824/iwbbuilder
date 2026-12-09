@@ -3,7 +3,7 @@
     <label>Hotel not booked</label>
     <protected>false</protected>
     <values>
-        <field>Rule_Key__c</field>
+        <field>Alert_Key__c</field>
         <value xsi:type="xsd:string">Hotel_Not_Booked</value>
     </values>
     <values>

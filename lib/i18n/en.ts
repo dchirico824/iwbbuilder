@@ -67,8 +67,8 @@ export const en = {
     pax: (n: number) => `${n} traveller${n === 1 ? '' : 's'}`,
     departs: 'Departs',
     reference: 'Ref',
-    redFlags: 'Red flags',
-    noRedFlags: 'No red flags.',
+    deadlineAlerts: 'Deadline alerts',
+    noDeadlineAlerts: 'No deadline alerts.',
     affected: (n: number) => `${n} booking${n === 1 ? '' : 's'}`,
   },
   bookings: {
@@ -100,10 +100,28 @@ export const en = {
     occupancy: 'Type',
     dobWarning: 'Tickets and trains need a date of birth.',
   },
+  travelerFlags: {
+    label: 'Traveler flags',
+    none: 'No traveler flags.',
+    // Keyed by IWB_Traveler_Flag__mdt.Translation_Key__c. A key missing here falls back to
+    // the Label__c on the config row, so a newly added flag is never blank.
+    names: {
+      Mobility: 'Mobility / accessibility',
+      Dietary: 'Dietary',
+      Kids: 'Kids / infant',
+      Older: 'Older travelers',
+      Nervous: 'Nervous traveler',
+      FirstTime: 'First time in Italy',
+      Celebration: 'Celebration',
+      VIP: 'Repeat / VIP',
+    } as Record<string, string>,
+  },
   errors: {
     notFound: 'That booking could not be found.',
     saveFailed: 'That change could not be saved.',
   },
-} as const
+}
 
+// Deliberately not `as const`: with literal types, every Italian string would be a type
+// error against its English counterpart. Keys are still checked; only the values widen.
 export type Strings = typeof en

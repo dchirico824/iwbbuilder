@@ -3,7 +3,7 @@
     <label>Payment due</label>
     <protected>false</protected>
     <values>
-        <field>Rule_Key__c</field>
+        <field>Alert_Key__c</field>
         <value xsi:type="xsd:string">Payment_Due</value>
     </values>
     <values>

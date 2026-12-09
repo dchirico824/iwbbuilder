@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<CustomObject xmlns="http://soap.sforce.com/2006/04/metadata">
-    <label>IWB Red Flag Rule</label>
-    <pluralLabel>IWB Red Flag Rules</pluralLabel>
-    <description>Trip-level red flag rules (docs/spec-tasks.md section G). Thresholds are editable by IWB; the evaluation for each Rule Key lives in lib/red-flags.ts. Seeded Dec 9 2026 with placeholders from Peter.</description>
-    <visibility>Public</visibility>
-</CustomObject>

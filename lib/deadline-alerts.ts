@@ -1,7 +1,11 @@
 /**
- * Trip-level red flags (docs/spec-tasks.md section G).
+ * Trip-level deadline alerts: work that is late, or about to be.
  *
- * Every threshold is a placeholder from Peter (Dec 8 2026) stored in IWB_Red_Flag_Rule__mdt,
+ * Renamed from "red flags" on Dec 9 2026. That phrase now means traveller flags
+ * (lib/traveler-flags.ts) - what the Italian team should know about the people on a trip -
+ * which is a different thing entirely. The logic here is unchanged.
+ *
+ * Every threshold is a placeholder from Peter (Dec 8 2026) stored in IWB_Deadline_Alert__mdt,
  * so IWB can retune or disable a rule without a deploy. The *logic* for each rule key lives
  * here; changing a Rule Key in Salesforce detaches it from its logic, which is why the key is
  * documented as stable.
@@ -10,7 +14,7 @@
  * no org round-trip.
  */
 
-import type { RedFlagRule } from './salesforce/config'
+import type { DeadlineAlert } from './salesforce/config'
 
 export interface FlaggableBooking {
   id: string
@@ -33,7 +37,7 @@ export interface FlaggableTrip {
   stage: string | null
 }
 
-export interface RaisedFlag {
+export interface RaisedAlert {
   key: string
   message: string
   bookingIds: string[]
@@ -87,11 +91,11 @@ const OPEN_STAGES = new Set(['Research', 'Book'])
 type Evaluator = (
   trip: FlaggableTrip,
   bookings: readonly FlaggableBooking[],
-  rule: RedFlagRule,
+  rule: DeadlineAlert,
   now: Date,
 ) => string[]
 
-/** One evaluator per Rule Key. Keys must match IWB_Red_Flag_Rule__mdt.Rule_Key__c. */
+/** One evaluator per Rule Key. Keys must match IWB_Deadline_Alert__mdt.Alert_Key__c. */
 const EVALUATORS: Record<string, Evaluator> = {
   Unassigned_Booking(trip, bookings, rule, now) {
     const since = businessDaysSinceSigned(trip, now)
@@ -145,13 +149,13 @@ const EVALUATORS: Record<string, Evaluator> = {
   },
 }
 
-export function evaluateRedFlags(
+export function evaluateDeadlineAlerts(
   trip: FlaggableTrip,
   bookings: readonly FlaggableBooking[],
-  rules: readonly RedFlagRule[],
+  rules: readonly DeadlineAlert[],
   now: Date = new Date(),
-): RaisedFlag[] {
-  const raised: RaisedFlag[] = []
+): RaisedAlert[] {
+  const raised: RaisedAlert[] = []
   for (const rule of rules) {
     if (!rule.enabled) continue
     const evaluate = EVALUATORS[rule.key]
@@ -167,4 +171,4 @@ export function evaluateRedFlags(
 }
 
 /** Rule keys this module knows how to evaluate, for config validation. */
-export const IMPLEMENTED_RULE_KEYS = Object.keys(EVALUATORS)
+export const IMPLEMENTED_ALERT_KEYS = Object.keys(EVALUATORS)

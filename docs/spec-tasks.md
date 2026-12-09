@@ -202,9 +202,9 @@ lost — if they ever need different leads, Rail needs splitting or a field to d
 | `Status_Amber_Days` | 3 | A due date this close shows amber; past due shows red |
 | `Lane_Fallback_Booker` | `marianne@italywithbella.com` | Assigned when no lane matches |
 
-### Red flags — `IWB_Red_Flag_Rule__mdt`
+### Red flags — `IWB_Deadline_Alert__mdt`
 
-Thresholds and on/off are editable; the logic per `Rule_Key__c` lives in `lib/red-flags.ts`, so
+Thresholds and on/off are editable; the logic per `Alert_Key__c` lives in `lib/deadline-alerts.ts`, so
 **renaming a key detaches it from its logic**. Unknown keys are skipped rather than guessed at.
 
 | Rule key | Threshold | Fires when |
@@ -238,7 +238,7 @@ real person rather than to nobody.
 
 ## Phase 3 — trip page notes (Dec 9 2026)
 
-Red flags are computed in `lib/red-flags.ts` from `IWB_Red_Flag_Rule__mdt` and shown twice: as
+Red flags are computed in `lib/deadline-alerts.ts` from `IWB_Deadline_Alert__mdt` and shown twice: as
 chips in the trip header, and as a ⚑ on each booking row the flag is actually about, so a
 header count can always be traced to rows.
 
@@ -255,3 +255,60 @@ failure the tab exists to prevent.
 Traveller red flags come from the free-text `Contact.Red_Flags__c` that holds them today. The
 multi-select replacement and its values are still owed by Derek (section G), so the text is
 shown as-is rather than parsed into categories that might not match what he chooses.
+
+## Traveller flags (Dec 9 2026)
+
+"Red flags" was overloaded. It now means **traveller flags** — what the Italian team should
+know at a glance about the people on a trip. The old meaning, work that is late, is now
+**deadline alerts** (`IWB_Deadline_Alert__mdt`, `lib/deadline-alerts.ts`); the logic is
+unchanged, only the names.
+
+### Config — `IWB_Traveler_Flag__mdt`
+
+Key, label, icon, translation key, sort order, active. IWB can add, relabel, reorder or
+retire a flag without a deploy. Only the *derivation* is code.
+
+| Flag | Icon | Derived from |
+|---|---|---|
+| Mobility / accessibility | ♿ | `sugati__S_GM_Mobility_Requirements__c`, falling back to Contact `sugati__S_C_Medical_Requirements__c` |
+| Dietary | 🍽 | `sugati__S_GM_Dietary_Requirements__c`, falling back to Contact `sugati__Dietary_Requirements__c` |
+| Kids / infant | 🧒 | `sugati__GM_Occupancy_Type__c` = Child/Infant, or age at departure under 18 |
+| Older travellers | 👵 | `sugati__S_GM_Age_at_departure_date__c` ≥ 70 |
+| Nervous traveller | 😬 | **no field** — manual picklist only |
+| First time in Italy | 🇮🇹 | `Is_this_your_first_time_to_Italy__c` = "Yes" (Group Member) |
+| Celebration | 🎉 | `O_Special_Occasion__c` on the trip |
+| Repeat / VIP | ⭐ | `Been_to_Italy_before_Briefly_describe__c` (Group Member) |
+
+Everything but Nervous comes from fields the post-signing form (`IWB_TravellerConfirmCtrl`)
+already writes, so most flags need no extra data entry.
+
+### New fields
+
+`IWB_Traveler_Flags__c`, a restricted multi-select picklist, on **Contact** (per person) and
+on **Opportunity** (whole party). A placeholder until the form captures these directly —
+today it is the only way to record Nervous traveller. Values merge with derived flags, and a
+flag set both ways shows once.
+
+### Display
+
+Icons only, one row, no wrapping, on every booking row and in the trip header. Label and
+per-person detail are in the tooltip: "Gluten-free: Sarah". Rolled up from every traveller on
+the trip, so a booker working one line still sees the wheelchair.
+
+Labels are translatable; Italian is in `lib/i18n/it.ts`. A flag whose translation key is
+missing falls back to its English `Label__c`, so a newly added flag is never blank.
+
+### Two things real data forced
+
+**"None" is not a dietary requirement.** A real traveller has `Dietary Requirements = "None"`,
+which would have put a knife-and-fork icon on the card reading "None: Bake". `none`, `n/a`,
+`no`, `nil`, `nothing` and `-` are all treated as no answer.
+
+**Older is set at 70**, a judgement call rather than a fact. It exists so the booker thinks
+about stairs, walking pace and long transfer days; flagging everyone over 60 would make the
+icon meaningless. Change it in `lib/traveler-flags.ts` — it is one constant.
+
+### Still to settle with Derek
+
+The flag list, icons and the age threshold are all placeholders. The post-signing form does
+not ask about nervousness at all, so that flag stays manual until it does.

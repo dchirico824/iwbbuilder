@@ -8,7 +8,7 @@
  */
 
 import { soqlString, type SalesforceClient } from './client'
-import type { FlaggableBooking, FlaggableTrip } from '../red-flags'
+import type { FlaggableBooking, FlaggableTrip } from '../deadline-alerts'
 
 export interface TripHeader extends FlaggableTrip {
   returnDate: string | null
@@ -74,7 +74,7 @@ export async function getTripHeader(
 const PAID_STAGES = new Set(['Confirm', 'Final Details', 'Booking Complete'])
 
 /**
- * Bookings in the shape the red-flag rules need.
+ * Bookings in the shape the deadline-alert rules need.
  *
  * `paymentPaid` is **derived from the stage**, because no field records whether a supplier
  * payment has actually gone out: a booking past Complete Payment is treated as paid. That is
