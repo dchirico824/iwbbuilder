@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { buildOutline, buildRows, hasGlutenFree, kindOf, type DayLine } from './day-view'
+import { buildOutline, buildRows, daysWithPlace, hasGlutenFree, kindOf, type DayLine } from './day-view'
 
 let seq = 0
 function line(type: string, extra: Partial<DayLine> = {}): DayLine {
@@ -117,5 +117,20 @@ describe('hasGlutenFree', () => {
   it('reads the Dietary flag details', () => {
     expect(hasGlutenFree([{ key: 'Dietary', details: ['Gluten-free: Sarah'] }])).toBe(true)
     expect(hasGlutenFree([{ key: 'Dietary', details: ['Vegetarian: Tom'] }])).toBe(false)
+  })
+})
+
+describe('daysWithPlace', () => {
+  it('lists each day a place is on, once, in order', () => {
+    seq = 0
+    const lines = [
+      line('Lunch Options', { day: 4, activityId: 'A1', supplierId: null }),
+      line('Lunch Options', { day: 2, activityId: 'A1', supplierId: null }),
+      line('Aperitivo Time', { day: 2, activityId: 'A1', supplierId: null }),
+      line('Accommodation', { day: 2, supplierId: 'HOTEL' }),
+    ]
+    expect(daysWithPlace(lines, 'A1')).toEqual([2, 4])
+    expect(daysWithPlace(lines, 'HOTEL')).toEqual([2])
+    expect(daysWithPlace(lines, 'NOPE')).toEqual([])
   })
 })

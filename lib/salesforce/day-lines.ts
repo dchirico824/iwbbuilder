@@ -6,6 +6,7 @@
 import { soqlString, type SalesforceClient } from './client'
 import { listExperiences, listRecommendations, listStays, listTransfers } from './library'
 import type { DayLine, RowKind } from '../day-view'
+import { normalise } from '../place-expansion'
 
 export async function loadDayLines(client: SalesforceClient, tripId: string): Promise<DayLine[]> {
   const rows = await client.soql<Record<string, unknown>>(
@@ -106,7 +107,26 @@ const splitTags = (value: string | null) =>
     .map((tag) => tag.trim())
     .filter(Boolean)
 
+/**
+ * Salesforce has duplicate place records (two "Adelaide Ristorante & Salotto"): list each name
+ * once, the oldest record, the same one the Start step picks (lib/place-expansion.ts).
+ */
+export function dedupeByName(places: LibraryPlace[]): LibraryPlace[] {
+  const byName = new Map<string, LibraryPlace>()
+  for (const place of places) {
+    const key = normalise(place.name)
+    const kept = byName.get(key)
+    if (!kept || place.id < kept.id) byName.set(key, place)
+  }
+  const keep = new Set([...byName.values()].map((place) => place.id))
+  return places.filter((place) => keep.has(place.id))
+}
+
 export async function loadLibrary(client: SalesforceClient, whereToGoId: string, kind: RowKind): Promise<LibraryPlace[]> {
+  return dedupeByName(await loadLibraryRaw(client, whereToGoId, kind))
+}
+
+async function loadLibraryRaw(client: SalesforceClient, whereToGoId: string, kind: RowKind): Promise<LibraryPlace[]> {
   const notTbd = (name: string) => !/\bTBD\b/i.test(name)
   if (kind === 'stay') {
     return (await listStays(client, whereToGoId)).filter((s) => notTbd(s.name)).map((s) => ({

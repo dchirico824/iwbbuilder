@@ -307,3 +307,18 @@ template (`lib/place-expansion.ts`, run inside `loadTemplateForStart`):
 
 Rome Amalfi: of 17 generic lines only day 3's aperitivo names places (Latteria Trastevere, Essenza Wine
 Bar); the others say "see Recommendations → Rome → Lunch" and are kept as they are.
+## City picks rail (Dec 9 2026, Build tab step 3)
+
+Always open beside the day card (`CityPicks` in `app/trips/[id]/build/day-view.tsx`): city select (defaults to
+the selected day's city; any city allowed, decision 13), chips Lunch / Aperitivo / Gelato / Walk-in dinner /
+Experiences / Stays / Transfers, search, a "From the call" badge (name appears in the call notes) and an
+"On Day n" badge (the place is already on those days). Library lists show each place name once (Salesforce
+duplicates: the oldest record).
+
+"Add to Day n" on the selected day:
+
+| Component | Result |
+|---|---|
+| Lunch / aperitivo / gelato / dinner | One more line in that day's row of that type (one line per place). Disabled when the place is already on the day |
+| Stay / transfer | Resolves the day's TBD row; else a **client option** of the row's included line (one stay / one car per slot); else a new row |
+| Experience | Resolves a TBD tour row; else a **new** line (experiences add up rather than replace each other) |
