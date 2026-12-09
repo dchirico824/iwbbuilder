@@ -34,5 +34,5 @@ export function statusColour(
 export const STATUS_CLASS: Record<StatusColour, string> = {
   red: 'text-red-700 font-medium',
   amber: 'text-amber-700',
-  neutral: 'text-stone-500',
+  neutral: 'text-iwb-charcoal/70',
 }

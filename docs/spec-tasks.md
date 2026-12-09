@@ -312,3 +312,16 @@ icon meaningless. Change it in `lib/traveler-flags.ts` — it is one constant.
 
 The flag list, icons and the age threshold are all placeholders. The post-signing form does
 not ask about nervousness at all, so that flag stays manual until it does.
+
+## My Work screen (Dec 9 2026, step 6)
+
+After the task app prototype (`lib/my-work.ts`, tested; `app/my-work/work-list.tsx`, `components/booking-drawer.tsx`):
+
+- Filter chips: All, Overdue, Due today, This week (next 7 days incl. today), Waiting (Waiting on Client /
+  Partner, On Hold), Research (stage Research or `Needs_Research__c`). Four stat cards; a click filters.
+- Rows grouped by due bucket with counts: a stage badge (1–7 on the main path, ‖ for a pause), a component
+  icon, title, stage · trip · service date, Research and TBD tags, traveller flags, due date in red/amber.
+- The drawer sits beside the list (sticky): component, title, trip, facts (stage, due, supplier, service date,
+  city, contact), a TBD note (Supplier Required To Book), the research note, the booking path as a stepper
+  (click a step to move there), the pause states as chips, the note, final details. The due date stays
+  read-only: the Flow sets it.

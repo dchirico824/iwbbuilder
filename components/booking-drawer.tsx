@@ -2,32 +2,32 @@
 
 import { useState, useTransition } from 'react'
 
-import { BOOKING_STAGES, type BookingDetail, type BookingStage } from '@/lib/salesforce/booking-types'
+import type { BookingDetail, BookingStage } from '@/lib/salesforce/booking-types'
+import { SIDE_STAGES, componentIcon, isTbdSupplier, stepper } from '@/lib/my-work'
+import { ComponentIconTile } from '@/components/component-icon'
 import { strings } from '@/lib/i18n'
 import { moveStage, saveNote } from '@/app/my-work/actions'
 
 /**
- * The booking drawer: where a booker moves a line through its stages.
+ * The booking drawer: where a booker moves a line through its stages. A side panel beside
+ * the queue, after the task app prototype: the facts, a TBD / research note when relevant,
+ * the booking path as a stepper (click a step to move there), the pause states, the note.
  *
  * The due date is shown but never edited. `IWB_Booking_Stage_Due_Date` recomputes it from
  * the stage on save, so after a stage change this takes the re-read record the server
- * action returns rather than updating optimistically — the whole point of phase 2b is that
- * the booker sees the rule's answer, not the app's guess.
+ * action returns rather than updating optimistically — the booker sees the rule's answer,
+ * not the app's guess.
  */
-export function BookingDrawer({
-  booking,
-  onClose,
-}: {
-  booking: BookingDetail
-  onClose: () => void
-}) {
+export function BookingDrawer({ booking, onClose }: { booking: BookingDetail; onClose: () => void }) {
   const t = strings()
+  const w = t.work
   const [current, setCurrent] = useState(booking)
   const [note, setNote] = useState(booking.note ?? '')
   const [error, setError] = useState<string | null>(null)
   const [pending, startTransition] = useTransition()
 
   function changeStage(stage: BookingStage) {
+    if (stage === current.stage) return
     setError(null)
     startTransition(async () => {
       try {
@@ -52,93 +52,134 @@ export function BookingDrawer({
     })
   }
 
+  const facts: Array<[string, string | null]> = [
+    [t.booking.stage, current.stage],
+    [t.booking.dueDate, pending ? t.booking.saving : (current.dueDate ?? t.booking.noDueDate)],
+    [t.booking.supplier, current.supplierName],
+    [t.booking.serviceDate, current.serviceDate],
+    [w.city, current.whereToGoName],
+    [t.booking.contact, current.supplierContact],
+  ]
+
   return (
-    <aside className="fixed inset-y-0 right-0 z-10 w-full max-w-md overflow-y-auto border-l border-iwb-sand bg-white shadow-xl">
-      <header className="flex items-start justify-between border-b border-iwb-sand p-4">
-        <div>
-          <h2 className="font-medium">{current.taskTitle ?? current.name}</h2>
-          <p className="text-sm text-iwb-charcoal/70">{current.tripName}</p>
-        </div>
-        <button onClick={onClose} className="text-iwb-charcoal/50 hover:text-iwb-green" aria-label="Close">
+    <aside
+      aria-label={current.taskTitle ?? current.name}
+      className="flex w-full min-w-0 flex-[1_1_380px] flex-col gap-4 rounded-3xl border border-iwb-sand bg-white p-5 lg:sticky lg:top-4 lg:max-w-[520px]"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex items-center gap-2">
+          <ComponentIconTile kind={componentIcon(current.componentType)} label={current.componentType} large />
+          <span className="rounded bg-iwb-sand px-1.5 text-[11px] font-semibold text-iwb-green">{current.componentType}</span>
+        </span>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label={w.close}
+          className="flex h-11 w-11 items-center justify-center rounded-lg text-iwb-green hover:bg-iwb-canvas"
+        >
           ×
         </button>
-      </header>
-
-      <div className="space-y-5 p-4 text-sm">
-        <div>
-          <label htmlFor="stage" className="block text-xs font-medium uppercase tracking-wide text-iwb-charcoal/70">
-            {t.booking.stage}
-          </label>
-          <select
-            id="stage"
-            value={current.stage ?? ''}
-            disabled={pending}
-            onChange={(event) => changeStage(event.target.value as BookingStage)}
-            className="mt-1 w-full rounded-2xl border border-iwb-sand px-2 py-1 disabled:opacity-50"
-          >
-            {BOOKING_STAGES.map((stage) => (
-              <option key={stage} value={stage}>
-                {stage}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div>
-          <span className="block text-xs font-medium uppercase tracking-wide text-iwb-charcoal/70">
-            {t.booking.dueDate}
-          </span>
-          <p className="mt-1">
-            {pending ? t.booking.saving : (current.dueDate ?? t.booking.noDueDate)}
-          </p>
-          <p className="text-xs text-iwb-charcoal/50">{t.booking.dueDateOwnedBySalesforce}</p>
-        </div>
-
-        <Field label={t.booking.supplier} value={current.supplierName} />
-        <Field label={t.booking.serviceDate} value={current.serviceDate} />
-        <Field label={t.booking.contact} value={current.supplierContact} />
-
-        <div>
-          <label htmlFor="note" className="block text-xs font-medium uppercase tracking-wide text-iwb-charcoal/70">
-            {t.booking.note}
-          </label>
-          <textarea
-            id="note"
-            value={note}
-            disabled={pending}
-            onChange={(event) => setNote(event.target.value)}
-            onBlur={commitNote}
-            placeholder={t.booking.notePlaceholder}
-            rows={3}
-            className="mt-1 w-full rounded-2xl border border-iwb-sand px-2 py-1 disabled:opacity-50"
-          />
-        </div>
-
-        {current.finalDetails && (
-          <div>
-            <span className="block text-xs font-medium uppercase tracking-wide text-iwb-charcoal/70">
-              {t.booking.finalDetails}
-            </span>
-            {/* Authored by the IWB team in Salesforce, not user input. */}
-            <div
-              className="mt-1 text-iwb-charcoal/80"
-              dangerouslySetInnerHTML={{ __html: current.finalDetails }}
-            />
-          </div>
-        )}
-
-        {error && <p className="text-sm text-red-600">{error}</p>}
       </div>
-    </aside>
-  )
-}
 
-function Field({ label, value }: { label: string; value: string | null }) {
-  if (!value) return null
-  return (
-    <div>
-      <span className="block text-xs font-medium uppercase tracking-wide text-iwb-charcoal/70">{label}</span>
-      <p className="mt-1 text-iwb-charcoal">{value}</p>
-    </div>
+      <div>
+        <h2 className="font-display text-xl leading-tight text-iwb-green">{current.taskTitle ?? current.name}</h2>
+        <p className="mt-1 text-sm text-iwb-charcoal/70">{current.tripName}</p>
+      </div>
+
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-sm">
+        {facts
+          .filter(([, value]) => value)
+          .map(([label, value]) => (
+            <div key={label}>
+              <dt className="text-[11px] uppercase tracking-wider text-iwb-charcoal/60">{label}</dt>
+              <dd className="mt-0.5 break-words font-medium">{value}</dd>
+            </div>
+          ))}
+      </dl>
+      <p className="-mt-2 text-xs text-iwb-charcoal/50">{t.booking.dueDateOwnedBySalesforce}</p>
+
+      {isTbdSupplier(current.supplierName) && (
+        <div className="rounded-xl bg-amber-50 px-3 py-2.5 text-sm text-amber-900">
+          <b className="block">{w.tbdTitle}</b>
+          {w.tbdNote}
+        </div>
+      )}
+      {current.needsResearch && <div className="rounded-xl bg-amber-50 px-3 py-2.5 text-sm text-amber-900">{w.researchNote}</div>}
+
+      <div>
+        <h3 className="text-xs font-semibold uppercase tracking-wider text-iwb-charcoal/70">{w.path}</h3>
+        <ol className="ml-2 mt-2 border-l-2 border-iwb-sand">
+          {stepper(current.stage).map((step) => (
+            <li key={step.stage}>
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => changeStage(step.stage as BookingStage)}
+                className={`-ml-[9px] flex min-h-9 items-center gap-2.5 text-sm disabled:opacity-60 ${
+                  step.state === 'current' ? 'font-bold text-iwb-green' : step.state === 'done' ? 'text-iwb-green' : 'text-iwb-charcoal/70'
+                }`}
+              >
+                <span
+                  aria-hidden
+                  className={`h-3.5 w-3.5 shrink-0 rounded-full border-2 ${
+                    step.state === 'done'
+                      ? 'border-iwb-green bg-iwb-green'
+                      : step.state === 'current'
+                        ? 'border-[3px] border-iwb-green bg-white'
+                        : 'border-iwb-sand bg-white'
+                  }`}
+                />
+                {step.stage}
+              </button>
+            </li>
+          ))}
+        </ol>
+      </div>
+
+      <div>
+        <h3 className="text-xs font-semibold uppercase tracking-wider text-iwb-charcoal/70">{w.sideStates}</h3>
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {SIDE_STAGES.map((stage) => (
+            <button
+              key={stage}
+              type="button"
+              disabled={pending}
+              onClick={() => changeStage(stage)}
+              className={`min-h-9 rounded-full border px-3 text-sm disabled:opacity-60 ${
+                current.stage === stage ? 'border-amber-600 bg-amber-100 text-amber-900' : 'border-iwb-sand hover:border-iwb-apricot'
+              }`}
+            >
+              {stage}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div>
+        <label htmlFor="note" className="text-xs font-semibold uppercase tracking-wider text-iwb-charcoal/70">
+          {t.booking.note}
+        </label>
+        <textarea
+          id="note"
+          value={note}
+          disabled={pending}
+          onChange={(event) => setNote(event.target.value)}
+          onBlur={commitNote}
+          placeholder={t.booking.notePlaceholder}
+          rows={3}
+          className="mt-1 w-full rounded-2xl border border-iwb-sand px-3 py-2 text-sm disabled:opacity-50"
+        />
+      </div>
+
+      {current.finalDetails && (
+        <div>
+          <span className="text-xs font-semibold uppercase tracking-wider text-iwb-charcoal/70">{t.booking.finalDetails}</span>
+          {/* Authored by the IWB team in Salesforce, not user input. */}
+          <div className="mt-1 text-sm text-iwb-charcoal/80" dangerouslySetInnerHTML={{ __html: current.finalDetails }} />
+        </div>
+      )}
+
+      {error && <p className="text-sm text-red-700">{error}</p>}
+    </aside>
   )
 }

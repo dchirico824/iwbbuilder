@@ -47,15 +47,17 @@ export default async function MyWorkPage() {
   }
 
   return (
-    <main className="mx-auto max-w-4xl p-8">
-      <header className="flex items-baseline justify-between">
-        <h1 className="font-display text-2xl text-iwb-green">{t.myWork.title}</h1>
-        <span className="text-sm text-iwb-charcoal/70">
-          {user?.Name ?? session.email} · {t.myWork.countLabel(bookings.length)}
-        </span>
+    <main className="mx-auto max-w-[1440px] px-6 py-6">
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="font-display text-[26px] text-iwb-green">{t.myWork.title}</h1>
+          <p className="mt-1 text-sm text-iwb-charcoal/70">
+            {user?.Name ?? session.email} · {t.work.subtitle(bookings.length, new Set(bookings.map((b) => b.tripId)).size)}
+          </p>
+        </div>
       </header>
 
-      <WorkList bookings={bookings} details={details} amberDays={config.statusAmberDays} flagsByTrip={flagsByTrip} />
+      <WorkList overview bookings={bookings} details={details} amberDays={config.statusAmberDays} flagsByTrip={flagsByTrip} />
 
       <section className="mt-12">
         <h2 className="font-display text-lg text-iwb-green">{t.myWork.researchTitle}</h2>

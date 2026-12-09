@@ -225,6 +225,23 @@ export const en = {
       return city ? `${what} in ${city}` : what
     },
   },
+  work: {
+    subtitle: (n: number, trips: number) => `${n} booking${n === 1 ? '' : 's'} across ${trips} trip${trips === 1 ? '' : 's'}`,
+    filters: { all: 'All', overdue: 'Overdue', today: 'Due today', week: 'This week', waiting: 'Waiting', research: 'Research' },
+    stats: { overdue: 'Overdue', today: 'Due today', week: 'Next 7 days', waiting: 'Waiting on someone' },
+    nothingHere: 'Nothing matches this filter.',
+    paused: 'Paused',
+    stepOf: (n: number) => `Step ${n} of 7`,
+    serviceOn: (date: string) => `Service ${date}`,
+    research: 'Research',
+    path: 'Booking path',
+    sideStates: 'Pause or change',
+    tbdTitle: 'Supplier still TBD',
+    tbdNote: 'Salesforce will not let this leave Research until a real supplier is chosen (Supplier Required To Book).',
+    researchNote: 'Flagged by the trip builder for research before the contract is signed.',
+    city: 'City',
+    close: 'Close',
+  },
   bookings: {
     title: 'Bookings',
     empty: 'No bookings on this trip yet.',

@@ -229,6 +229,23 @@ export const it: Strings = {
       return city ? `${what} a ${city}` : what
     },
   },
+  work: {
+    subtitle: (n: number, trips: number) => `${n} prenotazion${n === 1 ? 'e' : 'i'} su ${trips} viagg${trips === 1 ? 'io' : 'i'}`,
+    filters: { all: 'Tutte', overdue: 'In ritardo', today: 'Oggi', week: 'Questa settimana', waiting: 'In attesa', research: 'Ricerca' },
+    stats: { overdue: 'In ritardo', today: 'Da fare oggi', week: 'Prossimi 7 giorni', waiting: 'In attesa di qualcuno' },
+    nothingHere: 'Niente corrisponde a questo filtro.',
+    paused: 'In pausa',
+    stepOf: (n: number) => `Fase ${n} di 7`,
+    serviceOn: (date: string) => `Servizio ${date}`,
+    research: 'Ricerca',
+    path: 'Percorso della prenotazione',
+    sideStates: 'Metti in pausa o modifica',
+    tbdTitle: 'Fornitore ancora TBD',
+    tbdNote: 'Salesforce non permette di uscire da Ricerca finché non si sceglie un fornitore reale (Supplier Required To Book).',
+    researchNote: 'Segnalata dal trip builder per la ricerca prima della firma del contratto.',
+    city: 'Città',
+    close: 'Chiudi',
+  },
   bookings: {
     title: 'Prenotazioni',
     empty: 'Nessuna prenotazione su questo viaggio.',
