@@ -6,10 +6,12 @@ import {
   addOption,
   assertNoPriceFields,
   createLine,
+  createPlannedLines,
   reorderDay,
   setResearchFlag,
 } from './build-save'
 import { ensureChoiceGroup, nextOptionNumber, nextOrder } from './stamping'
+import type { StartLine } from './templates'
 
 interface Write {
   kind: 'create' | 'update'
@@ -35,6 +37,12 @@ function fakeClient(queryResults: unknown[][] = []) {
     },
     async update(sobject, id, fields) {
       writes.push({ kind: 'update', sobject, id, fields })
+    },
+    async createMany(sobject, records) {
+      return records.map((fields) => {
+        writes.push({ kind: 'create', sobject, fields })
+        return `new-${writes.length}`
+      })
     },
   }
 
@@ -218,6 +226,64 @@ describe('reorderDay', () => {
   it('does nothing when given no lines', async () => {
     const { client, writes } = fakeClient()
     await reorderDay(client, '006TEST', [])
+    expect(writes).toHaveLength(0)
+  })
+})
+
+describe('createPlannedLines (Start step)', () => {
+  const start = (id: string, extra: Partial<StartLine> = {}): StartLine => ({
+    id,
+    day: 2,
+    order: 1,
+    recordTypeId: '012REC',
+    recordTypeName: 'Recommendation',
+    whereToGoId: 'ROME',
+    whereToGoName: 'Rome',
+    supplierId: null,
+    activityId: 'ACT',
+    nights: null,
+    fromDate: null,
+    toDate: null,
+    choiceId: null,
+    optionNumber: 1,
+    itineraryTitle: null,
+    itineraryDescription: null,
+    itineraryAtAGlance: null,
+    bookingNote: null,
+    ...extra,
+  })
+  const plan = (line: StartLine, day: number) => ({ line, day, fromDate: '2027-10-02', toDate: '2027-10-02' })
+
+  it('stamps Order once, writes included options before alternatives, never a price', async () => {
+    const { client, writes } = fakeClient([[{ expr0: 7 }]])
+    const hotelA = start('a0X000000000000001', { recordTypeName: 'Accommodation', choiceId: 'CH', optionNumber: 1, supplierId: 'HOTEL_A' })
+    const hotelB = start('a0X000000000000002', { recordTypeName: 'Accommodation', choiceId: 'CH', optionNumber: 2, supplierId: 'HOTEL_B' })
+    const lunch = start('a0X000000000000003', { itineraryTitle: 'Lunch — Trastevere', bookingNote: 'Book for 1pm' })
+
+    const created = await createPlannedLines(client, '006TRIP', [plan(hotelA, 2), plan(hotelB, 2), plan(lunch, 2)])
+
+    expect(created).toBe(3)
+    expect(writes.map((w) => w.sobject)).toEqual([
+      'sugati__Supplier_Booking_Choice__c',
+      'sugati__Supplier_Booking__c',
+      'sugati__Supplier_Booking__c',
+      'sugati__Supplier_Booking__c',
+    ])
+    const [, first, second, alternative] = writes.map((w) => w.fields)
+    expect([first.sugati__SB_Supplier__c, first.sugati__S_SB_Option_Number__c, first.sugati__SB_Order__c]).toEqual(['HOTEL_A', 1, 8])
+    expect([second.sugati__SB_What_to_do__c, second.sugati__SB_Order__c]).toEqual(['ACT', 9])
+    // The template's own wording is copied; empty text fields are not sent at all.
+    expect([second.sugati__SB_Itinerary_Title__c, second.Booking_Note__c]).toEqual(['Lunch — Trastevere', 'Book for 1pm'])
+    expect('sugati__SB_Itinerary_Description__c' in second).toBe(false)
+    expect([alternative.sugati__SB_Supplier__c, alternative.sugati__S_SB_Option_Number__c, alternative.sugati__SB_Order__c]).toEqual(['HOTEL_B', 2, 8])
+    expect(alternative.sugati__S_SB_Supplier_Booking_Choice__c).toBe(first.sugati__S_SB_Supplier_Booking_Choice__c)
+    for (const write of writes) expect(() => assertNoPriceFields(write.fields)).not.toThrow()
+    expect(first.sugati__SB_Opportunity__c).toBe('006TRIP')
+  })
+
+  it('does nothing for an empty plan', async () => {
+    const { client, writes } = fakeClient()
+    expect(await createPlannedLines(client, '006TRIP', [])).toBe(0)
     expect(writes).toHaveLength(0)
   })
 })

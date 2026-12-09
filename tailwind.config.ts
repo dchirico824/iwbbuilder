@@ -3,7 +3,23 @@ import type { Config } from 'tailwindcss'
 export default {
   content: ['./app/**/*.{ts,tsx}', './components/**/*.{ts,tsx}'],
   theme: {
-    extend: {},
+    extend: {
+      // Italy With Bella brand (Dec 9 2026).
+      colors: {
+        iwb: {
+          green: '#103432',
+          apricot: '#E1AF78',
+          sand: '#EDDDCD',
+          charcoal: '#474646',
+          canvas: '#F7F1EA',
+        },
+      },
+      fontFamily: {
+        display: ['var(--font-cinzel)', 'Georgia', 'serif'],
+        sans: ['var(--font-lato)', 'system-ui', 'sans-serif'],
+        button: ['var(--font-pt-serif)', 'Georgia', 'serif'],
+      },
+    },
   },
   plugins: [],
 } satisfies Config

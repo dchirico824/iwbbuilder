@@ -251,3 +251,22 @@ will still be there after an option is removed.
 |---|---|
 | 5 | **Quality fields are not used for now.** `Quality__c` on Activity and `Quality_Score__c` on Supplier are not read, and the library lists show no grades or "top pick" badges. `qualityScore` has been dropped from the stay query, the `Stay` type and the UI. Star rating (`S_Rating__c`) stays — it is the property's own rating, not a grade IWB assigns |
 | 6 | **Templates with no city data are hidden** from the picker rather than shown as unbuildable (see Template facts above) |
+
+## Start step (Dec 9 2026, Build tab step 1)
+
+Shown on the Build tab of a trip with **no lines**, to builders only. Code: `lib/build-layout.ts`
+(layout, unit-tested), `createPlannedLines()` in `lib/salesforce/build-save.ts` (write).
+
+| Rule | Why |
+|---|---|
+| A city block is a **stay**: the template's Accommodation line (city, start day, nights) | Templates park every city's recommendations on day 1, and day trips (Capri, Positano) sit inside the host stay with their own Where to go, so Where to go alone does not give city blocks |
+| Days before the first stay are trip-level and keep their day | Day 1 = international flight + recommendation pools |
+| A stay's departure day is the next city's arrival day; lines there with the *leaving* city's Where to go (check out, taxi, train) move with the leaving city | So reordering cities keeps each check-out with its own city |
+| Fewer nights: keep arrival and departure, drop middle days from the end. More nights: add **empty** days before departure. Never repeat days | Repeating would copy tours and dinners. **Open question for Derek** |
+| Removing a city drops its days and its day-1 recommendations; a swapped-in city starts empty | — |
+| Dates = trip departure date + (day − 1); a stay's To Date = From + chosen nights; other lines keep the template's length | Sugati computes `SB_Night__c` from the dates (confirmed on the test trip) |
+| The template's wording is copied: Itinerary Title, Itinerary Description, At A Glance, Booking Note | On insert Sugati only writes a generic title ("Private Car Service") and none for recommendations |
+| Bulk insert (sObject Collections, 100 per call), Order stamped from one `nextOrder` read; included option (oldest line of its choice group) inserted before alternatives, which share its Order | Creation order decides the included option (above); one call per line would exceed a Worker request's subrequest budget |
+
+Tested on `TEST- Build start step` (`006P100000gFFmXIAW`): Rome Amalfi, 114 lines over 9 days,
+titles and descriptions kept, nights 3 and 4 computed by Sugati, Research stage set by the IWB Flow.

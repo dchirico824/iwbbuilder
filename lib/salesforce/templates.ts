@@ -194,3 +194,70 @@ export async function loadTripLines(client: SalesforceClient, tripId: string): P
   )
   return rows.map(toLine)
 }
+
+/** A template line as the Start step needs it: enough to lay it out and to copy it. */
+export interface StartLine {
+  id: string
+  day: number | null
+  order: number | null
+  recordTypeId: string
+  recordTypeName: string
+  whereToGoId: string | null
+  whereToGoName: string | null
+  supplierId: string | null
+  activityId: string | null
+  nights: number | null
+  fromDate: string | null
+  toDate: string | null
+  choiceId: string | null
+  optionNumber: number | null
+  itineraryTitle: string | null
+  itineraryDescription: string | null
+  itineraryAtAGlance: string | null
+  bookingNote: string | null
+}
+
+/**
+ * Every line of a template, for the Start step. Read once per layout: the city picker and
+ * the line counts work on this in the browser, and the save re-reads it on the server.
+ * Only live templates are accepted, so a trip id cannot be passed off as a template.
+ */
+export async function loadTemplateForStart(client: SalesforceClient, templateId: string): Promise<StartLine[]> {
+  const [template] = await client.soql<{ Id: string }>(
+    `SELECT Id FROM Opportunity
+     WHERE Id = ${soqlString(templateId)}
+       AND sugati__O_Is_Template__c = true AND sugati__O_Template_Live__c = true`,
+  )
+  if (!template) throw new Error(`Not a live template: ${templateId}`)
+
+  const rows = await client.soql<Record<string, unknown>>(
+    `SELECT Id, sugati__SB_Day__c, sugati__SB_Order__c, RecordTypeId, RecordType.Name,
+       sugati__SB_Where_to_go__c, sugati__SB_Where_to_go__r.Name, sugati__SB_Supplier__c,
+       sugati__SB_What_to_do__c, sugati__SB_Night__c, sugati__SB_From_Date__c, sugati__SB_To_Date__c,
+       sugati__S_SB_Supplier_Booking_Choice__c, sugati__S_SB_Option_Number__c, sugati__SB_Itinerary_Title__c,
+       sugati__SB_Itinerary_Description__c, sugati__SB_Itinerary_At_A_Glance__c, Booking_Note__c
+     FROM sugati__Supplier_Booking__c
+     WHERE sugati__SB_Opportunity__c = ${soqlString(templateId)}
+     ORDER BY sugati__SB_Day__c NULLS FIRST, sugati__SB_Order__c NULLS FIRST, Id`,
+  )
+  return rows.map((row) => ({
+    id: row.Id as string,
+    day: (row.sugati__SB_Day__c as number) ?? null,
+    order: (row.sugati__SB_Order__c as number) ?? null,
+    recordTypeId: row.RecordTypeId as string,
+    recordTypeName: (row['RecordType'] as { Name?: string } | null)?.Name ?? '',
+    whereToGoId: (row.sugati__SB_Where_to_go__c as string) ?? null,
+    whereToGoName: (row['sugati__SB_Where_to_go__r'] as { Name?: string } | null)?.Name ?? null,
+    supplierId: (row.sugati__SB_Supplier__c as string) ?? null,
+    activityId: (row.sugati__SB_What_to_do__c as string) ?? null,
+    nights: (row.sugati__SB_Night__c as number) ?? null,
+    fromDate: (row.sugati__SB_From_Date__c as string) ?? null,
+    toDate: (row.sugati__SB_To_Date__c as string) ?? null,
+    choiceId: (row.sugati__S_SB_Supplier_Booking_Choice__c as string) ?? null,
+    optionNumber: (row.sugati__S_SB_Option_Number__c as number) ?? null,
+    itineraryTitle: (row.sugati__SB_Itinerary_Title__c as string) ?? null,
+    itineraryDescription: (row.sugati__SB_Itinerary_Description__c as string) ?? null,
+    itineraryAtAGlance: (row.sugati__SB_Itinerary_At_A_Glance__c as string) ?? null,
+    bookingNote: (row.Booking_Note__c as string) ?? null,
+  }))
+}

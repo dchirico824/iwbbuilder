@@ -1,10 +1,16 @@
 import type { Metadata } from 'next'
+import { Cinzel, Lato, PT_Serif } from 'next/font/google'
 import Link from 'next/link'
 
 import { auth, signOut } from '@/lib/auth/auth'
 import { strings } from '@/lib/i18n'
 
 import './globals.css'
+
+// Brand fonts, self-hosted by next/font at build time.
+const cinzel = Cinzel({ subsets: ['latin'], weight: ['400', '600'], variable: '--font-cinzel' })
+const lato = Lato({ subsets: ['latin'], weight: ['400', '700'], variable: '--font-lato' })
+const ptSerif = PT_Serif({ subsets: ['latin'], weight: ['400', '700'], variable: '--font-pt-serif' })
 
 export const metadata: Metadata = {
   title: 'IWB Team',
@@ -21,24 +27,27 @@ async function TopNav() {
   const t = strings()
 
   return (
-    <nav className="flex items-center gap-6 border-b border-stone-200 bg-white px-8 py-3 text-sm">
-      <Link href="/" className="font-semibold">
+    <nav className="flex items-center gap-6 bg-iwb-green px-8 py-3 text-sm text-iwb-canvas">
+      <Link href="/" className="font-display text-base tracking-wide text-iwb-apricot">
         {t.app.name}
       </Link>
-      <Link href={'/my-work' as never} className="text-stone-600 hover:text-stone-900">
+      <Link href={'/my-work' as never} className="text-iwb-canvas/80 hover:text-white">
         {t.nav.myWork}
       </Link>
-      <Link href="/" className="text-stone-600 hover:text-stone-900">
+      <Link href="/" className="text-iwb-canvas/80 hover:text-white">
         {t.nav.trips}
       </Link>
-      <span className="ml-auto text-stone-500">{session.user.name ?? session.user.email}</span>
+      <span className="ml-auto text-iwb-canvas/70">{session.user.name ?? session.user.email}</span>
       <form
         action={async () => {
           'use server'
           await signOut({ redirectTo: '/login' })
         }}
       >
-        <button type="submit" className="text-stone-500 hover:text-stone-900">
+        <button
+          type="submit"
+          className="rounded-full border border-iwb-apricot/60 px-3 py-1 font-button text-xs text-iwb-apricot hover:bg-iwb-apricot hover:text-iwb-green"
+        >
           {t.nav.signOut}
         </button>
       </form>
@@ -48,8 +57,8 @@ async function TopNav() {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
-      <body className="bg-stone-50 text-stone-900 antialiased">
+    <html lang="en" className={`${cinzel.variable} ${lato.variable} ${ptSerif.variable}`}>
+      <body className="bg-iwb-canvas font-sans text-iwb-charcoal antialiased">
         <TopNav />
         {children}
       </body>

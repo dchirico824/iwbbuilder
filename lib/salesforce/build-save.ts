@@ -15,7 +15,15 @@
 
 import { soqlString, type SalesforceClient } from './client'
 import { assertNoPriceFields } from './guards'
-import { SUPPLIER_BOOKING, ensureChoiceGroup, nextOptionNumber, nextOrder } from './stamping'
+import {
+  SUPPLIER_BOOKING,
+  SUPPLIER_BOOKING_CHOICE,
+  ensureChoiceGroup,
+  nextOptionNumber,
+  nextOrder,
+} from './stamping'
+import type { StartLine } from './templates'
+import { groupOptions, type PlannedLine } from '../build-layout'
 
 export {
   FORBIDDEN_OBJECTS,
@@ -40,6 +48,15 @@ export interface NewLine {
   vehicles?: number
   /** Flags the line for the Italian team before Contract Signed. */
   needsResearch?: boolean
+  /**
+   * The template's own wording, copied as-is. Sugati only generates a generic title on insert
+   * ("Private Car Service"), and recommendations get none, so without these a template loses
+   * the text that makes it worth starting from.
+   */
+  itineraryTitle?: string
+  itineraryDescription?: string
+  itineraryAtAGlance?: string
+  bookingNote?: string
 }
 
 function lineToFields(line: NewLine, order: number): Record<string, unknown> {
@@ -58,6 +75,10 @@ function lineToFields(line: NewLine, order: number): Record<string, unknown> {
   if (line.rooms !== undefined) fields.sugati__SB_No_of_Rooms__c = line.rooms
   if (line.vehicles !== undefined) fields.sugati__SB_Total_Vehicle__c = line.vehicles
   if (line.needsResearch !== undefined) fields.Needs_Research__c = line.needsResearch
+  if (line.itineraryTitle) fields.sugati__SB_Itinerary_Title__c = line.itineraryTitle
+  if (line.itineraryDescription) fields.sugati__SB_Itinerary_Description__c = line.itineraryDescription
+  if (line.itineraryAtAGlance) fields.sugati__SB_Itinerary_At_A_Glance__c = line.itineraryAtAGlance
+  if (line.bookingNote) fields.Booking_Note__c = line.bookingNote
   return fields
 }
 
@@ -94,6 +115,96 @@ export async function addOption(
   }
   assertNoPriceFields(fields)
   return client.create(SUPPLIER_BOOKING, fields)
+}
+
+/** Lines per insert call: Sugati's trigger and the IWB Flows run per batch, so keep it modest. */
+const BATCH = 100
+
+/**
+ * Start step: write a laid-out template onto an empty trip, in bulk.
+ *
+ * One line at a time would be ~2 API calls per line (300+ for a big template), past what one
+ * request may make. So Order is stamped here from one `nextOrder` read, the lines go in with
+ * sObject Collections, and option groups are written in two passes: every included option
+ * (the oldest template line in its group) first, the alternatives after — creation order is
+ * what makes a line the included one, and it cannot be changed later (spec, Dec 9 2026).
+ * Alternatives share their slot's Order, as the planner's do. Prices are never copied.
+ */
+export async function createPlannedLines(
+  client: SalesforceClient,
+  tripId: string,
+  planned: readonly PlannedLine<StartLine>[],
+): Promise<number> {
+  if (planned.length === 0) return 0
+  const base = await nextOrder(client, tripId)
+  const { groups } = groupOptions(planned)
+
+  const groupOf = new Map<string, number>()
+  const alternativeOf = new Map<string, { group: number; optionNumber: number }>()
+  groups.forEach((group, index) => {
+    groupOf.set(group.included.line.id, index)
+    group.alternatives.forEach((alt, position) =>
+      alternativeOf.set(alt.line.id, { group: index, optionNumber: position + 2 }),
+    )
+  })
+
+  const choiceIds =
+    groups.length > 0 ? await client.createMany(SUPPLIER_BOOKING_CHOICE, groups.map(() => ({}))) : []
+
+  const toFields = (item: PlannedLine<StartLine>, order: number): Record<string, unknown> =>
+    lineToFields(
+      {
+        tripId,
+        recordTypeId: item.line.recordTypeId,
+        day: item.day,
+        fromDate: item.fromDate ?? undefined,
+        toDate: item.toDate ?? undefined,
+        supplierId: item.line.supplierId ?? undefined,
+        activityId: item.line.activityId ?? undefined,
+        whereToGoId: item.line.whereToGoId ?? undefined,
+        itineraryTitle: item.line.itineraryTitle ?? undefined,
+        itineraryDescription: item.line.itineraryDescription ?? undefined,
+        itineraryAtAGlance: item.line.itineraryAtAGlance ?? undefined,
+        bookingNote: item.line.bookingNote ?? undefined,
+      },
+      order,
+    )
+
+  const orderOfSlot = new Map<number, number>() // group index -> Order of its included line
+  const firstPass: Array<Record<string, unknown>> = []
+  const secondPass: Array<Record<string, unknown>> = []
+  let next = base
+
+  for (const item of planned) {
+    if (alternativeOf.has(item.line.id)) continue
+    const fields = toFields(item, next)
+    const group = groupOf.get(item.line.id)
+    if (group !== undefined) {
+      fields.sugati__S_SB_Supplier_Booking_Choice__c = choiceIds[group]
+      fields.sugati__S_SB_Option_Number__c = 1
+      orderOfSlot.set(group, next)
+    }
+    next += 1
+    firstPass.push(fields)
+  }
+  for (const item of planned) {
+    const alternative = alternativeOf.get(item.line.id)
+    if (!alternative) continue
+    const fields = toFields(item, orderOfSlot.get(alternative.group) ?? next++)
+    fields.sugati__S_SB_Supplier_Booking_Choice__c = choiceIds[alternative.group]
+    fields.sugati__S_SB_Option_Number__c = alternative.optionNumber
+    secondPass.push(fields)
+  }
+
+  let created = 0
+  for (const records of [firstPass, secondPass]) {
+    for (let start = 0; start < records.length; start += BATCH) {
+      const batch = records.slice(start, start + BATCH)
+      batch.forEach(assertNoPriceFields)
+      created += (await client.createMany(SUPPLIER_BOOKING, batch)).length
+    }
+  }
+  return created
 }
 
 /** Flag or unflag a line for pre-signing research (spec-tasks.md section B). */

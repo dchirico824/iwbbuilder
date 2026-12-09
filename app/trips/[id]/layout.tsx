@@ -54,12 +54,12 @@ export default async function TripLayout({
 
   return (
     <div className="min-h-screen">
-      <header className="border-b border-stone-200 bg-white px-8 pt-6">
+      <header className="border-b border-iwb-sand bg-white px-8 pt-6">
         <div className="flex items-center gap-2">
-          <h1 className="text-xl font-semibold">{trip.name}</h1>
+          <h1 className="font-display text-2xl text-iwb-green">{trip.name}</h1>
           <TravelerFlagRow flags={travelerFlags} />
         </div>
-        <p className="mt-1 text-sm text-stone-500">
+        <p className="mt-1 text-sm text-iwb-charcoal/80">
           {trip.stage}
           {trip.departureDate && ` · ${t.trip.departs} ${trip.departureDate}`}
           {trip.nights !== null && ` · ${t.trip.nights(trip.nights)}`}
@@ -87,7 +87,7 @@ export default async function TripLayout({
             <Link
               key={tab.href}
               href={tab.href as never}
-              className="rounded-t border border-b-0 border-transparent px-3 py-2 text-sm text-stone-600 hover:border-stone-200 hover:bg-stone-50"
+              className="rounded-t-2xl border border-b-0 border-transparent px-4 py-2 font-button text-sm text-iwb-green hover:border-iwb-sand hover:bg-iwb-canvas"
             >
               {tab.label}
             </Link>

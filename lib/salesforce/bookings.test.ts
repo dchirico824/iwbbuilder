@@ -23,6 +23,9 @@ function fakeClient(queryResults: unknown[][] = []) {
     async update(sobject, id, fields) {
       writes.push({ sobject, id, fields })
     },
+    async createMany() {
+      throw new Error('bookings.ts must never create records')
+    },
   }
   return { client, writes }
 }
