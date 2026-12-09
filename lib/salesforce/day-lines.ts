@@ -6,19 +6,34 @@
 import { soqlString, type SalesforceClient } from './client'
 import { listExperiences, listRecommendations, listStays, listTransfers } from './library'
 import type { DayLine, RowKind } from '../day-view'
+import type { PreviewLine } from '../preview'
 import { normalise } from '../place-expansion'
 
 export async function loadDayLines(client: SalesforceClient, tripId: string): Promise<DayLine[]> {
+  return queryLines(client, tripId, '')
+}
+
+/** What the client sees: Show in Itinerary on, Hide In Itinerary Day By Day off (step 5 preview). */
+export async function loadPreviewLines(client: SalesforceClient, tripId: string): Promise<PreviewLine[]> {
+  return queryLines(
+    client,
+    tripId,
+    'AND sugati__SB_Show_in_Itinerary__c = true AND sugati__SB_Hide_In_Itinerary_Day_By_Day__c = false',
+  )
+}
+
+async function queryLines(client: SalesforceClient, tripId: string, extraWhere: string): Promise<PreviewLine[]> {
   const rows = await client.soql<Record<string, unknown>>(
     `SELECT Id, sugati__SB_Day__c, sugati__SB_Order__c, RecordTypeId, RecordType.Name,
        sugati__SB_Where_to_go__c, sugati__SB_Where_to_go__r.Name, sugati__SB_Supplier__c, sugati__SB_Supplier__r.Name,
        sugati__SB_What_to_do__c, sugati__SB_What_to_do__r.Name, sugati__SB_What_to_do__r.Labels_Tags__c,
+       sugati__SB_What_to_do__r.Neighborhood__c, sugati__SB_Itinerary_At_A_Glance__c,
        sugati__SB_Night__c, sugati__SB_From_Date__c, sugati__SB_To_Date__c,
        sugati__S_SB_Supplier_Booking_Choice__c, sugati__S_SB_Option_Number__c,
        sugati__SB_Itinerary_Title__c, sugati__SB_Itinerary_Description__c, Booking_Note__c, sugati__S_SB_From_Time__c,
        Needs_Research__c, Booking_Stage__c
      FROM sugati__Supplier_Booking__c
-     WHERE sugati__SB_Opportunity__c = ${soqlString(tripId)}
+     WHERE sugati__SB_Opportunity__c = ${soqlString(tripId)} ${extraWhere}
      ORDER BY sugati__SB_Day__c NULLS FIRST, sugati__SB_Order__c NULLS FIRST, Id`,
   )
   const name = (row: Record<string, unknown>, rel: string) => (row[rel] as { Name?: string } | null)?.Name ?? null
@@ -34,6 +49,8 @@ export async function loadDayLines(client: SalesforceClient, tripId: string): Pr
     supplierName: name(row, 'sugati__SB_Supplier__r'),
     activityId: (row.sugati__SB_What_to_do__c as string) ?? null,
     activityName: name(row, 'sugati__SB_What_to_do__r'),
+    activityNeighborhood: ((row.sugati__SB_What_to_do__r as { Neighborhood__c?: string } | null)?.Neighborhood__c as string) ?? null,
+    atAGlance: (row.sugati__SB_Itinerary_At_A_Glance__c as string) ?? null,
     activityTags: ((row.sugati__SB_What_to_do__r as { Labels_Tags__c?: string } | null)?.Labels_Tags__c as string) ?? null,
     nights: (row.sugati__SB_Night__c as number) ?? null,
     fromDate: (row.sugati__SB_From_Date__c as string) ?? null,

@@ -335,3 +335,16 @@ HTML5 drag and drop in `day-view.tsx`; the drops call the same server actions as
 
 Within a day rows sort by From Date, then From time when both have one, then Order. A client option added
 later now shares its slot's Order instead of taking the next one (`addOption`).
+## Client preview (Dec 9 2026, Build tab step 5)
+
+`app/trips/[id]/preview/page.tsx` + `lib/preview.ts` (tested). Read-only; shows only lines with Show in
+Itinerary on and Hide In Itinerary Day By Day off, as the client view does.
+
+- Hero: trip name, travellers' first names (or the pax count), dates, nights.
+- One section per day with a date column; items in the day view's row order.
+- Priced rows: the included option as the main item with its itinerary text; alternatives listed as
+  "Alternative <name>" with **no prices or price differences** (decision 16).
+- Place rows: "Lunch ideas in Rome" etc., place + neighbourhood (`Neighborhood__c`), grouped by city.
+  A generic meal line with no place keeps its own text.
+- Trains and other travel: title (route) and From time. Notes: title and text.
+- Itinerary HTML is sanitised before rendering (no scripts, styles, iframes, handlers, javascript: links).

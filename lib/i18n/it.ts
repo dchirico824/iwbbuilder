@@ -218,6 +218,17 @@ export const it: Strings = {
     toast: (before: number, after: number) => `Salvato · righe Sugati ${before} → ${after}`,
     failed: 'Salvataggio non riuscito. Nessuna modifica.',
   },
+  preview: {
+    eyebrow: 'Il tuo itinerario Italy With Bella',
+    travellers: (n: number) => `${n} viaggiator${n === 1 ? 'e' : 'i'}`,
+    readOnly: 'Anteprima cliente: ciò che vede il viaggiatore. Qui non si modifica nulla.',
+    alternative: 'Alternativa',
+    empty: 'Ancora niente da mostrare.',
+    ideas: (kind: string, city: string | null) => {
+      const what = { lunch: 'Idee per il pranzo', drinks: "Idee per l'aperitivo", gelato: 'Consigli', dinner: 'Idee per la cena' }[kind] ?? 'Idee'
+      return city ? `${what} a ${city}` : what
+    },
+  },
   bookings: {
     title: 'Prenotazioni',
     empty: 'Nessuna prenotazione su questo viaggio.',

@@ -1,0 +1,102 @@
+/**
+ * The client preview (step 5): the trip as the traveller reads it, Journey-style.
+ *
+ * Built from the same rows as the day view (lib/day-view.ts), so what the builder arranges
+ * is what the preview shows:
+ * - priced rows → the included option as the main item, alternatives named "Alternative".
+ *   No prices and no price differences (decision 16: clients don't see them here);
+ * - place rows → "Lunch ideas in Rome": the places with their neighbourhood, grouped by city;
+ *   a generic line with no place keeps its own text;
+ * - trains and other travel → route and time; notes → their text.
+ */
+
+import { buildRows, lineLabel, PLACE_KINDS, PRICED_KINDS, type DayLine, type RowKind } from './day-view'
+
+export interface PreviewPlace {
+  name: string
+  neighborhood: string | null
+}
+
+export type PreviewItem =
+  | { type: 'main'; kind: RowKind; title: string; html: string | null; alternatives: string[] }
+  | { type: 'ideas'; kind: RowKind; city: string | null; places: PreviewPlace[] }
+  | { type: 'travel'; kind: RowKind; title: string; time: string | null; html: string | null }
+  | { type: 'note'; kind: RowKind; title: string; html: string | null }
+
+export interface PreviewDay {
+  day: number
+  date: string | null
+  items: PreviewItem[]
+}
+
+/** Lines the client sees: Sugati's "Show in Itinerary" on, "Hide In Itinerary Day By Day" off. */
+export interface PreviewLine extends DayLine {
+  activityNeighborhood: string | null
+  atAGlance: string | null
+}
+
+const textOf = (line: PreviewLine) => line.description || line.atAGlance || null
+
+export function buildPreview(lines: readonly PreviewLine[]): PreviewDay[] {
+  const byDay = new Map<number, PreviewLine[]>()
+  for (const line of lines) if (line.day !== null) byDay.set(line.day, [...(byDay.get(line.day) ?? []), line])
+
+  return [...byDay.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([day, dayLines]) => {
+      const items: PreviewItem[] = []
+      for (const row of buildRows(dayLines, { glutenFree: false })) {
+        const rowLines = row.lines as PreviewLine[]
+        if (PRICED_KINDS.includes(row.kind) && row.included) {
+          const included = row.included as PreviewLine
+          items.push({
+            type: 'main',
+            kind: row.kind,
+            title: lineLabel(included),
+            html: textOf(included),
+            alternatives: row.alternatives.map(lineLabel),
+          })
+        } else if (PLACE_KINDS.includes(row.kind)) {
+          // Lines without a place (a template's generic "Lunch is your choice…") keep their text.
+          for (const line of rowLines.filter((l) => !l.activityId || !l.activityTags)) {
+            items.push({ type: 'note', kind: row.kind, title: lineLabel(line), html: textOf(line) })
+          }
+          const places = rowLines.filter((l) => l.activityId && l.activityTags)
+          const byCity = new Map<string, PreviewLine[]>()
+          for (const line of places) {
+            const key = line.whereToGoName ?? ''
+            byCity.set(key, [...(byCity.get(key) ?? []), line])
+          }
+          for (const [city, cityLines] of byCity) {
+            items.push({
+              type: 'ideas',
+              kind: row.kind,
+              city: city || null,
+              places: cityLines.map((l) => ({ name: l.activityName ?? lineLabel(l), neighborhood: l.activityNeighborhood })),
+            })
+          }
+        } else if (row.kind === 'rail' || row.kind === 'travel') {
+          const line = rowLines[0]
+          items.push({ type: 'travel', kind: row.kind, title: lineLabel(line), time: line.fromTime, html: textOf(line) })
+        } else {
+          const line = rowLines[0]
+          items.push({ type: 'note', kind: row.kind, title: lineLabel(line), html: textOf(line) })
+        }
+      }
+      const date = dayLines.find((l) => l.fromDate)?.fromDate ?? null
+      return { day, date, items }
+    })
+}
+
+/**
+ * Itinerary text is HTML (the IWB team's, or the app's own escaped paragraphs). Before it is
+ * rendered: no scripts, styles, iframes, event handlers or javascript: links.
+ */
+export function safeHtml(html: string | null): string {
+  if (!html) return ''
+  return html
+    .replace(/<\s*(script|style|iframe|object|embed)[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, '')
+    .replace(/<\s*(script|style|iframe|object|embed)[^>]*\/?>/gi, '')
+    .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/(href|src)\s*=\s*("|')\s*javascript:[^"']*\2/gi, '$1="#"')
+}

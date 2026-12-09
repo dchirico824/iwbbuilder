@@ -214,6 +214,17 @@ export const en = {
     toast: (before: number, after: number) => `Saved · Sugati lines ${before} → ${after}`,
     failed: 'Could not save. Nothing was changed.',
   },
+  preview: {
+    eyebrow: 'Your Italy With Bella itinerary',
+    travellers: (n: number) => `${n} traveller${n === 1 ? '' : 's'}`,
+    readOnly: 'Client preview: what the traveller sees. Nothing here is editable.',
+    alternative: 'Alternative',
+    empty: 'Nothing to show yet.',
+    ideas: (kind: string, city: string | null) => {
+      const what = { lunch: 'Lunch ideas', drinks: 'Aperitivo ideas', gelato: 'Recommendations', dinner: 'Dinner ideas' }[kind] ?? 'Ideas'
+      return city ? `${what} in ${city}` : what
+    },
+  },
   bookings: {
     title: 'Bookings',
     empty: 'No bookings on this trip yet.',

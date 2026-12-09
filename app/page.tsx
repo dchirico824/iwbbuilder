@@ -24,7 +24,7 @@ export default async function TripsPage({ searchParams }: { searchParams: Promis
 
   return (
     <main className="mx-auto max-w-4xl p-8">
-      <h1 className="text-2xl font-semibold">{t.trips.title}</h1>
+      <h1 className="font-display text-2xl text-iwb-green">{t.trips.title}</h1>
 
       <form method="get" className="mt-4 flex gap-2">
         <input
@@ -32,37 +32,37 @@ export default async function TripsPage({ searchParams }: { searchParams: Promis
           name="q"
           defaultValue={q}
           placeholder={t.trips.searchPlaceholder}
-          className="w-full rounded border border-stone-300 bg-white px-3 py-2 text-sm"
+          className="w-full rounded-full border border-iwb-sand bg-white px-4 py-2 text-sm"
         />
-        <button type="submit" className="rounded bg-stone-800 px-4 py-2 text-sm text-white hover:bg-stone-700">
+        <button type="submit" className="iwb-button">
           {t.trips.search}
         </button>
       </form>
-      <p className="mt-2 text-xs text-stone-500">{q ? t.trips.resultsHint(q) : t.trips.recentHint}</p>
+      <p className="mt-2 text-xs text-iwb-charcoal/70">{q ? t.trips.resultsHint(q) : t.trips.recentHint}</p>
 
-      <table className="mt-3 w-full overflow-hidden rounded border border-stone-200 bg-white text-sm">
-        <thead className="bg-stone-100 text-left text-xs uppercase text-stone-500">
+      <table className="mt-3 w-full overflow-hidden rounded-2xl border border-iwb-sand bg-white text-sm">
+        <thead className="bg-iwb-sand text-left text-xs uppercase text-iwb-charcoal/70">
           <tr>
             <th className="px-4 py-2 font-medium">{t.trips.name}</th>
             <th className="px-4 py-2 font-medium">{t.trips.stage}</th>
             <th className="px-4 py-2 font-medium">{t.trips.departure}</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-stone-200">
+        <tbody className="divide-y divide-iwb-sand">
           {trips.map((trip) => (
-            <tr key={trip.id} className="hover:bg-stone-50">
+            <tr key={trip.id} className="hover:bg-iwb-canvas">
               <td className="px-4 py-2">
-                <Link href={`/trips/${trip.id}/${tab}` as never} className="text-stone-900 underline-offset-2 hover:underline">
+                <Link href={`/trips/${trip.id}/${tab}` as never} className="text-iwb-green underline-offset-2 hover:underline">
                   {trip.name}
                 </Link>
               </td>
-              <td className="px-4 py-2 text-stone-600">{trip.stage}</td>
-              <td className="px-4 py-2 text-stone-600">{trip.departureDate}</td>
+              <td className="px-4 py-2 text-iwb-charcoal/80">{trip.stage}</td>
+              <td className="px-4 py-2 text-iwb-charcoal/80">{trip.departureDate}</td>
             </tr>
           ))}
           {trips.length === 0 && (
             <tr>
-              <td colSpan={3} className="px-4 py-3 text-stone-500">
+              <td colSpan={3} className="px-4 py-3 text-iwb-charcoal/70">
                 {t.trips.empty}
               </td>
             </tr>
@@ -72,12 +72,12 @@ export default async function TripsPage({ searchParams }: { searchParams: Promis
 
       {templates.length > 0 && (
         <section className="mt-10">
-          <h2 className="text-sm font-medium text-stone-600">{t.trips.templatesTitle}</h2>
+          <h2 className="text-sm font-medium text-iwb-charcoal/80">{t.trips.templatesTitle}</h2>
           <ul className="mt-2 flex flex-wrap gap-2">
             {templates.map((template) => (
-              <li key={template.id} className="rounded border border-stone-200 bg-white px-2 py-1 text-xs text-stone-600">
+              <li key={template.id} className="rounded-2xl border border-iwb-sand bg-white px-2 py-1 text-xs text-iwb-charcoal/80">
                 {template.name}
-                {template.nights !== null && <span className="ml-1 text-stone-400">· {t.trips.nights(template.nights)}</span>}
+                {template.nights !== null && <span className="ml-1 text-iwb-charcoal/50">· {t.trips.nights(template.nights)}</span>}
               </li>
             ))}
           </ul>
