@@ -1,5 +1,4 @@
 import { getSession } from '@/lib/auth/session'
-import { createClient } from '@/lib/salesforce/client'
 import { listTravellers } from '@/lib/salesforce/trip'
 import { strings } from '@/lib/i18n'
 
@@ -16,10 +15,10 @@ export const dynamic = 'force-dynamic'
  */
 export default async function TripTravelersPage({ params }: { params: Promise<{ id: string }> }) {
   const t = strings()
-  await getSession()
+  const session = await getSession()
   const { id } = await params
 
-  const travellers = await listTravellers(createClient(), id)
+  const travellers = await listTravellers(session.sf, id)
 
   if (travellers.length === 0) {
     return <main className="p-8 text-sm text-stone-500">{t.travelers.empty}</main>

@@ -1,5 +1,4 @@
 import { getSession } from '@/lib/auth/session'
-import { createClient } from '@/lib/salesforce/client'
 import { loadConfig } from '@/lib/salesforce/config'
 import { listChecklist } from '@/lib/salesforce/trip'
 import { STATUS_CLASS, statusColour } from '@/lib/status-colour'
@@ -16,9 +15,9 @@ export const dynamic = 'force-dynamic'
  */
 export default async function TripChecklistPage({ params }: { params: Promise<{ id: string }> }) {
   const t = strings()
-  await getSession()
+  const session = await getSession()
   const { id } = await params
-  const client = createClient()
+  const client = session.sf
 
   const [items, config] = await Promise.all([listChecklist(client, id), loadConfig(client)])
 

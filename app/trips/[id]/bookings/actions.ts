@@ -3,7 +3,6 @@
 import { revalidatePath } from 'next/cache'
 
 import { getSession } from '@/lib/auth/session'
-import { createClient } from '@/lib/salesforce/client'
 import { setResearchFlag } from '@/lib/salesforce/build-save'
 
 /**
@@ -15,9 +14,12 @@ import { setResearchFlag } from '@/lib/salesforce/build-save'
  */
 export async function toggleResearch(tripId: string, lineId: string, needsResearch: boolean) {
   const session = await getSession()
-  if (session.role !== 'builder' && session.role !== 'liaison' && session.role !== 'owner') {
+  // Branch on the capability, not a list of role names: a new role added to
+  // lib/config/roles.ts with `build: true` should get this automatically, and one added
+  // without it should never silently acquire it.
+  if (!session.can.build) {
     throw new Error('Only a trip builder can flag a line for research.')
   }
-  await setResearchFlag(createClient(), lineId, needsResearch)
+  await setResearchFlag(session.sf, lineId, needsResearch)
   revalidatePath(`/trips/${tripId}/bookings`)
 }

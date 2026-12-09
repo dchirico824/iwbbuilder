@@ -53,6 +53,7 @@ export const en = {
       'Your Google account signed in, but you do not have access to Salesforce data. Ask an admin for the IWB Team App Access permission set.',
     wrongDomain: 'Sign in with your @italywithbella.com account.',
     generic: 'Sign-in did not complete. Try again.',
+  },
   trip: {
     tabs: {
       build: 'Build',

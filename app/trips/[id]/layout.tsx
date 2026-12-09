@@ -2,7 +2,6 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
 import { getSession } from '@/lib/auth/session'
-import { createClient } from '@/lib/salesforce/client'
 import { loadConfig } from '@/lib/salesforce/config'
 import { getFlaggableBookings, getTripHeader } from '@/lib/salesforce/trip'
 import { evaluateRedFlags } from '@/lib/red-flags'
@@ -26,9 +25,9 @@ export default async function TripLayout({
   params: Promise<{ id: string }>
 }) {
   const t = strings()
-  await getSession()
+  const session = await getSession()
   const { id } = await params
-  const client = createClient()
+  const client = session.sf
 
   const trip = await getTripHeader(client, id)
   if (!trip) notFound()

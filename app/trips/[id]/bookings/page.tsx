@@ -1,5 +1,5 @@
 import { getSession } from '@/lib/auth/session'
-import { createClient, soqlString } from '@/lib/salesforce/client'
+import { soqlString } from '@/lib/salesforce/client'
 import { loadConfig } from '@/lib/salesforce/config'
 import { getFlaggableBookings, getTripHeader } from '@/lib/salesforce/trip'
 import { evaluateRedFlags } from '@/lib/red-flags'
@@ -30,7 +30,7 @@ export default async function TripBookingsPage({ params }: { params: Promise<{ i
   const t = strings()
   const session = await getSession()
   const { id } = await params
-  const client = createClient()
+  const client = session.sf
 
   const [rows, trip, flaggable, config, assignees] = await Promise.all([
     client.soql<Row>(
@@ -62,7 +62,8 @@ export default async function TripBookingsPage({ params }: { params: Promise<{ i
   }
 
   const userName = new Map(assignees.map((u) => [u.Id, u.Name]))
-  const canFlagResearch = ['builder', 'liaison', 'owner'].includes(session.role)
+  // Same capability the server action enforces, so the control and the rule cannot drift.
+  const canFlagResearch = session.can.build
 
   if (rows.length === 0) {
     return <main className="p-8 text-sm text-stone-500">{t.bookings.empty}</main>
