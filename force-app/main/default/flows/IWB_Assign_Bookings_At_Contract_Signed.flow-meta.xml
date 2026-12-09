@@ -3,7 +3,9 @@
     <apiVersion>68.0</apiVersion>
     <description>Assigns bookers to a trip's bookings when it reaches Contract Signed, replacing Marianne's manual assigning (docs/spec-tasks.md section D). Reads the IWB_Booking_Lane__mdt lane table: component type x region -> primary booker.
 
-Deployed with an EMPTY lane table on purpose. The lane list is open question #1, still owed by IWB. With no rows the inner lookup finds nothing, no booking is touched, and the flow is a no-op. It starts working the moment lanes are added, with no code change.
+Lanes are keyed on component type x REGION, where region comes from the booking's Where to go (sugati__Where_to_go__c.IWB_Region__c). Seeded Dec 9 2026 with placeholder bookers for 4 regions x 9 component types.
+
+Every city currently has a blank region, so no lane matches and every booking falls through to the Lane_Fallback_Booker setting (Marianne). Assignment starts working properly once IWB sets a region on each Where to go and replaces the placeholder bookers - both editable without a deploy.
 
 Scope note: only unassigned, bookable lines are fetched (blank Booking Stage means a recommendation, note or day summary, which nobody books). That keeps the loop to roughly the number of real bookings on a trip rather than the 300+ lines a template can carry.</description>
     <environments>Default</environments>
@@ -50,13 +52,48 @@ ISPICKVAL({!$Record.StageName}, "Contract Signed")
         </connector>
     </assignments>
 
+
+    <assignments>
+        <name>Set_Lane_Username</name>
+        <label>Set Lane Username</label>
+        <locationX>410</locationX>
+        <locationY>300</locationY>
+        <assignmentItems>
+            <assignToReference>BookerUsername</assignToReference>
+            <operator>Assign</operator>
+            <value>
+                <elementReference>Get_Lane.Primary_Booker__c</elementReference>
+            </value>
+        </assignmentItems>
+        <connector>
+            <targetReference>Get_Booker</targetReference>
+        </connector>
+    </assignments>
+
+    <assignments>
+        <name>Set_Fallback_Username</name>
+        <label>Set Fallback Username</label>
+        <locationX>230</locationX>
+        <locationY>420</locationY>
+        <assignmentItems>
+            <assignToReference>BookerUsername</assignToReference>
+            <operator>Assign</operator>
+            <value>
+                <elementReference>Get_Fallback_Booker.Value__c</elementReference>
+            </value>
+        </assignmentItems>
+        <connector>
+            <targetReference>Get_Booker</targetReference>
+        </connector>
+    </assignments>
+
     <decisions>
         <name>Lane_Found</name>
         <label>Lane Found</label>
         <locationX>410</locationX>
         <locationY>240</locationY>
         <defaultConnector>
-            <targetReference>Each_Booking</targetReference>
+            <targetReference>Get_Fallback_Booker</targetReference>
         </defaultConnector>
         <defaultConnectorLabel>No lane</defaultConnectorLabel>
         <rules>
@@ -70,7 +107,7 @@ ISPICKVAL({!$Record.StageName}, "Contract Signed")
                 </rightValue>
             </conditions>
             <connector>
-                <targetReference>Get_Booker</targetReference>
+                <targetReference>Set_Lane_Username</targetReference>
             </connector>
             <label>Has lane</label>
         </rules>
@@ -172,7 +209,7 @@ ISPICKVAL({!$Record.StageName}, "Contract Signed")
             <field>Region__c</field>
             <operator>EqualTo</operator>
             <value>
-                <elementReference>Each_Booking.sugati__SB_Where_to_go__r.Name</elementReference>
+                <elementReference>Each_Booking.sugati__SB_Where_to_go__r.IWB_Region__c</elementReference>
             </value>
         </filters>
         <getFirstRecordOnly>true</getFirstRecordOnly>
@@ -193,7 +230,7 @@ ISPICKVAL({!$Record.StageName}, "Contract Signed")
             <field>Username</field>
             <operator>EqualTo</operator>
             <value>
-                <elementReference>Get_Lane.Primary_Booker__c</elementReference>
+                <elementReference>BookerUsername</elementReference>
             </value>
         </filters>
         <filters>
@@ -208,6 +245,28 @@ ISPICKVAL({!$Record.StageName}, "Contract Signed")
         <storeOutputAutomatically>true</storeOutputAutomatically>
     </recordLookups>
 
+
+    <recordLookups>
+        <name>Get_Fallback_Booker</name>
+        <label>Get Fallback Booker</label>
+        <locationX>230</locationX>
+        <locationY>360</locationY>
+        <connector>
+            <targetReference>Set_Fallback_Username</targetReference>
+        </connector>
+        <filterLogic>and</filterLogic>
+        <filters>
+            <field>DeveloperName</field>
+            <operator>EqualTo</operator>
+            <value>
+                <stringValue>Lane_Fallback_Booker</stringValue>
+            </value>
+        </filters>
+        <getFirstRecordOnly>true</getFirstRecordOnly>
+        <object>IWB_Setting__mdt</object>
+        <storeOutputAutomatically>true</storeOutputAutomatically>
+    </recordLookups>
+
     <recordUpdates>
         <name>Save_Assignments</name>
         <label>Save Assignments</label>
@@ -215,6 +274,14 @@ ISPICKVAL({!$Record.StageName}, "Contract Signed")
         <locationY>480</locationY>
         <inputReference>BookingsToUpdate</inputReference>
     </recordUpdates>
+
+    <variables>
+        <name>BookerUsername</name>
+        <dataType>String</dataType>
+        <isCollection>false</isCollection>
+        <isInput>false</isInput>
+        <isOutput>false</isOutput>
+    </variables>
 
     <variables>
         <name>BookingsToUpdate</name>

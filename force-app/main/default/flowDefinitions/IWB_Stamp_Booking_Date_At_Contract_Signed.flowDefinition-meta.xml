@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Which version of IWB_Stamp_Booking_Date_At_Contract_Signed is live.
+
+  Activation lives here rather than in the flow's <status>, because setting
+  <status>Active</status> and deploying does not reliably activate in this org - for
+  scheduled flows it fails silently and leaves the version Draft. Bump this number when a
+  new version should go live; set it to 0 to deactivate. Keeps activation in the repo
+  rather than as a click in Setup (CLAUDE.md rule 1).
+
+  v1 is the original.
+-->
+<FlowDefinition xmlns="http://soap.sforce.com/2006/04/metadata">
+    <activeVersionNumber>1</activeVersionNumber>
+</FlowDefinition>

@@ -167,3 +167,71 @@ Design calls made along the way, none of which needed new fields:
 - **Research is a separate list**, not mixed into the queue, because per section B it is the only work that reaches the Italian team before Contract Signed.
 - **Drawer records are pre-loaded** for the first 50 rows so opening one is instant. A queue is a working list, not a report; past that the drawer should fetch on demand.
 - **Types live in their own module.** Client components need the stage list and the shapes, and importing them from `bookings.ts` dragged the REST client — and `node:fs` — into the browser bundle.
+
+## Placeholder configuration (Dec 9 2026)
+
+Everything the Dec 1 and Dec 8 meetings did not settle is a **placeholder**, stored as editable
+custom metadata rather than hardcoded, so IWB can change any of it without a deploy and without
+us. Each value below is an assumption, not a decision.
+
+### Confirm lead — `IWB_Confirm_Lead__mdt`
+
+Days before the service date a booking must be reconfirmed. Precedence: per-booking
+`Confirm_Lead_Days_Override__c` → supplier `Confirm_Lead_Days__c` → this table → its `Default` row.
+
+| Component (Supplier Booking record type) | Lead days |
+|---|---|
+| Accommodation | 30 |
+| Private Road Transfer, Transfer, Private Speed Boat Transfer, Private Transfer with Excursion | 14 |
+| Excursion, Tour | 14 |
+| Rental Car | 14 |
+| Dinner Reservation, Lunch Reservation | 7 |
+| Rail, Ferry | 7 |
+| Int Flight, Dom Flights | 3 |
+| **Default** (anything else) | 30 |
+
+Note: "fast trains" and "regional trains" were given separate rows in the meeting, but Sugati has
+a **single `Rail` record type**, so they cannot be told apart. Both were 7 days, so nothing is
+lost — if they ever need different leads, Rail needs splitting or a field to distinguish them.
+
+### Scalars — `IWB_Setting__mdt`
+
+| Setting | Value | Meaning |
+|---|---|---|
+| `Experience_Book_By_Days` | 2 | Days after Contract Signed by which an experience must be booked |
+| `Status_Amber_Days` | 3 | A due date this close shows amber; past due shows red |
+| `Lane_Fallback_Booker` | `marianne@italywithbella.com` | Assigned when no lane matches |
+
+### Red flags — `IWB_Red_Flag_Rule__mdt`
+
+Thresholds and on/off are editable; the logic per `Rule_Key__c` lives in `lib/red-flags.ts`, so
+**renaming a key detaches it from its logic**. Unknown keys are skipped rather than guessed at.
+
+| Rule key | Threshold | Fires when |
+|---|---|---|
+| `Unassigned_Booking` | 1 business day | No booker that long after Contract Signed |
+| `Flight_Not_Booked` | 1 day | Flight still in Book after signing |
+| `Hotel_Not_Booked` | 3 days | Hotel still in Book after signing |
+| `Unconfirmed_Near_Travel` | 14 days | Any booking not at Confirm or beyond, trip that close |
+| `Open_Bookings_Near_Travel` | 30 days | Any booking still in Research or Book, trip that close |
+| `Payment_Due` | 3 days | Deposit or final payment due that soon and unpaid |
+| `Final_Details_Missing` | 7 days | Trip that close and Final Details not done |
+
+Weekends are excluded from the one business-day rule; **public holidays are not**, because the
+Italian holiday calendar was not settled. That over-reports slightly around holidays, which is
+safer than inventing a calendar.
+
+### Lane table — `IWB_Booking_Lane__mdt`
+
+36 rows: 4 regions (North, Central, South, Sicily & Sardinia) × 9 component types, every cell
+primary **Placeholder Booker A**, backup **Placeholder Booker B**.
+
+Lanes are keyed on component type × **region**, and region comes from a new
+`sugati__Where_to_go__c.IWB_Region__c` picklist. **Every city currently has a blank region**, so
+no lane matches today and every booking falls through to `Lane_Fallback_Booker` (Marianne) —
+which is verified behaviour, not a guess. Assignment starts working properly once IWB sets a
+region per city and replaces the placeholder bookers. Both are data edits, no deploy.
+
+The placeholder bookers are not real usernames, so the User lookup finds nothing and the flow
+falls through to the fallback even where a lane does match. That is deliberate: it fails to a
+real person rather than to nobody.

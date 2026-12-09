@@ -4,6 +4,7 @@ import { useState } from 'react'
 
 import type { BookingDetail, BookingSummary } from '@/lib/salesforce/booking-types'
 import { groupByBucket } from '@/lib/work-buckets'
+import { STATUS_CLASS, statusColour } from '@/lib/status-colour'
 import { strings } from '@/lib/i18n'
 import { BookingDrawer } from '@/components/booking-drawer'
 
@@ -14,9 +15,12 @@ import { BookingDrawer } from '@/components/booking-drawer'
 export function WorkList({
   bookings,
   details,
+  amberDays,
 }: {
   bookings: BookingSummary[]
   details: Record<string, BookingDetail>
+  /** From IWB_Setting__mdt.Status_Amber_Days — editable by IWB, not hardcoded. */
+  amberDays: number
 }) {
   const t = strings()
   const [openId, setOpenId] = useState<string | null>(null)
@@ -53,7 +57,11 @@ export function WorkList({
                   </span>
                   <span className="shrink-0 text-stone-500">
                     {booking.stage}
-                    {booking.dueDate && <span className="ml-3">{booking.dueDate}</span>}
+                    {booking.dueDate && (
+                      <span className={`ml-3 ${STATUS_CLASS[statusColour(booking.dueDate, amberDays)]}`}>
+                        {booking.dueDate}
+                      </span>
+                    )}
                   </span>
                 </button>
               </li>

@@ -1,6 +1,7 @@
 import { getSession } from '@/lib/auth/session'
 import { createClient, soqlString } from '@/lib/salesforce/client'
 import { getBookingDetail, listMyWork, listResearchQueue, type BookingDetail } from '@/lib/salesforce/bookings'
+import { loadConfig } from '@/lib/salesforce/config'
 import { strings } from '@/lib/i18n'
 import { WorkList } from './work-list'
 
@@ -15,9 +16,10 @@ export default async function MyWorkPage() {
     `SELECT Id, Name FROM User WHERE Username = ${soqlString(session.salesforceUsername)}`,
   )
 
-  const [bookings, research] = await Promise.all([
+  const [bookings, research, config] = await Promise.all([
     user ? listMyWork(client, user.Id) : Promise.resolve([]),
     listResearchQueue(client),
+    loadConfig(client),
   ])
 
   // Pre-load the drawer records so opening one is instant. Safe because a queue is a
@@ -38,7 +40,7 @@ export default async function MyWorkPage() {
         </span>
       </header>
 
-      <WorkList bookings={bookings} details={details} />
+      <WorkList bookings={bookings} details={details} amberDays={config.statusAmberDays} />
 
       <section className="mt-12">
         <h2 className="text-lg font-medium">{t.myWork.researchTitle}</h2>
@@ -46,7 +48,7 @@ export default async function MyWorkPage() {
         {research.length === 0 ? (
           <p className="mt-3 text-sm text-stone-500">{t.myWork.researchEmpty}</p>
         ) : (
-          <WorkList bookings={research} details={details} />
+          <WorkList bookings={research} details={details} amberDays={config.statusAmberDays} />
         )}
       </section>
     </main>

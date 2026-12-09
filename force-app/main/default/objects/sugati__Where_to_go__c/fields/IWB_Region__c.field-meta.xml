@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>IWB_Region__c</fullName>
+    <label>IWB Region</label>
+    <description>Which booking region this city belongs to. Drives lane assignment at Contract Signed: IWB_Booking_Lane__mdt is keyed on component type x region, and a Where to go with no region falls back to the Lane_Fallback_Booker setting. Added Dec 9 2026; unset on every city until IWB assigns them.</description>
+    <inlineHelpText>Booking region for lane assignment. Leave blank to fall back to the default booker.</inlineHelpText>
+    <externalId>false</externalId>
+    <required>false</required>
+    <trackTrending>false</trackTrending>
+    <type>Picklist</type>
+    <valueSet>
+        <restricted>true</restricted>
+        <valueSetDefinition>
+            <sorted>false</sorted>
+            <value><fullName>North</fullName><default>false</default><label>North</label></value>
+            <value><fullName>Central</fullName><default>false</default><label>Central</label></value>
+            <value><fullName>South</fullName><default>false</default><label>South</label></value>
+            <value><fullName>Sicily &amp; Sardinia</fullName><default>false</default><label>Sicily &amp; Sardinia</label></value>
+        </valueSetDefinition>
+    </valueSet>
+</CustomField>

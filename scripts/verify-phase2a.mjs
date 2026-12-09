@@ -37,6 +37,18 @@ const create = (o, f) => call('POST', `/services/data/${API}/sobjects/${o}`, f).
 const update = (o, id, f) => call('PATCH', `/services/data/${API}/sobjects/${o}/${id}`, f)
 
 const iso = (d) => d.toISOString().slice(0, 10)
+
+/**
+ * Salesforce TODAY() resolves in the RUNNING USER's timezone, not UTC and not the org's.
+ * Comparing against a UTC date makes these assertions fail for part of every day, which is a
+ * bug in the test rather than the Flow.
+ */
+const RUNNING_USER_TZ = sfJson(
+  `sf data query --target-org ${ORG} -q "SELECT TimeZoneSidKey FROM User WHERE Username = '${sfJson(`sf org display --target-org ${ORG} --json`).result.username}'" --json`,
+).result.records[0].TimeZoneSidKey
+const orgToday = () =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: RUNNING_USER_TZ, year: 'numeric', month: '2-digit', day: '2-digit' })
+    .format(new Date())
 const addDays = (date, days) => {
   const copy = new Date(date)
   copy.setUTCDate(copy.getUTCDate() + days)
@@ -107,7 +119,7 @@ const beforePayDeposit = await dueDate()
 check('Pay Deposit with no supplier terms -> unchanged', await moveTo('Pay Deposit'), beforePayDeposit)
 
 check('Final Details -> service date', await moveTo('Final Details'), SERVICE)
-check('Modify -> today', await moveTo('Modify'), iso(today))
+check('Modify -> today (org timezone)', await moveTo('Modify'), orgToday())
 check('Booking Complete -> cleared', await moveTo('Booking Complete'), 'null')
 
 // Waiting stages must preserve whatever date was there.
@@ -118,12 +130,23 @@ check('Waiting on Partner -> unchanged', await moveTo('Waiting on Partner'), bef
 // Contract Signed: Booking Date stamped, assignment no-ops on an empty lane table.
 await update('Opportunity', tripId, { StageName: 'Contract Signed' })
 const [trip] = await soql(`SELECT sugati__O_Booking_Date__c FROM Opportunity WHERE Id = '${tripId}'`)
-check('Contract Signed -> Booking Date stamped', trip.sugati__O_Booking_Date__c, iso(today))
+check('Contract Signed -> Booking Date stamped', trip.sugati__O_Booking_Date__c, orgToday())
 
+// Rome has no IWB_Region__c yet, so no lane matches and the fallback booker takes it.
+const [fallbackSetting] = await soql(
+  `SELECT Value__c FROM IWB_Setting__mdt WHERE DeveloperName = 'Lane_Fallback_Booker'`,
+)
+const [fallbackUser] = await soql(
+  `SELECT Id FROM User WHERE Username = '${fallbackSetting.Value__c}' AND IsActive = true`,
+)
 const [assigned] = await soql(
   `SELECT Booking_Assignee__c FROM sugati__Supplier_Booking__c WHERE Id = '${lineId}'`,
 )
-check('empty lane table -> no assignee', assigned.Booking_Assignee__c, 'null')
+check(
+  'no region on the city -> fallback booker assigned',
+  assigned.Booking_Assignee__c,
+  fallbackUser ? fallbackUser.Id : 'null',
+)
 
 const failed = results.filter((r) => !r.pass)
 console.log(`\n${results.length - failed.length}/${results.length} passed`)

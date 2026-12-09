@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomMetadata xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+    <label>Unassigned booking</label>
+    <protected>false</protected>
+    <values>
+        <field>Rule_Key__c</field>
+        <value xsi:type="xsd:string">Unassigned_Booking</value>
+    </values>
+    <values>
+        <field>Threshold_Days__c</field>
+        <value xsi:type="xsd:double">1</value>
+    </values>
+    <values>
+        <field>Enabled__c</field>
+        <value xsi:type="xsd:boolean">true</value>
+    </values>
+    <values>
+        <field>Message__c</field>
+        <value xsi:type="xsd:string">No booker assigned 1 business day after Contract Signed.</value>
+    </values>
+</CustomMetadata>

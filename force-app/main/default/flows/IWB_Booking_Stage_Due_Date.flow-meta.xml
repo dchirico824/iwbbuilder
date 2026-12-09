@@ -3,6 +3,8 @@
     <apiVersion>68.0</apiVersion>
     <description>Sets the booking due date (Booking_Action_By__c) when Booking_Stage__c changes, per docs/spec-tasks.md section A. Deliberately does NOT touch the Research stage: IWB - New Booking Row Starts at Research already sets that at create time. Stages that should keep their existing date (Research, Waiting on Client, Waiting on Partner, On Hold) fall through to the current value.
 
+Confirm lead precedence: per-booking Confirm_Lead_Days_Override__c, then the supplier's Confirm_Lead_Days__c, then IWB_Confirm_Lead__mdt for the component type, then its Default row. IWB can retune the component defaults without a deploy.
+
 After-save rather than before-save: the Complete Payment rule reads sugati__SB_Supplier_Payment_Due_Date__c, which is a Sugati FORMULA field, and formula fields are not available in before-save context. This costs one extra DML per stage change. It cannot recurse, because the entry condition is ISCHANGED(Booking_Stage__c) and this flow only ever writes the due date, never the stage.</description>
     <environments>Default</environments>
     <interviewLabel>IWB - Booking Stage Due Date {!$Flow.CurrentDateTime}</interviewLabel>
@@ -12,7 +14,7 @@ After-save rather than before-save: the Complete Payment rule reads sugati__SB_S
         <locationX>50</locationX>
         <locationY>0</locationY>
         <connector>
-            <targetReference>Set_Due_Date</targetReference>
+            <targetReference>Get_Component_Confirm_Lead</targetReference>
         </connector>
         <filterFormula>ISCHANGED({!$Record.Booking_Stage__c})</filterFormula>
         <object>sugati__Supplier_Booking__c</object>
@@ -37,6 +39,49 @@ After-save rather than before-save: the Complete Payment rule reads sugati__SB_S
             <targetReference>Save_Due_Date</targetReference>
         </connector>
     </assignments>
+
+
+    <recordLookups>
+        <name>Get_Component_Confirm_Lead</name>
+        <label>Get Component Confirm Lead</label>
+        <locationX>50</locationX>
+        <locationY>60</locationY>
+        <connector>
+            <targetReference>Get_Default_Confirm_Lead</targetReference>
+        </connector>
+        <filterLogic>and</filterLogic>
+        <filters>
+            <field>Component_Type__c</field>
+            <operator>EqualTo</operator>
+            <value>
+                <elementReference>$Record.RecordType.Name</elementReference>
+            </value>
+        </filters>
+        <getFirstRecordOnly>true</getFirstRecordOnly>
+        <object>IWB_Confirm_Lead__mdt</object>
+        <storeOutputAutomatically>true</storeOutputAutomatically>
+    </recordLookups>
+
+    <recordLookups>
+        <name>Get_Default_Confirm_Lead</name>
+        <label>Get Default Confirm Lead</label>
+        <locationX>50</locationX>
+        <locationY>90</locationY>
+        <connector>
+            <targetReference>Set_Due_Date</targetReference>
+        </connector>
+        <filterLogic>and</filterLogic>
+        <filters>
+            <field>Component_Type__c</field>
+            <operator>EqualTo</operator>
+            <value>
+                <stringValue>Default</stringValue>
+            </value>
+        </filters>
+        <getFirstRecordOnly>true</getFirstRecordOnly>
+        <object>IWB_Confirm_Lead__mdt</object>
+        <storeOutputAutomatically>true</storeOutputAutomatically>
+    </recordLookups>
 
     <recordUpdates>
         <name>Save_Due_Date</name>
@@ -92,7 +137,9 @@ IF(ISNUMBER({!$Record.sugati__SB_Supplier__r.BE_Booking_Lead_Time__c}), VALUE({!
         <dataType>Number</dataType>
         <expression>IF(NOT(ISBLANK({!$Record.Confirm_Lead_Days_Override__c})), {!$Record.Confirm_Lead_Days_Override__c},
 IF(NOT(ISBLANK({!$Record.sugati__SB_Supplier__r.Confirm_Lead_Days__c})), {!$Record.sugati__SB_Supplier__r.Confirm_Lead_Days__c},
-30))</expression>
+IF(NOT(ISBLANK({!Get_Component_Confirm_Lead.Lead_Days__c})), {!Get_Component_Confirm_Lead.Lead_Days__c},
+IF(NOT(ISBLANK({!Get_Default_Confirm_Lead.Lead_Days__c})), {!Get_Default_Confirm_Lead.Lead_Days__c},
+30))))</expression>
         <scale>0</scale>
     </formulas>
 

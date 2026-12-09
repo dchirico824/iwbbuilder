@@ -21,6 +21,8 @@ import {
 } from './templates'
 import { listStays, listCities } from './library'
 import { getBookingDetail, listMyWork, setBookingStage } from './bookings'
+import { loadConfig, loadConfirmLeads } from './config'
+import { IMPLEMENTED_RULE_KEYS } from '../red-flags'
 
 const RUN = process.env.SF_INTEGRATION === '1'
 const RT_TRIP_FIT = '012QH000004O18oYAC'
@@ -243,6 +245,34 @@ describe.skipIf(!RUN)('salesforce integration', () => {
     const detail = await getBookingDetail(client, lineId)
     expect(detail?.supplierName).toContain('Argentina')
   }, 120_000)
+
+  it('loads the placeholder config from custom metadata', async () => {
+    const config = await loadConfig(client)
+
+    // Placeholders agreed Dec 8 2026. Editable by IWB without a deploy.
+    expect(config.statusAmberDays).toBe(3)
+    expect(config.experienceBookByDays).toBe(2)
+    expect(config.laneFallbackBooker).toBe('marianne@italywithbella.com')
+
+    // Every seeded rule must have an evaluator, or it is config pointing at nothing.
+    expect(config.redFlagRules).toHaveLength(7)
+    for (const rule of config.redFlagRules) {
+      expect(IMPLEMENTED_RULE_KEYS, `no evaluator for ${rule.key}`).toContain(rule.key)
+    }
+  }, 60_000)
+
+  it('loads confirm leads for every component type the meeting named', async () => {
+    const leads = await loadConfirmLeads(client)
+
+    expect(leads.get('Accommodation')).toBe(30)
+    expect(leads.get('Private Road Transfer')).toBe(14)
+    expect(leads.get('Excursion')).toBe(14)
+    expect(leads.get('Rental Car')).toBe(14)
+    expect(leads.get('Dinner Reservation')).toBe(7)
+    expect(leads.get('Rail')).toBe(7)
+    expect(leads.get('Int Flight')).toBe(3)
+    expect(leads.get('Default')).toBe(30)
+  }, 60_000)
 
   it('lists library places for a city', async () => {
     const cities = await listCities(client)
