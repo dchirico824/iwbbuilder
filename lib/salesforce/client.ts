@@ -17,6 +17,8 @@ export interface SalesforceClient {
   soql<T>(query: string): Promise<T[]>
   create(sobject: string, fields: Record<string, unknown>): Promise<string>
   update(sobject: string, id: string, fields: Record<string, unknown>): Promise<void>
+  /** Insert records in the order given, all or none per call of up to 200 (sObject Collections). */
+  createMany(sobject: string, records: Array<Record<string, unknown>>): Promise<string[]>
 }
 
 export class SalesforceError extends Error {
@@ -94,6 +96,28 @@ export function createClient(username?: string): SalesforceClient {
 
     async update(sobject, id, fields) {
       await call('PATCH', `${api}/sobjects/${sobject}/${id}`, fields)
+    },
+
+    async createMany(sobject, records) {
+      const ids: string[] = []
+      // Records keep their order within a call, so Ids grow in the order given — option
+      // groups rely on that (the oldest line in a choice group is the included one).
+      for (let start = 0; start < records.length; start += 200) {
+        const chunk = records
+          .slice(start, start + 200)
+          .map((fields) => ({ attributes: { type: sobject }, ...fields }))
+        const results = (await call('POST', `${api}/composite/sobjects`, {
+          allOrNone: true,
+          records: chunk,
+        })) as Array<{ id: string | null; success: boolean; errors: Array<{ message: string; statusCode?: string }> }>
+        const failed = results.find((result) => !result.success && result.errors.length > 0)
+        if (failed) {
+          const error = failed.errors[0]
+          throw new SalesforceError(`Insert ${sobject} failed: ${error.message}`, 400, error.statusCode)
+        }
+        ids.push(...results.map((result) => result.id as string))
+      }
+      return ids
     },
   }
 }
