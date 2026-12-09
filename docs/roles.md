@@ -13,3 +13,24 @@ Assign by **role, not person**. Roles live in a config (role → views, lanes, c
 Checklist ownership defaults: trip builder = Opportunity (Trip) owner; insurance → insurance role; final call ("deep dive") → final-call role.
 
 Access: the Salesforce permission set **IWB Team App Access** gates who can use the app (18 active staff as of Dec 7 2026).
+
+## Phase 3 — merged trip page (built Dec 9 2026)
+
+`app/trips/[id]/` with five tabs: Build, Bookings, Checklist, Travelers, Preview. The header,
+the tabs and the red flags are **identical for every role** — that is phase 3's "done when",
+that a builder and a booker see the same trip. What differs is what each can *do*.
+
+| Capability | Builder / liaison / owner | Booker |
+|---|---|---|
+| See every tab, header, red flags | yes | yes |
+| Flag a line for research | yes | no — static marker only |
+| Edit the checklist | no (Sugati owns completion) | no |
+| See pricing or margins | not on this page | not on this page |
+
+The research flag is enforced in the **server action**, not just hidden in the UI: a booker
+calling `toggleResearch` directly is refused. Hiding a control is a UI nicety; refusing the
+write is the actual rule.
+
+Pricing is absent from the trip page entirely rather than conditionally hidden. Bookers must
+not see margins (this file), and a field that is never read cannot leak through a future
+refactor.

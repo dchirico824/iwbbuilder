@@ -1,0 +1,122 @@
+import { getSession } from '@/lib/auth/session'
+import { soqlString } from '@/lib/salesforce/client'
+import { loadConfig } from '@/lib/salesforce/config'
+import { getFlaggableBookings, getTripHeader } from '@/lib/salesforce/trip'
+import { evaluateRedFlags } from '@/lib/red-flags'
+import { STATUS_CLASS, statusColour } from '@/lib/status-colour'
+import { strings } from '@/lib/i18n'
+import { ResearchToggle } from './research-toggle'
+
+export const dynamic = 'force-dynamic'
+
+interface Row {
+  Id: string
+  Task_Title__c: string | null
+  Name: string
+  Booking_Stage__c: string | null
+  Booking_Action_By__c: string | null
+  sugati__SB_Component_Name__c: string | null
+  sugati__SB_Day__c: number | null
+  Needs_Research__c: boolean
+  Booking_Assignee__c: string | null
+}
+
+/**
+ * The Bookings tab: every bookable line on the trip, the shared record the Build tab creates
+ * and the task app works. Red-flag icons mark the lines a trip-level flag is actually about,
+ * so a flag in the header can be traced to a row.
+ */
+export default async function TripBookingsPage({ params }: { params: Promise<{ id: string }> }) {
+  const t = strings()
+  const session = await getSession()
+  const { id } = await params
+  const client = session.sf
+
+  const [rows, trip, flaggable, config, assignees] = await Promise.all([
+    client.soql<Row>(
+      `SELECT Id, Name, Task_Title__c, Booking_Stage__c, Booking_Action_By__c,
+              sugati__SB_Component_Name__c, sugati__SB_Day__c, Needs_Research__c,
+              Booking_Assignee__c
+       FROM sugati__Supplier_Booking__c
+       WHERE sugati__SB_Opportunity__c = ${soqlString(id)}
+         AND Booking_Stage__c != null
+       ORDER BY sugati__SB_Day__c NULLS FIRST, sugati__SB_Order__c NULLS FIRST`,
+    ),
+    getTripHeader(client, id),
+    getFlaggableBookings(client, id),
+    loadConfig(client),
+    client.soql<{ Id: string; Name: string }>(
+      `SELECT Id, Name FROM User WHERE Id IN (
+         SELECT Booking_Assignee__c FROM sugati__Supplier_Booking__c
+         WHERE sugati__SB_Opportunity__c = ${soqlString(id)} AND Booking_Assignee__c != null)`,
+    ),
+  ])
+
+  const flags = trip ? evaluateRedFlags(trip, flaggable, config.redFlagRules) : []
+  // Which flags touch which row, so the header count and the row icons agree.
+  const flagsByBooking = new Map<string, string[]>()
+  for (const flag of flags) {
+    for (const bookingId of flag.bookingIds) {
+      flagsByBooking.set(bookingId, [...(flagsByBooking.get(bookingId) ?? []), flag.message])
+    }
+  }
+
+  const userName = new Map(assignees.map((u) => [u.Id, u.Name]))
+  // Same capability the server action enforces, so the control and the rule cannot drift.
+  const canFlagResearch = session.can.build
+
+  if (rows.length === 0) {
+    return <main className="p-8 text-sm text-stone-500">{t.bookings.empty}</main>
+  }
+
+  return (
+    <main className="p-8">
+      <table className="w-full border-collapse text-sm">
+        <thead>
+          <tr className="border-b border-stone-200 text-left text-xs uppercase tracking-wide text-stone-500">
+            <th className="py-2 pr-3 font-medium">{t.bookings.component}</th>
+            <th className="py-2 pr-3 font-medium">{t.booking.stage}</th>
+            <th className="py-2 pr-3 font-medium">{t.booking.dueDate}</th>
+            <th className="py-2 pr-3 font-medium">{t.bookings.assignee}</th>
+            <th className="py-2 font-medium">{t.bookings.research}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => {
+            const rowFlags = flagsByBooking.get(row.Id) ?? []
+            return (
+              <tr key={row.Id} className="border-b border-stone-100 align-top">
+                <td className="py-2 pr-3">
+                  {rowFlags.length > 0 && (
+                    <span className="mr-1 text-red-600" title={rowFlags.join('\n')} aria-label={t.trip.redFlags}>
+                      ⚑
+                    </span>
+                  )}
+                  {row.Task_Title__c ?? row.Name}
+                  <span className="ml-2 text-stone-400">{row.sugati__SB_Component_Name__c}</span>
+                </td>
+                <td className="py-2 pr-3 text-stone-600">{row.Booking_Stage__c}</td>
+                <td className={`py-2 pr-3 ${STATUS_CLASS[statusColour(row.Booking_Action_By__c, config.statusAmberDays)]}`}>
+                  {row.Booking_Action_By__c ?? t.booking.noDueDate}
+                </td>
+                <td className="py-2 pr-3 text-stone-600">
+                  {row.Booking_Assignee__c
+                    ? (userName.get(row.Booking_Assignee__c) ?? row.Booking_Assignee__c)
+                    : <span className="text-stone-400">{t.bookings.unassigned}</span>}
+                </td>
+                <td className="py-2">
+                  {canFlagResearch ? (
+                    <ResearchToggle tripId={id} lineId={row.Id} initial={row.Needs_Research__c} />
+                  ) : (
+                    // Bookers see the trip read-only (docs/roles.md).
+                    row.Needs_Research__c && <span className="text-xs text-amber-700">{t.bookings.research}</span>
+                  )}
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </main>
+  )
+}

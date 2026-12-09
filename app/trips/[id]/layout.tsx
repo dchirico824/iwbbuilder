@@ -1,0 +1,92 @@
+import Link from 'next/link'
+import { notFound } from 'next/navigation'
+
+import { getSession } from '@/lib/auth/session'
+import { loadConfig } from '@/lib/salesforce/config'
+import { getFlaggableBookings, getTripHeader } from '@/lib/salesforce/trip'
+import { evaluateRedFlags } from '@/lib/red-flags'
+import { strings } from '@/lib/i18n'
+
+export const dynamic = 'force-dynamic'
+
+/**
+ * The merged trip page. Phase 3's "done when" is that the builder and the booker see the
+ * same trip, so the header, the tabs and the red flags are identical for both roles — what
+ * differs is what each can edit, decided inside the tabs.
+ *
+ * Red flags are computed here rather than per tab so the count is consistent wherever you
+ * are, and so one query serves every tab.
+ */
+export default async function TripLayout({
+  children,
+  params,
+}: {
+  children: React.ReactNode
+  params: Promise<{ id: string }>
+}) {
+  const t = strings()
+  const session = await getSession()
+  const { id } = await params
+  const client = session.sf
+
+  const trip = await getTripHeader(client, id)
+  if (!trip) notFound()
+
+  const [bookings, config] = await Promise.all([
+    getFlaggableBookings(client, id),
+    loadConfig(client),
+  ])
+  const flags = evaluateRedFlags(trip, bookings, config.redFlagRules)
+
+  const tabs = [
+    { href: `/trips/${id}/build`, label: t.trip.tabs.build },
+    { href: `/trips/${id}/bookings`, label: t.trip.tabs.bookings },
+    { href: `/trips/${id}/checklist`, label: t.trip.tabs.checklist },
+    { href: `/trips/${id}/travelers`, label: t.trip.tabs.travelers },
+    { href: `/trips/${id}/preview`, label: t.trip.tabs.preview },
+  ]
+
+  return (
+    <div className="min-h-screen">
+      <header className="border-b border-stone-200 bg-white px-8 pt-6">
+        <h1 className="text-xl font-semibold">{trip.name}</h1>
+        <p className="mt-1 text-sm text-stone-500">
+          {trip.stage}
+          {trip.departureDate && ` · ${t.trip.departs} ${trip.departureDate}`}
+          {trip.nights !== null && ` · ${t.trip.nights(trip.nights)}`}
+          {trip.pax !== null && ` · ${t.trip.pax(trip.pax)}`}
+          {trip.reference && ` · ${t.trip.reference} ${trip.reference}`}
+        </p>
+
+        {flags.length > 0 && (
+          <ul className="mt-3 flex flex-wrap gap-2">
+            {flags.map((flag) => (
+              <li
+                key={flag.key}
+                className="rounded border border-red-200 bg-red-50 px-2 py-1 text-xs text-red-800"
+                title={`${flag.message} — ${t.trip.affected(flag.bookingIds.length)}`}
+              >
+                <span aria-hidden>⚑</span> {flag.message}
+                <span className="ml-1 text-red-500">{flag.bookingIds.length}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        <nav className="mt-4 flex gap-1">
+          {tabs.map((tab) => (
+            <Link
+              key={tab.href}
+              href={tab.href as never}
+              className="rounded-t border border-b-0 border-transparent px-3 py-2 text-sm text-stone-600 hover:border-stone-200 hover:bg-stone-50"
+            >
+              {tab.label}
+            </Link>
+          ))}
+        </nav>
+      </header>
+
+      {children}
+    </div>
+  )
+}
