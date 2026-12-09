@@ -221,10 +221,18 @@ export async function saveText(tripId: string, lineId: string, title: string, de
   })
 }
 
-export async function saveRail(tripId: string, lineId: string, departure: string, travelClass: string, queue: boolean) {
+/**
+ * Train preferences. The preferred departure is the line's From time (Peter, Dec 9 2026);
+ * only the class, which has no field, goes in the Booking Note; "Queue for the booking team"
+ * is the Research flag.
+ */
+export async function saveRail(tripId: string, lineId: string, departureTime: string, travelClass: string, queue: boolean) {
   return attempt(tripId, async (client) => {
-    const note = [departure && `Departure: ${departure}`, travelClass && `Class: ${travelClass}`].filter(Boolean).join(' · ')
-    await updateLineText(client, tripId, ids([lineId])[0], { bookingNote: note, needsResearch: queue })
+    await updateLineText(client, tripId, ids([lineId])[0], {
+      fromTime: departureTime,
+      bookingNote: travelClass ? `Class: ${travelClass}` : '',
+      needsResearch: queue,
+    })
   })
 }
 

@@ -23,6 +23,8 @@ export interface DayLine extends LayoutLine {
   title: string | null
   description: string | null
   bookingNote: string | null
+  /** From time "HH:MM" (sugati__S_SB_From_Time__c): a train's preferred departure. */
+  fromTime: string | null
   needsResearch: boolean
   stage: string | null
 }

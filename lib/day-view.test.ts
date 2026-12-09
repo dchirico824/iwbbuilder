@@ -26,6 +26,7 @@ function line(type: string, extra: Partial<DayLine> = {}): DayLine {
     title: null,
     description: null,
     bookingNote: null,
+    fromTime: null,
     needsResearch: false,
     stage: null,
     ...extra,

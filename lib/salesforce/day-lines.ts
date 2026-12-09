@@ -14,7 +14,7 @@ export async function loadDayLines(client: SalesforceClient, tripId: string): Pr
        sugati__SB_What_to_do__c, sugati__SB_What_to_do__r.Name, sugati__SB_What_to_do__r.Labels_Tags__c,
        sugati__SB_Night__c, sugati__SB_From_Date__c, sugati__SB_To_Date__c,
        sugati__S_SB_Supplier_Booking_Choice__c, sugati__S_SB_Option_Number__c,
-       sugati__SB_Itinerary_Title__c, sugati__SB_Itinerary_Description__c, Booking_Note__c,
+       sugati__SB_Itinerary_Title__c, sugati__SB_Itinerary_Description__c, Booking_Note__c, sugati__S_SB_From_Time__c,
        Needs_Research__c, Booking_Stage__c
      FROM sugati__Supplier_Booking__c
      WHERE sugati__SB_Opportunity__c = ${soqlString(tripId)}
@@ -42,6 +42,7 @@ export async function loadDayLines(client: SalesforceClient, tripId: string): Pr
     title: (row.sugati__SB_Itinerary_Title__c as string) ?? null,
     description: (row.sugati__SB_Itinerary_Description__c as string) ?? null,
     bookingNote: (row.Booking_Note__c as string) ?? null,
+    fromTime: typeof row.sugati__S_SB_From_Time__c === 'string' ? row.sugati__S_SB_From_Time__c.slice(0, 5) : null,
     needsResearch: Boolean(row.Needs_Research__c),
     stage: (row.Booking_Stage__c as string) ?? null,
   }))

@@ -396,7 +396,7 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
 
   // Rail
   const railNote = first?.bookingNote ?? ''
-  const [departure, setDeparture] = useState(/Departure: (\w+)/.exec(railNote)?.[1] ?? '')
+  const [departure, setDeparture] = useState(first?.fromTime ?? '')
   const [travelClass, setTravelClass] = useState(/Class: (\w+)/.exec(railNote)?.[1] ?? '')
   const [queue, setQueue] = useState(first?.needsResearch ?? true)
 
@@ -591,15 +591,37 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
 
         {kind === 'rail' && first && (
           <section className="space-y-3">
-            <label className="block">
+            <div>
               <span className="text-xs text-iwb-charcoal/70">{p.departure}</span>
-              <select value={departure} onChange={(e) => setDeparture(e.target.value)} className="mt-1 w-full rounded-full border border-iwb-sand px-3 py-1.5">
-                <option value="" />
-                <option value="Morning">{p.morning}</option>
-                <option value="Midday">{p.midday}</option>
-                <option value="Afternoon">{p.afternoon}</option>
-              </select>
-            </label>
+              <div className="mt-1 flex flex-wrap items-center gap-2">
+                <input
+                  type="time"
+                  value={departure}
+                  onChange={(e) => setDeparture(e.target.value)}
+                  aria-label={p.departure}
+                  className="rounded-full border border-iwb-sand px-3 py-1.5"
+                />
+                {(
+                  [
+                    [p.morning, '09:00'],
+                    [p.midday, '12:00'],
+                    [p.afternoon, '15:00'],
+                  ] as const
+                ).map(([label, time]) => (
+                  <button
+                    key={time}
+                    type="button"
+                    onClick={() => setDeparture(time)}
+                    className={`rounded-full border px-3 py-1 text-xs ${
+                      departure === time ? 'border-iwb-green bg-iwb-green text-iwb-canvas' : 'border-iwb-sand hover:border-iwb-apricot'
+                    }`}
+                  >
+                    {label} · {time}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-1 text-xs text-iwb-charcoal/60">{p.departureHint}</p>
+            </div>
             <label className="block">
               <span className="text-xs text-iwb-charcoal/70">{p.travelClass}</span>
               <select value={travelClass} onChange={(e) => setTravelClass(e.target.value)} className="mt-1 w-full rounded-full border border-iwb-sand px-3 py-1.5">

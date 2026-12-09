@@ -7,6 +7,7 @@
  */
 
 import { soqlString, type SalesforceClient } from './client'
+import { expandGenericPlaces, isGeneric, type CityPlace } from '../place-expansion'
 
 export interface TemplateSummary {
   id: string
@@ -206,6 +207,9 @@ export interface StartLine {
   whereToGoName: string | null
   supplierId: string | null
   activityId: string | null
+  activityName: string | null
+  /** Labels_Tags__c of the activity: empty for the generic meal activities. */
+  activityTags: string | null
   nights: number | null
   fromDate: string | null
   toDate: string | null
@@ -233,14 +237,15 @@ export async function loadTemplateForStart(client: SalesforceClient, templateId:
   const rows = await client.soql<Record<string, unknown>>(
     `SELECT Id, sugati__SB_Day__c, sugati__SB_Order__c, RecordTypeId, RecordType.Name,
        sugati__SB_Where_to_go__c, sugati__SB_Where_to_go__r.Name, sugati__SB_Supplier__c,
-       sugati__SB_What_to_do__c, sugati__SB_Night__c, sugati__SB_From_Date__c, sugati__SB_To_Date__c,
+       sugati__SB_What_to_do__c, sugati__SB_What_to_do__r.Name, sugati__SB_What_to_do__r.Labels_Tags__c,
+       sugati__SB_Night__c, sugati__SB_From_Date__c, sugati__SB_To_Date__c,
        sugati__S_SB_Supplier_Booking_Choice__c, sugati__S_SB_Option_Number__c, sugati__SB_Itinerary_Title__c,
        sugati__SB_Itinerary_Description__c, sugati__SB_Itinerary_At_A_Glance__c, Booking_Note__c
      FROM sugati__Supplier_Booking__c
      WHERE sugati__SB_Opportunity__c = ${soqlString(templateId)}
      ORDER BY sugati__SB_Day__c NULLS FIRST, sugati__SB_Order__c NULLS FIRST, Id`,
   )
-  return rows.map((row) => ({
+  const lines: StartLine[] = rows.map((row) => ({
     id: row.Id as string,
     day: (row.sugati__SB_Day__c as number) ?? null,
     order: (row.sugati__SB_Order__c as number) ?? null,
@@ -250,6 +255,8 @@ export async function loadTemplateForStart(client: SalesforceClient, templateId:
     whereToGoName: (row['sugati__SB_Where_to_go__r'] as { Name?: string } | null)?.Name ?? null,
     supplierId: (row.sugati__SB_Supplier__c as string) ?? null,
     activityId: (row.sugati__SB_What_to_do__c as string) ?? null,
+    activityName: (row['sugati__SB_What_to_do__r'] as { Name?: string } | null)?.Name ?? null,
+    activityTags: (row['sugati__SB_What_to_do__r'] as { Labels_Tags__c?: string } | null)?.Labels_Tags__c ?? null,
     nights: (row.sugati__SB_Night__c as number) ?? null,
     fromDate: (row.sugati__SB_From_Date__c as string) ?? null,
     toDate: (row.sugati__SB_To_Date__c as string) ?? null,
@@ -260,4 +267,20 @@ export async function loadTemplateForStart(client: SalesforceClient, templateId:
     itineraryAtAGlance: (row.sugati__SB_Itinerary_At_A_Glance__c as string) ?? null,
     bookingNote: (row.Booking_Note__c as string) ?? null,
   }))
+
+  // Generic lunch / aperitivo / dinner lines become the places their text names (Peter,
+  // Dec 9 2026). Places are read once, for the cities that have such a line.
+  const cities = [...new Set(lines.filter(isGeneric).map((line) => line.whereToGoId).filter(Boolean) as string[])]
+  if (cities.length === 0) return lines
+  const places = await client.soql<{ Id: string; Name: string; Labels_Tags__c: string; sugati__WH_Where_to_go__c: string }>(
+    `SELECT Id, Name, Labels_Tags__c, sugati__WH_Where_to_go__c FROM sugati__Activity__c
+     WHERE sugati__WH_Where_to_go__c IN (${cities.map(soqlString).join(',')}) AND Labels_Tags__c != null`,
+  )
+  const byCity = new Map<string, CityPlace[]>()
+  for (const place of places) {
+    const list = byCity.get(place.sugati__WH_Where_to_go__c) ?? []
+    list.push({ id: place.Id, name: place.Name, tags: place.Labels_Tags__c })
+    byCity.set(place.sugati__WH_Where_to_go__c, list)
+  }
+  return expandGenericPlaces(lines, byCity)
 }

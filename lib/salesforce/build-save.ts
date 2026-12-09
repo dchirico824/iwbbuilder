@@ -329,10 +329,17 @@ export async function updateLineText(
   client: SalesforceClient,
   tripId: string,
   lineId: string,
-  change: { title?: string; description?: string; bookingNote?: string; needsResearch?: boolean },
+  change: { title?: string; description?: string; bookingNote?: string; needsResearch?: boolean; fromTime?: string },
 ): Promise<void> {
   await ownedLines(client, tripId, [lineId])
   const fields: Record<string, unknown> = {}
+  if (change.fromTime !== undefined) {
+    // Sugati keeps the time twice: a Time field and a text "HH:MM" one (both filled on real lines).
+    const time = /^([01]\d|2[0-3]):[0-5]\d$/.test(change.fromTime) ? change.fromTime : null
+    if (change.fromTime && !time) throw new Error(`Not a time: ${change.fromTime}`)
+    fields.sugati__S_SB_From_Time__c = time ? `${time}:00.000Z` : null
+    fields.sugati__SB_From_Time__c = time
+  }
   if (change.title !== undefined) fields.sugati__SB_Itinerary_Title__c = change.title
   if (change.description !== undefined) fields.sugati__SB_Itinerary_Description__c = change.description
   if (change.bookingNote !== undefined) fields.Booking_Note__c = change.bookingNote.slice(0, 255)

@@ -182,6 +182,7 @@ export const it: Strings = {
       clear: 'Svuota',
       glutenWarning: 'Un viaggiatore è celiaco: scegli almeno un luogo senza glutine.',
       departure: 'Partenza preferita',
+      departureHint: 'Salvata come ora di inizio della riga.',
       morning: 'Mattina',
       midday: 'Mezzogiorno',
       afternoon: 'Pomeriggio',
