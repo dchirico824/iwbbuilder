@@ -28,13 +28,52 @@ Due = done by. One definitive date per stage, set by rule.
 |---|---|---|---|
 | Research | Trip builder | "Need back by" when flagged | `Booking_Action_By__c` |
 | Book | Flow | Hotels: at signing. Trains: when sales open (~90 days out). Restaurants: per-restaurant window. Others: lane default | `Booking_Action_By__c` |
-| Confirm | Flow | Service date − supplier confirm lead (default 30). Override per booking | Supplier: **needs a field** (none exists; `sugati__S_Booking_Confirmation__c` is empty on all suppliers — check before adding) |
+| Confirm | Flow | Service date − supplier confirm lead (default 30). Override per booking | Supplier `Confirm_Lead_Days__c` + booking `Confirm_Lead_Days_Override__c` — **both added Dec 8 2026**. `sugati__S_Booking_Confirmation__c` turned out to be a channel picklist (Both/Email/SMS), not a lead time, so it was not reusable |
 | Pay Deposit | Flow | Supplier payment terms; skip if none | `sugati__S_Payment_Terms_in_Days__c` |
 | Complete Payment | Flow / manual | Supplier terms; some drivers paid after service | `sugati__SB_Supplier_Payment_Due_Date__c` |
 | Final Details | — | Open for late client asks until service date | — |
 | Booking Complete | Flow | Service date passes → complete. No arrival-day task | — |
 
-Restaurant booking window: Supplier `BE_Booking_Lead_Time__c` (text, empty everywhere) — use or convert.
+Restaurant booking window: Supplier `BE_Booking_Lead_Time__c` (text, still empty on every supplier). `IWB - Booking Stage Due Date` reads it through `ISNUMBER()` and falls back to 14 days, so it works unconverted once the team fills it in.
+
+**Built Dec 8 2026** (`force-app/main/default/flows/`). The org has "Deploy processes and flows as active" switched off, so flows deploy as Draft and are activated separately.
+
+| Flow | What | State |
+|---|---|---|
+| `IWB_Booking_Stage_Due_Date` | After-save on Supplier Booking, fires on `ISCHANGED(Booking_Stage__c)`. The section A table above, one formula per stage | **Active** |
+| `IWB_Stamp_Booking_Date_At_Contract_Signed` | Before-save on Opportunity; stamps `sugati__O_Booking_Date__c` when blank | **Active** |
+| `IWB_Assign_Bookings_At_Contract_Signed` | After-save on Opportunity; assigns from `IWB_Booking_Lane__mdt`. No-op until the lane table has rows | **Active** (no-op) |
+| `IWB_Booking_Complete_On_Service_Date` | Daily scheduled sweep; service date passed → Booking Complete | **Active**, next fire 06:00 UTC daily |
+
+Verified on a throwaway trip with `scripts/verify-phase2a.mjs`: 11/11 stage rules behave as specified, including the two "leave the date alone" cases and the empty-lane no-op.
+
+**Why the due-date flow is after-save, not before-save.** The Complete Payment rule reads `sugati__SB_Supplier_Payment_Due_Date__c`, which is a Sugati *formula* field, and formula fields are not available in before-save context — activation rejects it outright. Costs one extra DML per stage change. It cannot recurse: the entry condition is `ISCHANGED(Booking_Stage__c)` and the flow only ever writes the due date.
+
+**Field-level security is part of the deploy.** New fields are invisible to the API until granted, and the symptom is a misleading `No such column` error rather than a permission error. The three phase 2a fields are granted on `IWB_Team_App_Access` (`force-app/main/default/permissionsets/`). Any future field needs the same.
+
+**`sf project deploy --dry-run` does not catch flow activation errors.** Both bugs above (the formula field, and `StageName` needing `ISPICKVAL` rather than `=`) passed validation and only surfaced on activation. Activate as part of testing, not after.
+
+**Known duplication:** the record-type lead-day ladder (Accommodation 90, Rail 60, Dinner 14…) now exists in both `IWB_New_Booking_Row_Starts_at_Research` and `IWB_Booking_Stage_Due_Date`. The create-time flow is live on real data, so it was left alone rather than refactored to share a formula. Consolidation candidate — if the ladder changes, change both.
+
+### Decision (Peter, Dec 8 2026): the sweep runs as specified
+
+Every booking whose service date has passed goes to Booking Complete, **including ones still in Research**. A Research-stage booking whose date passed was never booked, so this records a completion that did not happen — accepted, because all current data is test data. Measured Dec 8 2026 the first run hits **77 bookings**, all in Research, mostly on test trips. They can be changed or ignored.
+
+(The earlier "~1,150 trips" estimate was wrong: `Booking_Stage__c` is only populated on lines created since `IWB_New_Booking_Row_Starts_at_Research` went in, not historically.)
+
+### Two shape constraints this flow ran into
+
+**A scheduled flow's start element does not support `filterFormula` at all.** Even `{!$Record.sugati__SB_To_Date__c} < TODAY()` fails with "The formula expression is invalid." The start therefore uses plain `<filters>` (which become the SOQL the schedule runs) and the date comparison, which needs `TODAY()`, lives in a Decision. The same restriction is why the earlier `{!ServiceEndDate}` formula-resource reference failed.
+
+**How flows get activated here.** Setting `<status>Active</status>` on a **scheduled** flow and deploying it fails in this org: the deploy reports Failed with no component error, no test failure and no coverage warning, and the version stays Draft. Deploying the same file as Draft succeeds, so the shape is fine — activation-on-deploy simply does not work for scheduled flows.
+
+The supported route is `FlowDefinition.activeVersionNumber`, in `force-app/main/default/flowDefinitions/`. Bump that number when a new version should go live; set it to 0 to deactivate. That keeps activation in the repo rather than as a click in Setup (rule 1).
+
+`enableFlowDeployAsActiveEnabled` is also now on (`force-app/main/default/settings/Flow.settings-meta.xml`). It was off, which was worse than it sounds: `sf project deploy` accepted `<status>Active</status>`, reported **Succeeded**, and silently left the flow Draft.
+
+Two gotchas met on the way: a Decision must carry `<defaultConnectorLabel>` or the version saves as `InvalidDraft`; and deploying an active flow to production needs org-wide Apex coverage ≥75%, which reads 0 until a full `sf apex run test --code-coverage` has populated it (then 92%).
+
+The other three flows were activated through the Tooling API before `flowDefinitions/` existed, so they are Active in the org while their metadata still says Draft.
 
 Open: Booking Date (`sugati__O_Booking_Date__c`) set on only 5 of ~1,150 trips — Flow should stamp it at Contract Signed.
 
@@ -42,7 +81,7 @@ Open: Booking Date (`sugati__O_Booking_Date__c`) set on only 5 of ~1,150 trips �
 
 | Need | Build |
 |---|---|
-| Builder flags which lines need research (≈4 of 20) at Itinerary Approved / Pricing | "Needs research" + due date; only these reach the Italian team pre-signing |
+| Builder flags which lines need research (≈4 of 20) at Itinerary Approved / Pricing | `Needs_Research__c` on Supplier Booking — **added Dec 8 2026**. Set from the Build tab via `setResearchFlag()`. Only these reach the Italian team pre-signing |
 | Research is the same booking record | Research stage → Book at signing |
 | Two options for one slot | Supplier Booking Choice on the same slot; chosen stays, others drop but keep data |
 | Researched item dropped | Close as not used, don't delete |
@@ -103,5 +142,96 @@ Ad hoc tasks related to a Supplier or nothing (vetting, partner updates). Suppli
 | 3 | Red-flag values | Derek |
 | 4 | Cancellation policy | IWB owners |
 | 5 | Email logging: force send-from-booking or Gmail extension? | Peter + IWB |
-| 6 | Does a booking change update the Journey itinerary live? | Phase 0 |
+| 6 | Does a booking change update the Journey itinerary live? | Phase 0 (planner half still outstanding) |
 | 7 | Tours with included car service: one booking or two linked? | Derek |
+
+## Phase 2b — My Work (built Dec 9 2026)
+
+The task app's first live screens, against the phase 2a rules.
+
+| Piece | Where |
+|---|---|
+| Queue + research list reads, stage/assignee/note writes | `lib/salesforce/bookings.ts` |
+| Types and the stage list, with no Salesforce client import | `lib/salesforce/booking-types.ts` |
+| Due-date and price write guards, shared with the Build tab | `lib/salesforce/guards.ts` |
+| Overdue / today / next 7 days / later bucketing | `lib/work-buckets.ts` |
+| Screen and drawer | `app/my-work/`, `components/booking-drawer.tsx` |
+| Strings (decision #5) | `lib/i18n/` |
+
+**Salesforce owns the due date, enforced in code.** `setBookingStage` writes `Booking_Stage__c` and nothing else, then re-reads so the booker sees the date the Flow computed rather than an optimistic guess. `assertNoDueDateWrite` throws if any payload contains `Booking_Action_By__c`, so a future change cannot quietly start racing the Flow.
+
+Design calls made along the way, none of which needed new fields:
+
+- **Booking Complete is excluded from the queue.** It is terminal and the daily sweep moves lines there automatically, so including it would bury live work.
+- **"This week" means the next 7 days**, not the calendar week — a booker cares how soon something is due, not which side of a Sunday it falls.
+- **Research is a separate list**, not mixed into the queue, because per section B it is the only work that reaches the Italian team before Contract Signed.
+- **Drawer records are pre-loaded** for the first 50 rows so opening one is instant. A queue is a working list, not a report; past that the drawer should fetch on demand.
+- **Types live in their own module.** Client components need the stage list and the shapes, and importing them from `bookings.ts` dragged the REST client — and `node:fs` — into the browser bundle.
+
+## Placeholder configuration (Dec 9 2026)
+
+Everything the Dec 1 and Dec 8 meetings did not settle is a **placeholder**, stored as editable
+custom metadata rather than hardcoded, so IWB can change any of it without a deploy and without
+us. Each value below is an assumption, not a decision.
+
+### Confirm lead — `IWB_Confirm_Lead__mdt`
+
+Days before the service date a booking must be reconfirmed. Precedence: per-booking
+`Confirm_Lead_Days_Override__c` → supplier `Confirm_Lead_Days__c` → this table → its `Default` row.
+
+| Component (Supplier Booking record type) | Lead days |
+|---|---|
+| Accommodation | 30 |
+| Private Road Transfer, Transfer, Private Speed Boat Transfer, Private Transfer with Excursion | 14 |
+| Excursion, Tour | 14 |
+| Rental Car | 14 |
+| Dinner Reservation, Lunch Reservation | 7 |
+| Rail, Ferry | 7 |
+| Int Flight, Dom Flights | 3 |
+| **Default** (anything else) | 30 |
+
+Note: "fast trains" and "regional trains" were given separate rows in the meeting, but Sugati has
+a **single `Rail` record type**, so they cannot be told apart. Both were 7 days, so nothing is
+lost — if they ever need different leads, Rail needs splitting or a field to distinguish them.
+
+### Scalars — `IWB_Setting__mdt`
+
+| Setting | Value | Meaning |
+|---|---|---|
+| `Experience_Book_By_Days` | 2 | Days after Contract Signed by which an experience must be booked |
+| `Status_Amber_Days` | 3 | A due date this close shows amber; past due shows red |
+| `Lane_Fallback_Booker` | `marianne@italywithbella.com` | Assigned when no lane matches |
+
+### Red flags — `IWB_Red_Flag_Rule__mdt`
+
+Thresholds and on/off are editable; the logic per `Rule_Key__c` lives in `lib/red-flags.ts`, so
+**renaming a key detaches it from its logic**. Unknown keys are skipped rather than guessed at.
+
+| Rule key | Threshold | Fires when |
+|---|---|---|
+| `Unassigned_Booking` | 1 business day | No booker that long after Contract Signed |
+| `Flight_Not_Booked` | 1 day | Flight still in Book after signing |
+| `Hotel_Not_Booked` | 3 days | Hotel still in Book after signing |
+| `Unconfirmed_Near_Travel` | 14 days | Any booking not at Confirm or beyond, trip that close |
+| `Open_Bookings_Near_Travel` | 30 days | Any booking still in Research or Book, trip that close |
+| `Payment_Due` | 3 days | Deposit or final payment due that soon and unpaid |
+| `Final_Details_Missing` | 7 days | Trip that close and Final Details not done |
+
+Weekends are excluded from the one business-day rule; **public holidays are not**, because the
+Italian holiday calendar was not settled. That over-reports slightly around holidays, which is
+safer than inventing a calendar.
+
+### Lane table — `IWB_Booking_Lane__mdt`
+
+36 rows: 4 regions (North, Central, South, Sicily & Sardinia) × 9 component types, every cell
+primary **Placeholder Booker A**, backup **Placeholder Booker B**.
+
+Lanes are keyed on component type × **region**, and region comes from a new
+`sugati__Where_to_go__c.IWB_Region__c` picklist. **Every city currently has a blank region**, so
+no lane matches today and every booking falls through to `Lane_Fallback_Booker` (Marianne) —
+which is verified behaviour, not a guess. Assignment starts working properly once IWB sets a
+region per city and replaces the placeholder bookers. Both are data edits, no deploy.
+
+The placeholder bookers are not real usernames, so the User lookup finds nothing and the flow
+falls through to the fallback even where a lane does match. That is deliberate: it fails to a
+real person rather than to nobody.

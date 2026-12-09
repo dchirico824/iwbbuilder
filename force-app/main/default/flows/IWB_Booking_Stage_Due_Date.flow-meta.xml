@@ -1,0 +1,195 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Flow xmlns="http://soap.sforce.com/2006/04/metadata">
+    <apiVersion>68.0</apiVersion>
+    <description>Sets the booking due date (Booking_Action_By__c) when Booking_Stage__c changes, per docs/spec-tasks.md section A. Deliberately does NOT touch the Research stage: IWB - New Booking Row Starts at Research already sets that at create time. Stages that should keep their existing date (Research, Waiting on Client, Waiting on Partner, On Hold) fall through to the current value.
+
+Confirm lead precedence: per-booking Confirm_Lead_Days_Override__c, then the supplier's Confirm_Lead_Days__c, then IWB_Confirm_Lead__mdt for the component type, then its Default row. IWB can retune the component defaults without a deploy.
+
+After-save rather than before-save: the Complete Payment rule reads sugati__SB_Supplier_Payment_Due_Date__c, which is a Sugati FORMULA field, and formula fields are not available in before-save context. This costs one extra DML per stage change. It cannot recurse, because the entry condition is ISCHANGED(Booking_Stage__c) and this flow only ever writes the due date, never the stage.</description>
+    <environments>Default</environments>
+    <interviewLabel>IWB - Booking Stage Due Date {!$Flow.CurrentDateTime}</interviewLabel>
+    <label>IWB - Booking Stage Due Date</label>
+    <processType>AutoLaunchedFlow</processType>
+    <start>
+        <locationX>50</locationX>
+        <locationY>0</locationY>
+        <connector>
+            <targetReference>Get_Component_Confirm_Lead</targetReference>
+        </connector>
+        <filterFormula>ISCHANGED({!$Record.Booking_Stage__c})</filterFormula>
+        <object>sugati__Supplier_Booking__c</object>
+        <recordTriggerType>Update</recordTriggerType>
+        <triggerType>RecordAfterSave</triggerType>
+    </start>
+    <status>Draft</status>
+
+    <assignments>
+        <name>Set_Due_Date</name>
+        <label>Set Due Date</label>
+        <locationX>50</locationX>
+        <locationY>120</locationY>
+        <assignmentItems>
+            <assignToReference>$Record.Booking_Action_By__c</assignToReference>
+            <operator>Assign</operator>
+            <value>
+                <elementReference>NewDueDate</elementReference>
+            </value>
+        </assignmentItems>
+        <connector>
+            <targetReference>Save_Due_Date</targetReference>
+        </connector>
+    </assignments>
+
+
+    <recordLookups>
+        <name>Get_Component_Confirm_Lead</name>
+        <label>Get Component Confirm Lead</label>
+        <locationX>50</locationX>
+        <locationY>60</locationY>
+        <connector>
+            <targetReference>Get_Default_Confirm_Lead</targetReference>
+        </connector>
+        <filterLogic>and</filterLogic>
+        <filters>
+            <field>Component_Type__c</field>
+            <operator>EqualTo</operator>
+            <value>
+                <elementReference>$Record.RecordType.Name</elementReference>
+            </value>
+        </filters>
+        <getFirstRecordOnly>true</getFirstRecordOnly>
+        <object>IWB_Confirm_Lead__mdt</object>
+        <storeOutputAutomatically>true</storeOutputAutomatically>
+    </recordLookups>
+
+    <recordLookups>
+        <name>Get_Default_Confirm_Lead</name>
+        <label>Get Default Confirm Lead</label>
+        <locationX>50</locationX>
+        <locationY>90</locationY>
+        <connector>
+            <targetReference>Set_Due_Date</targetReference>
+        </connector>
+        <filterLogic>and</filterLogic>
+        <filters>
+            <field>Component_Type__c</field>
+            <operator>EqualTo</operator>
+            <value>
+                <stringValue>Default</stringValue>
+            </value>
+        </filters>
+        <getFirstRecordOnly>true</getFirstRecordOnly>
+        <object>IWB_Confirm_Lead__mdt</object>
+        <storeOutputAutomatically>true</storeOutputAutomatically>
+    </recordLookups>
+
+    <recordUpdates>
+        <name>Save_Due_Date</name>
+        <label>Save Due Date</label>
+        <locationX>50</locationX>
+        <locationY>240</locationY>
+        <inputReference>$Record</inputReference>
+    </recordUpdates>
+
+    <!-- Lead-day ladder. Duplicated from IWB - New Booking Row Starts at Research: that flow
+         is live on real data and sharing the formula would mean editing it. See docs/spec-tasks.md. -->
+    <formulas>
+        <name>LeadDays</name>
+        <dataType>Number</dataType>
+        <expression>CASE({!$Record.RecordType.Name},
+"Accommodation", 90,
+"Rail", 60,
+"Int Flight", 60,
+"Dom Flights", 60,
+"Excursion", 45,
+"Tour", 45,
+"Ferry", 45,
+"Private Road Transfer", 30,
+"Transfer", 30,
+"Private Speed Boat Transfer", 30,
+"Car Hire", 30,
+"Private Transfer with Excursion", 30,
+"Dinner Reservation", 14,
+"Lunch Reservation", 14,
+30)</expression>
+        <scale>0</scale>
+    </formulas>
+
+    <formulas>
+        <name>IsRestaurant</name>
+        <dataType>Boolean</dataType>
+        <expression>OR({!$Record.RecordType.Name} = "Dinner Reservation", {!$Record.RecordType.Name} = "Lunch Reservation")</expression>
+    </formulas>
+
+    <!-- Restaurants book on a per-restaurant window. BE_Booking_Lead_Time__c is free text and
+         empty on every supplier today, so ISNUMBER guards it and 14 days is the fallback. -->
+    <formulas>
+        <name>BookLeadDays</name>
+        <dataType>Number</dataType>
+        <expression>IF({!IsRestaurant},
+IF(ISNUMBER({!$Record.sugati__SB_Supplier__r.BE_Booking_Lead_Time__c}), VALUE({!$Record.sugati__SB_Supplier__r.BE_Booking_Lead_Time__c}), 14),
+{!LeadDays})</expression>
+        <scale>0</scale>
+    </formulas>
+
+    <formulas>
+        <name>ConfirmLeadDays</name>
+        <dataType>Number</dataType>
+        <expression>IF(NOT(ISBLANK({!$Record.Confirm_Lead_Days_Override__c})), {!$Record.Confirm_Lead_Days_Override__c},
+IF(NOT(ISBLANK({!$Record.sugati__SB_Supplier__r.Confirm_Lead_Days__c})), {!$Record.sugati__SB_Supplier__r.Confirm_Lead_Days__c},
+IF(NOT(ISBLANK({!Get_Component_Confirm_Lead.Lead_Days__c})), {!Get_Component_Confirm_Lead.Lead_Days__c},
+IF(NOT(ISBLANK({!Get_Default_Confirm_Lead.Lead_Days__c})), {!Get_Default_Confirm_Lead.Lead_Days__c},
+30))))</expression>
+        <scale>0</scale>
+    </formulas>
+
+    <formulas>
+        <name>BookDate</name>
+        <dataType>Date</dataType>
+        <expression>IF(ISBLANK({!$Record.sugati__SB_From_Date__c}), {!$Record.Booking_Action_By__c},
+IF({!$Record.sugati__SB_From_Date__c} - {!BookLeadDays} &lt; TODAY(), TODAY(), {!$Record.sugati__SB_From_Date__c} - {!BookLeadDays}))</expression>
+    </formulas>
+
+    <formulas>
+        <name>ConfirmDate</name>
+        <dataType>Date</dataType>
+        <expression>IF(ISBLANK({!$Record.sugati__SB_From_Date__c}), {!$Record.Booking_Action_By__c},
+IF({!$Record.sugati__SB_From_Date__c} - {!ConfirmLeadDays} &lt; TODAY(), TODAY(), {!$Record.sugati__SB_From_Date__c} - {!ConfirmLeadDays}))</expression>
+    </formulas>
+
+    <!-- Spec: "skip if none". No supplier payment terms means the date is left exactly as it was. -->
+    <formulas>
+        <name>PayDepositDate</name>
+        <dataType>Date</dataType>
+        <expression>IF(ISBLANK({!$Record.sugati__SB_Supplier__r.sugati__S_Payment_Terms_in_Days__c}), {!$Record.Booking_Action_By__c},
+TODAY() + {!$Record.sugati__SB_Supplier__r.sugati__S_Payment_Terms_in_Days__c})</expression>
+    </formulas>
+
+    <!-- SB_Supplier_Payment_Due_Date__c is a read-only Sugati formula; we copy it, never write it. -->
+    <formulas>
+        <name>CompletePaymentDate</name>
+        <dataType>Date</dataType>
+        <expression>IF(ISBLANK({!$Record.sugati__SB_Supplier_Payment_Due_Date__c}), {!$Record.Booking_Action_By__c},
+IF({!$Record.sugati__SB_Supplier_Payment_Due_Date__c} &lt; TODAY(), TODAY(), {!$Record.sugati__SB_Supplier_Payment_Due_Date__c}))</expression>
+    </formulas>
+
+    <formulas>
+        <name>FinalDetailsDate</name>
+        <dataType>Date</dataType>
+        <expression>IF(ISBLANK({!$Record.sugati__SB_From_Date__c}), {!$Record.Booking_Action_By__c},
+IF({!$Record.sugati__SB_From_Date__c} &lt; TODAY(), TODAY(), {!$Record.sugati__SB_From_Date__c}))</expression>
+    </formulas>
+
+    <formulas>
+        <name>NewDueDate</name>
+        <dataType>Date</dataType>
+        <expression>IF(TEXT({!$Record.Booking_Stage__c}) = "Booking Complete", null,
+IF(TEXT({!$Record.Booking_Stage__c}) = "Book", {!BookDate},
+IF(TEXT({!$Record.Booking_Stage__c}) = "Confirm", {!ConfirmDate},
+IF(TEXT({!$Record.Booking_Stage__c}) = "Pay Deposit", {!PayDepositDate},
+IF(TEXT({!$Record.Booking_Stage__c}) = "Complete Payment", {!CompletePaymentDate},
+IF(TEXT({!$Record.Booking_Stage__c}) = "Final Details", {!FinalDetailsDate},
+IF(TEXT({!$Record.Booking_Stage__c}) = "Modify", TODAY(),
+{!$Record.Booking_Action_By__c})))))))</expression>
+    </formulas>
+</Flow>

@@ -1,0 +1,294 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Flow xmlns="http://soap.sforce.com/2006/04/metadata">
+    <apiVersion>68.0</apiVersion>
+    <description>Assigns bookers to a trip's bookings when it reaches Contract Signed, replacing Marianne's manual assigning (docs/spec-tasks.md section D). Reads the IWB_Booking_Lane__mdt lane table: component type x region -> primary booker.
+
+Lanes are keyed on component type x REGION, where region comes from the booking's Where to go (sugati__Where_to_go__c.IWB_Region__c). Seeded Dec 9 2026 with placeholder bookers for 4 regions x 9 component types.
+
+Every city currently has a blank region, so no lane matches and every booking falls through to the Lane_Fallback_Booker setting (Marianne). Assignment starts working properly once IWB sets a region on each Where to go and replaces the placeholder bookers - both editable without a deploy.
+
+Scope note: only unassigned, bookable lines are fetched (blank Booking Stage means a recommendation, note or day summary, which nobody books). That keeps the loop to roughly the number of real bookings on a trip rather than the 300+ lines a template can carry.</description>
+    <environments>Default</environments>
+    <interviewLabel>IWB - Assign Bookings At Contract Signed {!$Flow.CurrentDateTime}</interviewLabel>
+    <label>IWB - Assign Bookings At Contract Signed</label>
+    <processType>AutoLaunchedFlow</processType>
+    <start>
+        <locationX>50</locationX>
+        <locationY>0</locationY>
+        <connector>
+            <targetReference>Get_Unassigned_Bookings</targetReference>
+        </connector>
+        <filterFormula>AND(
+ISCHANGED({!$Record.StageName}),
+ISPICKVAL({!$Record.StageName}, "Contract Signed")
+)</filterFormula>
+        <object>Opportunity</object>
+        <recordTriggerType>Update</recordTriggerType>
+        <triggerType>RecordAfterSave</triggerType>
+    </start>
+    <status>Draft</status>
+
+    <assignments>
+        <name>Assign_Booker</name>
+        <label>Assign Booker</label>
+        <locationX>410</locationX>
+        <locationY>600</locationY>
+        <assignmentItems>
+            <assignToReference>Each_Booking.Booking_Assignee__c</assignToReference>
+            <operator>Assign</operator>
+            <value>
+                <elementReference>Get_Booker.Id</elementReference>
+            </value>
+        </assignmentItems>
+        <assignmentItems>
+            <assignToReference>BookingsToUpdate</assignToReference>
+            <operator>Add</operator>
+            <value>
+                <elementReference>Each_Booking</elementReference>
+            </value>
+        </assignmentItems>
+        <connector>
+            <targetReference>Each_Booking</targetReference>
+        </connector>
+    </assignments>
+
+
+    <assignments>
+        <name>Set_Lane_Username</name>
+        <label>Set Lane Username</label>
+        <locationX>410</locationX>
+        <locationY>300</locationY>
+        <assignmentItems>
+            <assignToReference>BookerUsername</assignToReference>
+            <operator>Assign</operator>
+            <value>
+                <elementReference>Get_Lane.Primary_Booker__c</elementReference>
+            </value>
+        </assignmentItems>
+        <connector>
+            <targetReference>Get_Booker</targetReference>
+        </connector>
+    </assignments>
+
+    <assignments>
+        <name>Set_Fallback_Username</name>
+        <label>Set Fallback Username</label>
+        <locationX>230</locationX>
+        <locationY>420</locationY>
+        <assignmentItems>
+            <assignToReference>BookerUsername</assignToReference>
+            <operator>Assign</operator>
+            <value>
+                <elementReference>Get_Fallback_Booker.Value__c</elementReference>
+            </value>
+        </assignmentItems>
+        <connector>
+            <targetReference>Get_Booker</targetReference>
+        </connector>
+    </assignments>
+
+    <decisions>
+        <name>Lane_Found</name>
+        <label>Lane Found</label>
+        <locationX>410</locationX>
+        <locationY>240</locationY>
+        <defaultConnector>
+            <targetReference>Get_Fallback_Booker</targetReference>
+        </defaultConnector>
+        <defaultConnectorLabel>No lane</defaultConnectorLabel>
+        <rules>
+            <name>Has_Lane</name>
+            <conditionLogic>and</conditionLogic>
+            <conditions>
+                <leftValueReference>Get_Lane</leftValueReference>
+                <operator>IsNull</operator>
+                <rightValue>
+                    <booleanValue>false</booleanValue>
+                </rightValue>
+            </conditions>
+            <connector>
+                <targetReference>Set_Lane_Username</targetReference>
+            </connector>
+            <label>Has lane</label>
+        </rules>
+    </decisions>
+
+    <decisions>
+        <name>Booker_Found</name>
+        <label>Booker Found</label>
+        <locationX>410</locationX>
+        <locationY>480</locationY>
+        <defaultConnector>
+            <targetReference>Each_Booking</targetReference>
+        </defaultConnector>
+        <defaultConnectorLabel>No active user</defaultConnectorLabel>
+        <rules>
+            <name>Has_Booker</name>
+            <conditionLogic>and</conditionLogic>
+            <conditions>
+                <leftValueReference>Get_Booker</leftValueReference>
+                <operator>IsNull</operator>
+                <rightValue>
+                    <booleanValue>false</booleanValue>
+                </rightValue>
+            </conditions>
+            <connector>
+                <targetReference>Assign_Booker</targetReference>
+            </connector>
+            <label>Has booker</label>
+        </rules>
+    </decisions>
+
+    <loops>
+        <name>Each_Booking</name>
+        <label>Each Booking</label>
+        <locationX>50</locationX>
+        <locationY>240</locationY>
+        <collectionReference>Get_Unassigned_Bookings</collectionReference>
+        <iterationOrder>Asc</iterationOrder>
+        <nextValueConnector>
+            <targetReference>Get_Lane</targetReference>
+        </nextValueConnector>
+        <noMoreValuesConnector>
+            <targetReference>Save_Assignments</targetReference>
+        </noMoreValuesConnector>
+    </loops>
+
+    <recordLookups>
+        <name>Get_Unassigned_Bookings</name>
+        <label>Get Unassigned Bookings</label>
+        <locationX>50</locationX>
+        <locationY>120</locationY>
+        <connector>
+            <targetReference>Each_Booking</targetReference>
+        </connector>
+        <filterLogic>and</filterLogic>
+        <filters>
+            <field>sugati__SB_Opportunity__c</field>
+            <operator>EqualTo</operator>
+            <value>
+                <elementReference>$Record.Id</elementReference>
+            </value>
+        </filters>
+        <filters>
+            <field>Booking_Assignee__c</field>
+            <operator>IsNull</operator>
+            <value>
+                <booleanValue>true</booleanValue>
+            </value>
+        </filters>
+        <filters>
+            <field>Booking_Stage__c</field>
+            <operator>IsNull</operator>
+            <value>
+                <booleanValue>false</booleanValue>
+            </value>
+        </filters>
+        <getFirstRecordOnly>false</getFirstRecordOnly>
+        <object>sugati__Supplier_Booking__c</object>
+        <storeOutputAutomatically>true</storeOutputAutomatically>
+    </recordLookups>
+
+    <recordLookups>
+        <name>Get_Lane</name>
+        <label>Get Lane</label>
+        <locationX>230</locationX>
+        <locationY>240</locationY>
+        <connector>
+            <targetReference>Lane_Found</targetReference>
+        </connector>
+        <filterLogic>and</filterLogic>
+        <filters>
+            <field>Component_Type__c</field>
+            <operator>EqualTo</operator>
+            <value>
+                <elementReference>Each_Booking.RecordType.Name</elementReference>
+            </value>
+        </filters>
+        <filters>
+            <field>Region__c</field>
+            <operator>EqualTo</operator>
+            <value>
+                <elementReference>Each_Booking.sugati__SB_Where_to_go__r.IWB_Region__c</elementReference>
+            </value>
+        </filters>
+        <getFirstRecordOnly>true</getFirstRecordOnly>
+        <object>IWB_Booking_Lane__mdt</object>
+        <storeOutputAutomatically>true</storeOutputAutomatically>
+    </recordLookups>
+
+    <recordLookups>
+        <name>Get_Booker</name>
+        <label>Get Booker</label>
+        <locationX>410</locationX>
+        <locationY>360</locationY>
+        <connector>
+            <targetReference>Booker_Found</targetReference>
+        </connector>
+        <filterLogic>and</filterLogic>
+        <filters>
+            <field>Username</field>
+            <operator>EqualTo</operator>
+            <value>
+                <elementReference>BookerUsername</elementReference>
+            </value>
+        </filters>
+        <filters>
+            <field>IsActive</field>
+            <operator>EqualTo</operator>
+            <value>
+                <booleanValue>true</booleanValue>
+            </value>
+        </filters>
+        <getFirstRecordOnly>true</getFirstRecordOnly>
+        <object>User</object>
+        <storeOutputAutomatically>true</storeOutputAutomatically>
+    </recordLookups>
+
+
+    <recordLookups>
+        <name>Get_Fallback_Booker</name>
+        <label>Get Fallback Booker</label>
+        <locationX>230</locationX>
+        <locationY>360</locationY>
+        <connector>
+            <targetReference>Set_Fallback_Username</targetReference>
+        </connector>
+        <filterLogic>and</filterLogic>
+        <filters>
+            <field>DeveloperName</field>
+            <operator>EqualTo</operator>
+            <value>
+                <stringValue>Lane_Fallback_Booker</stringValue>
+            </value>
+        </filters>
+        <getFirstRecordOnly>true</getFirstRecordOnly>
+        <object>IWB_Setting__mdt</object>
+        <storeOutputAutomatically>true</storeOutputAutomatically>
+    </recordLookups>
+
+    <recordUpdates>
+        <name>Save_Assignments</name>
+        <label>Save Assignments</label>
+        <locationX>50</locationX>
+        <locationY>480</locationY>
+        <inputReference>BookingsToUpdate</inputReference>
+    </recordUpdates>
+
+    <variables>
+        <name>BookerUsername</name>
+        <dataType>String</dataType>
+        <isCollection>false</isCollection>
+        <isInput>false</isInput>
+        <isOutput>false</isOutput>
+    </variables>
+
+    <variables>
+        <name>BookingsToUpdate</name>
+        <dataType>SObject</dataType>
+        <isCollection>true</isCollection>
+        <isInput>false</isInput>
+        <isOutput>false</isOutput>
+        <objectType>sugati__Supplier_Booking__c</objectType>
+    </variables>
+</Flow>

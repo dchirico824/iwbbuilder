@@ -1,0 +1,11 @@
+# Sugati managed package — never retrieve or deploy package components (CLAUDE.md rule 3).
+# Our own fields on sugati__* objects live under objects/<obj>/fields/ and are NOT matched
+# by these patterns, which target package component files themselves.
+**/sugati__*.object-meta.xml
+**/sugati__*.flow-meta.xml
+**/sugati__*.cls
+**/sugati__*.trigger
+**/sugati_journey__*
+
+# profiles are org-managed; we gate access with the IWB Team App Access permission set
+**/profiles/**

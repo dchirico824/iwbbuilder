@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Needs_Research__c</fullName>
+    <label>Needs Research</label>
+    <description>Trip builder flags this line for the Italian team to research before Contract Signed. Only flagged lines reach the booker queue pre-signing. Set from the Build tab; see docs/spec-tasks.md section B.</description>
+    <inlineHelpText>Tick to send this line to the Italian team for research before the contract is signed.</inlineHelpText>
+    <externalId>false</externalId>
+    <defaultValue>false</defaultValue>
+    <trackTrending>false</trackTrending>
+    <type>Checkbox</type>
+</CustomField>

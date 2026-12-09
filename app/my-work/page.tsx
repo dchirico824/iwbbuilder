@@ -1,0 +1,56 @@
+import { getSession } from '@/lib/auth/session'
+import { createClient, soqlString } from '@/lib/salesforce/client'
+import { getBookingDetail, listMyWork, listResearchQueue, type BookingDetail } from '@/lib/salesforce/bookings'
+import { loadConfig } from '@/lib/salesforce/config'
+import { strings } from '@/lib/i18n'
+import { WorkList } from './work-list'
+
+export const dynamic = 'force-dynamic'
+
+export default async function MyWorkPage() {
+  const t = strings()
+  const session = await getSession()
+  const client = createClient()
+
+  const [user] = await client.soql<{ Id: string; Name: string }>(
+    `SELECT Id, Name FROM User WHERE Username = ${soqlString(session.salesforceUsername)}`,
+  )
+
+  const [bookings, research, config] = await Promise.all([
+    user ? listMyWork(client, user.Id) : Promise.resolve([]),
+    listResearchQueue(client),
+    loadConfig(client),
+  ])
+
+  // Pre-load the drawer records so opening one is instant. Safe because a queue is a
+  // working list, not a report — if it ever grows past a few dozen the drawer should
+  // fetch on demand instead.
+  const visible = [...bookings, ...research].slice(0, 50)
+  const details: Record<string, BookingDetail> = {}
+  for (const detail of await Promise.all(visible.map((b) => getBookingDetail(client, b.id)))) {
+    if (detail) details[detail.id] = detail
+  }
+
+  return (
+    <main className="mx-auto max-w-4xl p-8">
+      <header className="flex items-baseline justify-between">
+        <h1 className="text-2xl font-semibold">{t.myWork.title}</h1>
+        <span className="text-sm text-stone-500">
+          {user?.Name ?? session.email} · {t.myWork.countLabel(bookings.length)}
+        </span>
+      </header>
+
+      <WorkList bookings={bookings} details={details} amberDays={config.statusAmberDays} />
+
+      <section className="mt-12">
+        <h2 className="text-lg font-medium">{t.myWork.researchTitle}</h2>
+        <p className="text-sm text-stone-500">{t.myWork.researchHint}</p>
+        {research.length === 0 ? (
+          <p className="mt-3 text-sm text-stone-500">{t.myWork.researchEmpty}</p>
+        ) : (
+          <WorkList bookings={research} details={details} amberDays={config.statusAmberDays} />
+        )}
+      </section>
+    </main>
+  )
+}
