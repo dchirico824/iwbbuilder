@@ -92,18 +92,24 @@ export async function getFlaggableBookings(
      WHERE sugati__SB_Opportunity__c = ${soqlString(tripId)}
        AND Booking_Stage__c != null`,
   )
-  return rows.map((row) => {
-    const stage = (row.Booking_Stage__c as string) ?? null
-    return {
-      id: row.Id as string,
-      stage,
-      componentType: (row.sugati__SB_Component_Name__c as string) ?? '',
-      assigneeId: (row.Booking_Assignee__c as string) ?? null,
-      paymentDueDate: (row.sugati__SB_Supplier_Payment_Due_Date__c as string) ?? null,
-      paymentPaid: stage !== null && PAID_STAGES.has(stage),
-      finalDetailsDone: row.Publish_Final_Details__c === true,
-    }
-  })
+  return rows.map(toFlaggableBooking)
+}
+
+/** The Supplier Booking fields the deadline alerts read; shared with My Workspace's bulk query. */
+export const FLAGGABLE_BOOKING_FIELDS =
+  'Id, Booking_Stage__c, sugati__SB_Component_Name__c, Booking_Assignee__c, sugati__SB_Supplier_Payment_Due_Date__c, Publish_Final_Details__c'
+
+export function toFlaggableBooking(row: Record<string, unknown>): FlaggableBooking {
+  const stage = (row.Booking_Stage__c as string) ?? null
+  return {
+    id: row.Id as string,
+    stage,
+    componentType: (row.sugati__SB_Component_Name__c as string) ?? '',
+    assigneeId: (row.Booking_Assignee__c as string) ?? null,
+    paymentDueDate: (row.sugati__SB_Supplier_Payment_Due_Date__c as string) ?? null,
+    paymentPaid: stage !== null && PAID_STAGES.has(stage),
+    finalDetailsDone: row.Publish_Final_Details__c === true,
+  }
 }
 
 export async function listChecklist(

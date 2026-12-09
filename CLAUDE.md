@@ -48,4 +48,5 @@ One web app for Italy With Bella staff: the **task app** (Italian team booking q
 | `docs/spec-trip-builder.md` | Trip Builder design + decisions |
 | `docs/roles.md` | Roles → views → what each role sees |
 | `docs/salesforce-auth.md` | External Client App + JWT setup |
+| `docs/spec-workspace.md` | My Workspace homepage: views, next-step rules, proposed stage mapping |
 | `docs/setup.md` | Run locally, deploy to Cloudflare, Google OAuth client |

@@ -14,3 +14,11 @@
     @apply inline-flex items-center justify-center rounded-full border border-iwb-green px-5 py-2 font-button text-sm text-iwb-green transition hover:bg-iwb-sand disabled:opacity-50;
   }
 }
+
+/* My Workspace: a 3px apricot focus ring, as in the prototype. */
+@layer utilities {
+  .focus-ring:focus-visible {
+    outline: 3px solid #e1af78;
+    outline-offset: 3px;
+  }
+}

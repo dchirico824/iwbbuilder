@@ -8,7 +8,7 @@ import { strings } from '@/lib/i18n'
 import './globals.css'
 
 // Brand fonts, self-hosted by next/font at build time.
-const cinzel = Cinzel({ subsets: ['latin'], weight: ['400', '600'], variable: '--font-cinzel' })
+const cinzel = Cinzel({ subsets: ['latin'], weight: ['400', '500', '600'], variable: '--font-cinzel' })
 const lato = Lato({ subsets: ['latin'], weight: ['400', '700'], variable: '--font-lato' })
 const ptSerif = PT_Serif({ subsets: ['latin'], weight: ['400', '700'], variable: '--font-pt-serif' })
 
