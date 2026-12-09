@@ -139,7 +139,7 @@ describe('addOption', () => {
     const { client, writes } = fakeClient([
       [{ sugati__S_SB_Supplier_Booking_Choice__c: 'a1pCHOICE' }], // ensureChoiceGroup lookup
       [{ expr0: 1 }], // nextOptionNumber
-      [{ expr0: 4 }], // nextOrder
+      [{ sugati__SB_Order__c: 71 }], // the base line's Order
     ])
 
     await addOption(client, 'a1rBASE', { ...LINE, supplierId: 'a23OTHERHOTEL' })
@@ -147,6 +147,8 @@ describe('addOption', () => {
     expect(writes).toHaveLength(1)
     expect(writes[0].fields.sugati__S_SB_Supplier_Booking_Choice__c).toBe('a1pCHOICE')
     expect(writes[0].fields.sugati__S_SB_Option_Number__c).toBe(2)
+    // Shares the slot's Order rather than taking the next one.
+    expect(writes[0].fields.sugati__SB_Order__c).toBe(71)
   })
 
   it('creates the choice group when the base line has none, as Sugati never does', async () => {

@@ -11,6 +11,9 @@ import {
   buildRows,
   daysWithPlace,
   lineLabel,
+  reorderKeys,
+  rowTime,
+  timeBetween,
   type DayLine,
   type Row,
   type RowKind,
@@ -28,6 +31,7 @@ import {
   savePlaces,
   saveRail,
   saveText,
+  setRowTime,
   type EditResult,
   type Slot,
 } from './actions'
@@ -88,13 +92,14 @@ export function DayView({ tripId, lines, departureDate, glutenFree, cities, call
   const rows = buildRows(dayLines, context)
   const maxDay = Math.max(1, ...days.map((d) => d.day))
 
-  const slotFor = (kind: RowKind, row: Row | null): Slot => {
-    const date = summary?.date ?? (departureDate ? addDays(departureDate, selected - 1) : null)
+  const slotFor = (kind: RowKind, row: Row | null, day = selected): Slot => {
+    const info = days.find((d) => d.day === day)
+    const date = info?.date ?? (departureDate ? addDays(departureDate, day - 1) : null)
     const first = row?.included ?? row?.lines[0] ?? null
     return {
-      day: selected,
+      day,
       kind,
-      whereToGoId: first?.whereToGoId ?? summary?.whereToGoId ?? null,
+      whereToGoId: first?.whereToGoId ?? info?.whereToGoId ?? null,
       fromDate: first?.fromDate ?? date,
       toDate: first?.toDate ?? (kind === 'stay' && date ? addDays(date, 1) : date),
     }
@@ -129,6 +134,86 @@ export function DayView({ tripId, lines, departureDate, glutenFree, cities, call
     )
   }
 
+  /**
+   * Put a place on a day (City picks "Add to Day n", or a drop). Places join the day's row of
+   * their type; a stay or transfer resolves a TBD row or becomes a client option of the
+   * included one; an experience resolves a TBD tour or adds a line. Dropped on a row of the
+   * same component, the place joins that row.
+   */
+  function addPlaceToDay(kind: RowKind, place: LibraryPlace, cityId: string, day: number, target?: Row | null) {
+    const dayRows = day === selected ? rows : buildRows(lines.filter((l) => l.day === day), context)
+    if (dayRows.some((row) => row.lines.some((l) => l.activityId === place.id || (place.field === 'supplier' && l.supplierId === place.id)))) {
+      setToast({ text: t.picks.alreadyHere, error: true })
+      return
+    }
+    const sameKind = target && target.kind === kind ? target : null
+    const tbdRow = sameKind?.status.kind === 'tbd' ? sameKind : dayRows.find((r) => r.kind === kind && r.status.kind === 'tbd' && r.included)
+    const pricedRow = sameKind ?? dayRows.find((r) => r.kind === kind && PRICED_KINDS.includes(kind)) ?? null
+    if (tbdRow?.included) {
+      return run(() => includePlace(tripId, { ...slotFor(kind, tbdRow, day), whereToGoId: cityId }, place, tbdRow.included!.id))
+    }
+    // One stay / one car per slot: a second choice is a client option. Experiences add up.
+    if (pricedRow?.included && (kind === 'stay' || kind === 'car' || (kind === 'tour' && sameKind))) {
+      return run(() => addClientOption(tripId, { ...slotFor(kind, pricedRow, day), whereToGoId: cityId }, pricedRow.included!.id, place))
+    }
+    return run(() => includePlace(tripId, { ...slotFor(kind, null, day), whereToGoId: cityId }, place, null))
+  }
+
+  // Drag and drop (step 4). Payloads travel as JSON in a private MIME type.
+  const DRAG_TYPE = 'application/x-iwb-build'
+  const [dropTarget, setDropTarget] = useState<string | null>(null)
+  type Dragged = { type: 'place'; kind: RowKind; place: LibraryPlace; cityId: string } | { type: 'row'; key: string; day: number }
+  const readDrag = (event: React.DragEvent): Dragged | null => {
+    try {
+      return JSON.parse(event.dataTransfer.getData(DRAG_TYPE)) as Dragged
+    } catch {
+      return null
+    }
+  }
+  const allowDrop = (id: string) => (event: React.DragEvent) => {
+    if (!event.dataTransfer.types.includes(DRAG_TYPE)) return
+    event.preventDefault()
+    event.stopPropagation()
+    setDropTarget(id)
+  }
+
+  function dropOnDay(event: React.DragEvent, day: number) {
+    event.preventDefault()
+    event.stopPropagation()
+    setDropTarget(null)
+    const dragged = readDrag(event)
+    if (!dragged) return
+    if (dragged.type === 'place') return addPlaceToDay(dragged.kind, dragged.place, dragged.cityId, day)
+    const row = buildRows(lines.filter((l) => l.day === dragged.day), context).find((r) => r.key === dragged.key)
+    if (row && dragged.day !== day) run(() => moveRow(tripId, row.lineIds, day))
+  }
+
+  function dropOnRow(event: React.DragEvent, target: Row) {
+    event.preventDefault()
+    event.stopPropagation()
+    setDropTarget(null)
+    const dragged = readDrag(event)
+    if (!dragged) return
+    if (dragged.type === 'place') return addPlaceToDay(dragged.kind, dragged.place, dragged.cityId, selected, target)
+    if (dragged.day !== selected) {
+      const row = buildRows(lines.filter((l) => l.day === dragged.day), context).find((r) => r.key === dragged.key)
+      if (row) run(() => moveRow(tripId, row.lineIds, selected))
+      return
+    }
+    const keys = reorderKeys(rows.map((r) => r.key), dragged.key, target.key)
+    const byKey = new Map(rows.map((r) => [r.key, r]))
+    const ordered = keys.map((key) => byKey.get(key)!)
+    const moved = byKey.get(dragged.key)!
+    const index = ordered.indexOf(moved)
+    // A timed row (train, transfer with a time) gets a time that fits its new neighbours.
+    const time = rowTime(moved) ? timeBetween(ordered.slice(0, index).map(rowTime).filter(Boolean).pop() ?? null, ordered.slice(index + 1).map(rowTime).find(Boolean) ?? null) : null
+    run(async () => {
+      const result = await reorderDayRows(tripId, ordered.map((r) => r.lineIds))
+      if (!result.ok || !time || time === rowTime(moved)) return result
+      return setRowTime(tripId, moved.lineIds, time)
+    })
+  }
+
   const panelRow = panel
     ? rows.find((row) => row.key === panel.anchor || row.lineIds.includes(panel.anchor)) ?? null
     : null
@@ -151,9 +236,12 @@ export function DayView({ tripId, lines, departureDate, glutenFree, cities, call
                       setSelected(day.day)
                       setPanel(null)
                     }}
+                    onDragOver={allowDrop(`day-${day.day}`)}
+                    onDragLeave={() => setDropTarget(null)}
+                    onDrop={(event) => dropOnDay(event, day.day)}
                     className={`flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm ${
                       day.day === selected ? 'bg-iwb-green text-iwb-canvas' : 'bg-white hover:bg-iwb-sand'
-                    }`}
+                    } ${dropTarget === `day-${day.day}` ? 'ring-2 ring-iwb-apricot' : ''}`}
                   >
                     <span
                       aria-hidden
@@ -171,8 +259,13 @@ export function DayView({ tripId, lines, departureDate, glutenFree, cities, call
         ))}
       </nav>
 
-      {/* Day card */}
-      <section className="iwb-card">
+      {/* Day card: dropping a place anywhere on it adds it to this day */}
+      <section
+        className={`iwb-card ${dropTarget === 'card' ? 'ring-2 ring-iwb-apricot' : ''}`}
+        onDragOver={allowDrop('card')}
+        onDragLeave={() => setDropTarget(null)}
+        onDrop={(event) => dropOnDay(event, selected)}
+      >
         <header className="flex items-start gap-4">
           <div className="flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-2xl bg-iwb-green text-iwb-canvas">
             <span className="text-[10px] uppercase tracking-widest opacity-80">{strings().build.title}</span>
@@ -196,8 +289,23 @@ export function DayView({ tripId, lines, departureDate, glutenFree, cities, call
 
         <ul className="mt-5 space-y-2">
           {rows.map((row) => (
-            <li key={row.key}>
-              <div className="flex items-center gap-3 rounded-2xl border border-iwb-sand bg-iwb-canvas/60 px-3 py-2 hover:border-iwb-apricot">
+            <li
+              key={row.key}
+              draggable={!busy}
+              onDragStart={(event) => {
+                event.dataTransfer.setData(DRAG_TYPE, JSON.stringify({ type: 'row', key: row.key, day: selected }))
+                event.dataTransfer.effectAllowed = 'move'
+              }}
+              onDragOver={allowDrop(`row-${row.key}`)}
+              onDragLeave={() => setDropTarget(null)}
+              onDrop={(event) => dropOnRow(event, row)}
+              title={t.dragHint}
+            >
+              <div
+                className={`flex cursor-grab items-center gap-3 rounded-2xl border bg-iwb-canvas/60 px-3 py-2 hover:border-iwb-apricot ${
+                  dropTarget === `row-${row.key}` ? 'border-iwb-apricot ring-2 ring-iwb-apricot' : 'border-iwb-sand'
+                }`}
+              >
                 <button
                   type="button"
                   onClick={() => setPanel({ anchor: row.key, day: selected, kind: row.kind, recordTypeName: row.recordTypeName })}
@@ -248,17 +356,8 @@ export function DayView({ tripId, lines, departureDate, glutenFree, cities, call
         cities={cities}
         callNotes={callNotes}
         busy={busy}
-        onAdd={(kind, place, cityId) => {
-          const row = rows.find((r) => r.kind === kind && PRICED_KINDS.includes(kind)) ?? null
-          const slot = { ...slotFor(kind, row), whereToGoId: cityId }
-          const tbdRow = rows.find((r) => r.kind === kind && r.status.kind === 'tbd' && r.included)
-          if (tbdRow) return run(() => includePlace(tripId, slot, place, tbdRow.included!.id))
-          // One stay / one car per slot: a second choice is a client option. Experiences add up.
-          if (row?.included && (kind === 'stay' || kind === 'car')) {
-            return run(() => addClientOption(tripId, slot, row.included!.id, place))
-          }
-          return run(() => includePlace(tripId, { ...slotFor(kind, null), whereToGoId: cityId }, place, null))
-        }}
+        dragType={DRAG_TYPE}
+        onAdd={(kind, place, cityId) => addPlaceToDay(kind, place, cityId, selected)}
       />
 
       {panel && (
@@ -775,6 +874,7 @@ function CityPicks({
   cities,
   callNotes,
   busy,
+  dragType,
   onAdd,
 }: {
   lines: DayLine[]
@@ -784,6 +884,7 @@ function CityPicks({
   cities: Array<{ id: string; name: string }>
   callNotes: string
   busy: boolean
+  dragType: string
   onAdd: (kind: RowKind, place: LibraryPlace, cityId: string) => void
 }) {
   const t = strings().dayView
@@ -856,7 +957,16 @@ function CityPicks({
           const here = onDays.includes(day)
           const fromCall = callText.length > 0 && callText.includes(place.name.toLowerCase())
           return (
-            <li key={place.id} className="py-2">
+            <li
+              key={place.id}
+              className="cursor-grab py-2"
+              draggable={!busy && !here}
+              title={t.dragHint}
+              onDragStart={(event) => {
+                event.dataTransfer.setData(dragType, JSON.stringify({ type: 'place', kind, place, cityId }))
+                event.dataTransfer.effectAllowed = 'copy'
+              }}
+            >
               <div className="flex items-start gap-2">
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-semibold text-iwb-green">{place.name}</span>

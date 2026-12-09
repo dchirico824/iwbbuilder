@@ -106,7 +106,11 @@ export async function addOption(
 ): Promise<string> {
   const choiceId = await ensureChoiceGroup(client, baseLineId)
   const optionNumber = await nextOptionNumber(client, choiceId)
-  const order = await nextOrder(client, option.tripId)
+  // An alternative shares its slot's Order, as the planner's options do (spec, Dec 9 2026).
+  const [base] = await client.soql<{ sugati__SB_Order__c: number | null }>(
+    `SELECT sugati__SB_Order__c FROM ${SUPPLIER_BOOKING} WHERE Id = ${soqlString(baseLineId)}`,
+  )
+  const order = base?.sugati__SB_Order__c ?? (await nextOrder(client, option.tripId))
 
   const fields = {
     ...lineToFields(option, order),
