@@ -13,6 +13,20 @@ export const en = {
   nav: {
     myWork: 'My Work',
     trips: 'Trips',
+    signOut: 'Sign out',
+  },
+  trips: {
+    title: 'Trips',
+    searchPlaceholder: 'Search trips by name',
+    search: 'Search',
+    name: 'Trip',
+    stage: 'Stage',
+    departure: 'Departure',
+    empty: 'No trips found.',
+    recentHint: 'The 50 most recently changed trips.',
+    resultsHint: (q: string) => `Trips matching “${q}”.`,
+    templatesTitle: 'Live templates',
+    nights: (n: number) => `${n} nights`,
   },
   myWork: {
     title: 'My Work',

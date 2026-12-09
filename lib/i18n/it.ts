@@ -18,6 +18,20 @@ export const it: Strings = {
   nav: {
     myWork: 'Il mio lavoro',
     trips: 'Viaggi',
+    signOut: 'Esci',
+  },
+  trips: {
+    title: 'Viaggi',
+    searchPlaceholder: 'Cerca viaggi per nome',
+    search: 'Cerca',
+    name: 'Viaggio',
+    stage: 'Fase',
+    departure: 'Partenza',
+    empty: 'Nessun viaggio trovato.',
+    recentHint: 'I 50 viaggi modificati più di recente.',
+    resultsHint: (q: string) => `Viaggi che corrispondono a “${q}”.`,
+    templatesTitle: 'Template attivi',
+    nights: (n: number) => `${n} notti`,
   },
   myWork: {
     title: 'Il mio lavoro',

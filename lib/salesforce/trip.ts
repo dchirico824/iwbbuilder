@@ -171,3 +171,38 @@ export async function listTravellers(
     }
   })
 }
+
+export interface TripSummary {
+  id: string
+  name: string
+  stage: string | null
+  departureDate: string | null
+}
+
+/**
+ * The Trips list: real trips (never templates), newest change first, optionally filtered by
+ * name. Capped at 50 — it is a way into a trip, not a report.
+ */
+export async function listTrips(client: SalesforceClient, query = ''): Promise<TripSummary[]> {
+  const q = query.trim().slice(0, 80)
+  // LIKE wildcards typed by the user are escaped so "50%" searches for the text "50%".
+  // Quoted by hand: soqlString would double the backslash that escapes the wildcard.
+  const escaped = q
+    .replace(/\\/g, '\\\\')
+    .replace(/'/g, "\\'")
+    .replace(/[%_]/g, (c) => `\\${c}`)
+  const like = q ? `AND Name LIKE '%${escaped}%'` : ''
+  const rows = await client.soql<Record<string, unknown>>(
+    `SELECT Id, Name, StageName, sugati__O_Departure_Date__c
+     FROM Opportunity
+     WHERE sugati__O_Is_Template__c = false ${like}
+     ORDER BY LastModifiedDate DESC
+     LIMIT 50`,
+  )
+  return rows.map((row) => ({
+    id: row.Id as string,
+    name: row.Name as string,
+    stage: (row.StageName as string) ?? null,
+    departureDate: (row.sugati__O_Departure_Date__c as string) ?? null,
+  }))
+}

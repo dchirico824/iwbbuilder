@@ -13,7 +13,7 @@ export type Role = "booker" | "trip_builder" | "liaison" | "insurance_payments" 
 
 export interface RoleConfig {
   label: { en: string; it: string };
-  home: "/work" | "/exceptions" | "/dashboard";
+  home: "/my-work" | "/exceptions" | "/dashboard";
   /** What the role may do in the app; Salesforce still enforces its own rules. */
   can: { build: boolean; seePricing: boolean; editChecklist: boolean; reassign: boolean };
 }
@@ -21,27 +21,27 @@ export interface RoleConfig {
 export const ROLES: Record<Role, RoleConfig> = {
   booker: {
     label: { en: "Booking team", it: "Team prenotazioni" },
-    home: "/work",
+    home: "/my-work",
     can: { build: false, seePricing: false, editChecklist: false, reassign: false },
   },
   trip_builder: {
     label: { en: "Trip builder", it: "Trip builder" },
-    home: "/work",
+    home: "/my-work",
     can: { build: true, seePricing: true, editChecklist: true, reassign: false },
   },
   liaison: {
     label: { en: "Liaison / QC", it: "Coordinamento / QC" },
-    home: "/work",
+    home: "/my-work",
     can: { build: true, seePricing: true, editChecklist: true, reassign: true },
   },
   insurance_payments: {
     label: { en: "Insurance & payments", it: "Assicurazioni e pagamenti" },
-    home: "/work",
+    home: "/my-work",
     can: { build: false, seePricing: true, editChecklist: true, reassign: false },
   },
   owner: {
     label: { en: "Owner", it: "Titolare" },
-    home: "/work",
+    home: "/my-work",
     can: { build: true, seePricing: true, editChecklist: true, reassign: true },
   },
 };
