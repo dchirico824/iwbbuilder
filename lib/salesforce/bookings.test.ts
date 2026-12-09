@@ -29,6 +29,9 @@ function fakeClient(queryResults: unknown[][] = []) {
     async deleteMany() {
       throw new Error('bookings.ts must never delete records')
     },
+    async updateMany(sobject, records) {
+      for (const { id, fields } of records) writes.push({ sobject, id, fields })
+    },
   }
   return { client, writes }
 }

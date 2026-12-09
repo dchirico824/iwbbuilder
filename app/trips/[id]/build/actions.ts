@@ -12,6 +12,7 @@ import {
   removeLines,
   reorderRows,
   setLinePlace,
+  setLinesTime,
   setPlaces,
   updateLineText,
 } from '@/lib/salesforce/build-save'
@@ -30,7 +31,9 @@ export async function loadStartTemplate(templateId: string): Promise<StartLine[]
   return loadTemplateForStart(session.sf, templateId)
 }
 
-export type BuildDaysResult = { ok: true; created: number } | { ok: false; error: 'notEmpty' | 'invalid' | 'failed' }
+export type BuildDaysResult =
+  | { ok: true; created: number }
+  | { ok: false; error: 'notEmpty' | 'invalid' | 'failed'; detail?: string }
 
 /**
  * Lay the template out on an empty trip. Re-reads the template here rather than trusting the
@@ -72,7 +75,7 @@ export async function buildDays(tripId: string, templateId: string, plan: PlanCi
     return { ok: true, created }
   } catch (error) {
     console.error('buildDays failed', error)
-    return { ok: false, error: 'failed' }
+    return { ok: false, error: 'failed', detail: error instanceof Error ? error.message : String(error) }
   }
 }
 
@@ -261,6 +264,21 @@ export async function addLine(tripId: string, slot: Slot, title: string) {
 /** Drag-and-drop reorder of a timed row: its From time follows its new place in the day. */
 export async function setRowTime(tripId: string, lineIds: string[], time: string) {
   return attempt(tripId, async (client) => {
-    for (const lineId of ids(lineIds)) await updateLineText(client, tripId, lineId, { fromTime: time })
+    await setLinesTime(client, tripId, ids(lineIds), time)
+  })
+}
+/**
+ * "Clear the lines and start again": only on TEST- trips (CLAUDE.md rule 5), checked here on
+ * the server from the trip's name, not trusted from the page. The lines go to the Salesforce
+ * recycle bin, so the Start panel shows again.
+ */
+export async function clearTestTrip(tripId: string) {
+  return attempt(tripId, async (client) => {
+    const trip = await getTripHeader(client, tripId)
+    if (!trip || !trip.name.startsWith('TEST-')) throw new Error('Only TEST- trips can be cleared here')
+    const lines = await client.soql<{ Id: string }>(
+      `SELECT Id FROM sugati__Supplier_Booking__c WHERE sugati__SB_Opportunity__c = ${soqlString(tripId)}`,
+    )
+    if (lines.length > 0) await client.deleteMany(lines.map((line) => line.Id))
   })
 }

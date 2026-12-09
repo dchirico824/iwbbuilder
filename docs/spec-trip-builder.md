@@ -348,3 +348,19 @@ Itinerary on and Hide In Itinerary Day By Day off, as the client view does.
   A generic meal line with no place keeps its own text.
 - Trains and other travel: title (route) and From time. Notes: title and text.
 - Itinerary HTML is sanitised before rendering (no scripts, styles, iframes, handlers, javascript: links).
+## Build failures and the Workers subrequest limit (Dec 9 2026)
+
+Found in Peter's demo: "Build days" made only Day 1, then stopped silently; later an edit failed with
+"Too many subrequests by single Worker invocation" (the Workers Free plan allows 50 per request).
+
+| Cause | Fix |
+|---|---|
+| Live templates still use two **inactive record types**: "Days at Leisure" (16 lines, self-guided walks, hikes, a free day) and "Image" (6, only on the hidden Hidden Gems template). The API refuses an inactive record type, so the batch holding the first such line failed after 200 Day-1 lines had been created | `adaptRecordTypes()` in `templates.ts`: Days at Leisure → **Free Time** (keeping its title and text); inactive types with no replacement are left out |
+| Every Salesforce call read the token from KV first (a subrequest each), doubling every request's count | `getSfSession()` keeps the token in memory; KV is read at most once per isolate |
+| Reorder, move and set-time updated **one line per request**: a reorder on Day 1 (239 lines on the Venice template) was ~480 subrequests | Bulk `updateMany` (sObject Collections PATCH, 200 per call) |
+| A failed build left the lines already created, and the Start panel then disappeared | `createPlannedLines` deletes what the run created if any batch fails (`BuildFailedError` says "nothing was created"); the panels show the real error, including a request that dies |
+| A half-built trip could not be restarted | On TEST- trips the day view offers "remove all n lines and start again" (checked on the server from the trip name; lines go to the recycle bin) |
+
+Measured on the Venice Verona Milan La Morra Santa Margherita template (335 lines, 15 days): **10 subrequests**
+for the whole build (8 queries, 2 inserts of up to 200), all 335 lines created, every day's count equal to the
+template's. Errors from bulk calls now name the real record and field instead of "rolled back".

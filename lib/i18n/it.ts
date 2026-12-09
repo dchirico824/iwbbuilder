@@ -157,6 +157,8 @@ export const it: Strings = {
     beforeFirstStay: 'Prima del primo soggiorno',
     previous: 'Giorno precedente',
     dragHint: 'Trascina su un giorno o una riga',
+    clearTrip: (n: number) => `Viaggio di prova: rimuovi tutte le ${n} righe e ricomincia da un template`,
+    clearConfirm: (n: number) => `Rimuovere tutte le ${n} righe da questo viaggio TEST-? Vanno nel cestino di Salesforce e il pannello di avvio ricompare.`,
     next: 'Giorno successivo',
     rows: (n: number) => `${n} rig${n === 1 ? 'a' : 'he'}`,
     sugatiLines: (n: number) => `${n} rig${n === 1 ? 'a' : 'he'} Sugati`,

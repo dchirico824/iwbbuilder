@@ -52,6 +52,9 @@ function fakeClient(queryResults: unknown[][] = []) {
     async deleteMany(ids) {
       for (const id of ids) writes.push({ kind: 'delete', sobject: '', id, fields: {} })
     },
+    async updateMany(sobject, records) {
+      for (const { id, fields } of records) writes.push({ kind: 'update', sobject, id, fields })
+    },
   }
 
   return { client, writes, queries }
@@ -379,5 +382,59 @@ describe('train departure time', () => {
   it('refuses something that is not a time', async () => {
     const { client } = fakeClient([[{ Id: 'R1', sugati__SB_Day__c: 5, sugati__SB_From_Date__c: null, sugati__SB_To_Date__c: null }]])
     await expect(updateLineText(client, '006TRIP', 'R1', { fromTime: 'morning' })).rejects.toThrow('Not a time')
+  })
+})
+describe('createPlannedLines never half-builds', () => {
+  it('deletes what it created when a later batch fails, and says so', async () => {
+    const created: string[] = []
+    const deleted: string[] = []
+    let call = 0
+    const client: SalesforceClient = {
+      async soql<T>(): Promise<T[]> {
+        return [{ expr0: 0 }] as T[]
+      },
+      async create() {
+        throw new Error('not used')
+      },
+      async update() {},
+      async createMany(_sobject, records) {
+        call += 1
+        if (call === 2) throw new Error('Too many subrequests')
+        const ids = records.map((_, i) => `NEW${call}-${i}`)
+        created.push(...ids)
+        return ids
+      },
+      async deleteMany(ids) {
+        deleted.push(...ids)
+      },
+      async updateMany() {},
+    }
+    const line = (i: number): StartLine => ({
+      id: `a0X${String(i).padStart(15, '0')}`,
+      day: 1,
+      order: i,
+      recordTypeId: '012',
+      recordTypeName: 'Recommendation',
+      whereToGoId: 'ROME',
+      whereToGoName: 'Rome',
+      supplierId: null,
+      activityId: 'ACT',
+      activityName: null,
+      activityTags: null,
+      nights: null,
+      fromDate: null,
+      toDate: null,
+      choiceId: null,
+      optionNumber: 1,
+      itineraryTitle: null,
+      itineraryDescription: null,
+      itineraryAtAGlance: null,
+      bookingNote: null,
+    })
+    const planned = Array.from({ length: 250 }, (_, i) => ({ line: line(i + 1), day: 1, fromDate: null, toDate: null }))
+
+    await expect(createPlannedLines(client, '006TRIP', planned)).rejects.toThrow('Too many subrequests — nothing was created')
+    expect(created).toHaveLength(200) // the first batch of 200
+    expect(deleted).toEqual(created) // ...removed again
   })
 })

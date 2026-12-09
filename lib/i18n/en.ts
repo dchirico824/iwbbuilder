@@ -153,6 +153,8 @@ export const en = {
     beforeFirstStay: 'Before the first stay',
     previous: 'Previous day',
     dragHint: 'Drag onto a day or a line',
+    clearTrip: (n: number) => `Test trip: remove all ${n} lines and start again from a template`,
+    clearConfirm: (n: number) => `Remove all ${n} lines from this TEST- trip? They go to the Salesforce recycle bin, and the Start panel shows again.`,
     next: 'Next day',
     rows: (n: number) => `${n} row${n === 1 ? '' : 's'}`,
     sugatiLines: (n: number) => `${n} Sugati line${n === 1 ? '' : 's'}`,

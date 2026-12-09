@@ -23,6 +23,7 @@ import { strings } from '@/lib/i18n'
 import {
   addClientOption,
   addLine,
+  clearTestTrip,
   includePlace,
   libraryFor,
   moveRow,
@@ -44,6 +45,8 @@ interface Props {
   cities: Array<{ id: string; name: string }>
   /** Enquiry call notes, for the library's "From the call" filter. */
   callNotes: string
+  /** TEST- trips only: offer to clear every line and start again from a template. */
+  canClear?: boolean
 }
 
 const TILE_COLOURS: Record<RowKind, string> = {
@@ -75,7 +78,7 @@ const toHtml = (text: string) =>
     .map((para) => `<p>${para.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br>')}</p>`)
     .join('')
 
-export function DayView({ tripId, lines, departureDate, glutenFree, cities, callNotes }: Props) {
+export function DayView({ tripId, lines, departureDate, glutenFree, cities, callNotes, canClear = false }: Props) {
   const t = strings().dayView
   const router = useRouter()
   const context = { glutenFree }
@@ -109,13 +112,19 @@ export function DayView({ tripId, lines, departureDate, glutenFree, cities, call
   function run(action: () => Promise<EditResult>, after?: (result: EditResult & { ok: true }) => void) {
     const before = lines.length
     startBusy(async () => {
-      const result = await action()
-      if (result.ok) {
-        setToast({ text: t.toast(before, result.lineCount) })
-        after?.(result)
+      try {
+        const result = await action()
+        if (result.ok) {
+          setToast({ text: t.toast(before, result.lineCount) })
+          after?.(result)
+          router.refresh()
+        } else {
+          setToast({ text: `${t.failed} (${result.error})`, error: true })
+        }
+      } catch (thrown) {
+        // The request itself died: show it, and reload what Salesforce now holds.
+        setToast({ text: `${t.failed} (${thrown instanceof Error ? thrown.message : String(thrown)})`, error: true })
         router.refresh()
-      } else {
-        setToast({ text: `${t.failed} (${result.error})`, error: true })
       }
     })
   }
@@ -345,6 +354,19 @@ export function DayView({ tripId, lines, departureDate, glutenFree, cities, call
         </ul>
 
         <AddMenu disabled={busy} onChoose={addFromMenu} />
+
+        {canClear && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              if (window.confirm(t.clearConfirm(lines.length))) run(() => clearTestTrip(tripId))
+            }}
+            className="mt-6 block text-xs text-red-700 underline-offset-2 hover:underline disabled:opacity-40"
+          >
+            {t.clearTrip(lines.length)}
+          </button>
+        )}
       </section>
 
       <CityPicks

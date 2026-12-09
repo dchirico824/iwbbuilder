@@ -122,7 +122,7 @@ export async function addOption(
 }
 
 /** Lines per insert call: Sugati's trigger and the IWB Flows run per batch, so keep it modest. */
-const BATCH = 100
+const BATCH = 200
 
 /**
  * Start step: write a laid-out template onto an empty trip, in bulk.
@@ -200,15 +200,53 @@ export async function createPlannedLines(
     secondPass.push(fields)
   }
 
-  let created = 0
-  for (const records of [firstPass, secondPass]) {
-    for (let start = 0; start < records.length; start += BATCH) {
-      const batch = records.slice(start, start + BATCH)
-      batch.forEach(assertNoPriceFields)
-      created += (await client.createMany(SUPPLIER_BOOKING, batch)).length
+  // All or nothing: each call is allOrNone, and if any later call fails the lines this run
+  // already created (and its choice groups) are deleted, so a trip is never left half-built
+  // (Dec 9 2026: a build stopped after Day 1 and left the trip unable to start again).
+  const createdIds: string[] = []
+  try {
+    for (const records of [firstPass, secondPass]) {
+      for (let start = 0; start < records.length; start += BATCH) {
+        const batch = records.slice(start, start + BATCH)
+        batch.forEach(assertNoPriceFields)
+        createdIds.push(...(await client.createMany(SUPPLIER_BOOKING, batch)))
+      }
     }
+  } catch (error) {
+    const undo = [...createdIds, ...choiceIds]
+    if (undo.length > 0) {
+      try {
+        await client.deleteMany(undo)
+      } catch (cleanup) {
+        throw new BuildFailedError(error, createdIds.length, cleanup)
+      }
+    }
+    throw new BuildFailedError(error, 0)
   }
-  return created
+  return createdIds.length
+}
+
+/** A Start-step build that failed; `leftBehind` > 0 only if the clean-up failed too. */
+export class BuildFailedError extends Error {
+  constructor(
+    readonly cause: unknown,
+    readonly leftBehind: number,
+    readonly cleanupError?: unknown,
+  ) {
+    const reason = cause instanceof Error ? cause.message : String(cause)
+    super(
+      leftBehind > 0
+        ? `${reason} — and ${leftBehind} lines could not be removed again`
+        : `${reason} — nothing was created`,
+    )
+    this.name = 'BuildFailedError'
+  }
+}
+
+/** Write one field set to many lines in bulk: one call per 200 lines, never one per line. */
+async function updateLines(client: SalesforceClient, updates: ReadonlyArray<{ id: string; fields: Record<string, unknown> }>) {
+  updates.forEach((update) => assertNoPriceFields(update.fields))
+  if (updates.length > 0) await client.updateMany(SUPPLIER_BOOKING, updates)
 }
 
 /** Flag or unflag a line for pre-signing research (spec-tasks.md section B). */
@@ -244,13 +282,10 @@ export async function reorderDay(
     .filter((order): order is number => order !== null)
   const base = existing.length > 0 ? Math.min(...existing) : await nextOrder(client, tripId)
 
-  // Sequential rather than parallel: these are writes to one trip and ordering matters more
-  // than latency here.
-  for (const [index, lineId] of orderedLineIds.entries()) {
-    const fields = { sugati__SB_Order__c: base + index }
-    assertNoPriceFields(fields)
-    await client.update(SUPPLIER_BOOKING, lineId, fields)
-  }
+  await updateLines(
+    client,
+    orderedLineIds.map((id, index) => ({ id, fields: { sugati__SB_Order__c: base + index } })),
+  )
 }
 
 // ---------------------------------------------------------------------------------------
@@ -260,6 +295,7 @@ export async function reorderDay(
 
 interface OwnedLine {
   Id: string
+  sugati__SB_Order__c: number | null
   sugati__SB_Day__c: number | null
   sugati__SB_From_Date__c: string | null
   sugati__SB_To_Date__c: string | null
@@ -268,7 +304,7 @@ interface OwnedLine {
 async function ownedLines(client: SalesforceClient, tripId: string, lineIds: readonly string[]): Promise<OwnedLine[]> {
   if (lineIds.length === 0) return []
   const rows = await client.soql<OwnedLine>(
-    `SELECT Id, sugati__SB_Day__c, sugati__SB_From_Date__c, sugati__SB_To_Date__c FROM ${SUPPLIER_BOOKING}
+    `SELECT Id, sugati__SB_Order__c, sugati__SB_Day__c, sugati__SB_From_Date__c, sugati__SB_To_Date__c FROM ${SUPPLIER_BOOKING}
      WHERE sugati__SB_Opportunity__c = ${soqlString(tripId)} AND Id IN (${lineIds.map(soqlString).join(',')})`,
   )
   if (rows.length !== new Set(lineIds).size) throw new Error('Some lines are not on this trip')
@@ -301,16 +337,18 @@ export async function moveLines(
 ): Promise<void> {
   const rows = await ownedLines(client, tripId, lineIds)
   const order = await nextOrder(client, tripId)
-  for (const row of rows) {
-    const delta = toDay - (row.sugati__SB_Day__c ?? toDay)
-    const fields: Record<string, unknown> = { sugati__SB_Day__c: toDay, sugati__SB_Order__c: order }
-    const from = shiftDate(row.sugati__SB_From_Date__c, delta)
-    const to = shiftDate(row.sugati__SB_To_Date__c, delta)
-    if (from) fields.sugati__SB_From_Date__c = from
-    if (to) fields.sugati__SB_To_Date__c = to
-    assertNoPriceFields(fields)
-    await client.update(SUPPLIER_BOOKING, row.Id, fields)
-  }
+  await updateLines(
+    client,
+    rows.map((row) => {
+      const delta = toDay - (row.sugati__SB_Day__c ?? toDay)
+      const fields: Record<string, unknown> = { sugati__SB_Day__c: toDay, sugati__SB_Order__c: order }
+      const from = shiftDate(row.sugati__SB_From_Date__c, delta)
+      const to = shiftDate(row.sugati__SB_To_Date__c, delta)
+      if (from) fields.sugati__SB_From_Date__c = from
+      if (to) fields.sugati__SB_To_Date__c = to
+      return { id: row.Id, fields }
+    }),
+  )
 }
 
 /** Point a line at a real place: a TBD line being resolved ("Include"). Prices untouched. */
@@ -405,17 +443,21 @@ export async function reorderRows(
 ): Promise<void> {
   const all = rows.flat()
   if (all.length === 0) return
-  await ownedLines(client, tripId, all)
-  const current = await client.soql<{ sugati__SB_Order__c: number | null }>(
-    `SELECT sugati__SB_Order__c FROM ${SUPPLIER_BOOKING} WHERE Id IN (${all.map(soqlString).join(',')})`,
-  )
+  const current = await ownedLines(client, tripId, all)
   const orders = current.map((r) => r.sugati__SB_Order__c).filter((o): o is number => o !== null)
   const base = orders.length > 0 ? Math.min(...orders) : await nextOrder(client, tripId)
-  for (const [index, lineIds] of rows.entries()) {
-    for (const lineId of lineIds) {
-      const fields = { sugati__SB_Order__c: base + index }
-      assertNoPriceFields(fields)
-      await client.update(SUPPLIER_BOOKING, lineId, fields)
-    }
-  }
+  await updateLines(
+    client,
+    rows.flatMap((lineIds, index) => lineIds.map((id) => ({ id, fields: { sugati__SB_Order__c: base + index } }))),
+  )
+}
+
+/** Set the From time on many lines at once (a dragged timed row), one call per 200 lines. */
+export async function setLinesTime(client: SalesforceClient, tripId: string, lineIds: readonly string[], time: string): Promise<void> {
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new Error(`Not a time: ${time}`)
+  const rows = await ownedLines(client, tripId, lineIds)
+  await updateLines(
+    client,
+    rows.map((row) => ({ id: row.Id, fields: { sugati__S_SB_From_Time__c: `${time}:00.000Z`, sugati__SB_From_Time__c: time } })),
+  )
 }

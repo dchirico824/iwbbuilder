@@ -21,6 +21,8 @@ export interface SalesforceClient {
   createMany(sobject: string, records: Array<Record<string, unknown>>): Promise<string[]>
   /** Delete records by Id, all or none per call of up to 200. They go to the recycle bin. */
   deleteMany(ids: readonly string[]): Promise<void>
+  /** Update records, all or none per call of up to 200 (one subrequest per 200, not per record). */
+  updateMany(sobject: string, records: ReadonlyArray<{ id: string; fields: Record<string, unknown> }>): Promise<void>
 }
 
 export class SalesforceError extends Error {
@@ -112,7 +114,7 @@ export function createClient(username?: string): SalesforceClient {
           allOrNone: true,
           records: chunk,
         })) as Array<{ id: string | null; success: boolean; errors: Array<{ message: string; statusCode?: string }> }>
-        const failed = results.find((result) => !result.success && result.errors.length > 0)
+        const failed = firstRealFailure(results)
         if (failed) {
           const error = failed.errors[0]
           throw new SalesforceError(`Insert ${sobject} failed: ${error.message}`, 400, error.statusCode)
@@ -122,6 +124,23 @@ export function createClient(username?: string): SalesforceClient {
       return ids
     },
 
+    async updateMany(sobject, records) {
+      for (let start = 0; start < records.length; start += 200) {
+        const chunk = records
+          .slice(start, start + 200)
+          .map(({ id, fields }) => ({ attributes: { type: sobject }, id, ...fields }))
+        const results = (await call('PATCH', `${api}/composite/sobjects`, { allOrNone: true, records: chunk })) as Array<{
+          success: boolean
+          errors: Array<{ message: string; statusCode?: string }>
+        }>
+        const failed = firstRealFailure(results)
+        if (failed) {
+          const error = failed.errors[0]
+          throw new SalesforceError(`Update ${sobject} failed: ${error.message}`, 400, error.statusCode)
+        }
+      }
+    },
+
     async deleteMany(ids) {
       for (let start = 0; start < ids.length; start += 200) {
         const chunk = ids.slice(start, start + 200).map(encodeURIComponent).join(',')
@@ -129,7 +148,7 @@ export function createClient(username?: string): SalesforceClient {
           success: boolean
           errors: Array<{ message: string; statusCode?: string }>
         }>
-        const failed = results.find((result) => !result.success && result.errors.length > 0)
+        const failed = firstRealFailure(results)
         if (failed) {
           const error = failed.errors[0]
           throw new SalesforceError(`Delete failed: ${error.message}`, 400, error.statusCode)
@@ -137,6 +156,23 @@ export function createClient(username?: string): SalesforceClient {
       }
     },
   }
+}
+
+/**
+ * The failure worth reporting from an allOrNone collection call: every record but the bad one
+ * fails with ALL_OR_NONE_OPERATION_ROLLED_BACK, which says nothing. Adds the record's position.
+ */
+function firstRealFailure(
+  results: Array<{ success: boolean; errors: Array<{ message: string; statusCode?: string; fields?: string[] }> }>,
+): { errors: Array<{ message: string; statusCode?: string }> } | undefined {
+  const index = results.findIndex(
+    (result) => !result.success && result.errors.some((e) => e.statusCode !== 'ALL_OR_NONE_OPERATION_ROLLED_BACK'),
+  )
+  const failed = index >= 0 ? results[index] : results.find((result) => !result.success && result.errors.length > 0)
+  if (!failed) return undefined
+  const real = failed.errors.find((e) => e.statusCode !== 'ALL_OR_NONE_OPERATION_ROLLED_BACK') ?? failed.errors[0]
+  const fields = (real as { fields?: string[] }).fields?.length ? ` [${(real as { fields?: string[] }).fields!.join(', ')}]` : ''
+  return { errors: [{ message: `record ${index + 1}: ${real.message}${fields}`, statusCode: real.statusCode }] }
 }
 
 /** Escape a value for safe interpolation into a SOQL string literal. */

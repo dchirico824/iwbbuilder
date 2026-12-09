@@ -77,13 +77,17 @@ export function StartPanel({ tripId, departureDate, templates, cities }: Props) 
   function create() {
     setError(null)
     startBuilding(async () => {
-      const result = await buildDays(tripId, templateId, plan)
-      if (result.ok) {
+      try {
+        const result = await buildDays(tripId, templateId, plan)
         setConfirming(false)
+        if (result.ok) router.refresh()
+        else setError(result.error === 'notEmpty' ? t.notEmpty : `${t.failed}${result.detail ? ` (${result.detail})` : ''}`)
+      } catch (thrown) {
+        // The request itself died (a Worker limit, the network): say so rather than go quiet,
+        // and reload so a partly built trip shows its lines and the clear-and-restart option.
+        setConfirming(false)
+        setError(`${t.failed} (${thrown instanceof Error ? thrown.message : String(thrown)})`)
         router.refresh()
-      } else {
-        setConfirming(false)
-        setError(result.error === 'notEmpty' ? t.notEmpty : t.failed)
       }
     })
   }

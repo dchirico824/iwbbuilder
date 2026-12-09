@@ -268,10 +268,17 @@ export async function loadTemplateForStart(client: SalesforceClient, templateId:
     bookingNote: (row.Booking_Note__c as string) ?? null,
   }))
 
+  // Lines whose record type is no longer active cannot be inserted through the API (Dec 9
+  // 2026: a 335-line build failed on "Days at Leisure"). One query for the record types.
+  const recordTypes = await client.soql<{ Id: string; Name: string; IsActive: boolean }>(
+    `SELECT Id, Name, IsActive FROM RecordType WHERE SobjectType = 'sugati__Supplier_Booking__c'`,
+  )
+  const adapted = adaptRecordTypes(lines, recordTypes)
+
   // Generic lunch / aperitivo / dinner lines become the places their text names (Peter,
   // Dec 9 2026). Places are read once, for the cities that have such a line.
-  const cities = [...new Set(lines.filter(isGeneric).map((line) => line.whereToGoId).filter(Boolean) as string[])]
-  if (cities.length === 0) return lines
+  const cities = [...new Set(adapted.filter(isGeneric).map((line) => line.whereToGoId).filter(Boolean) as string[])]
+  if (cities.length === 0) return adapted
   const places = await client.soql<{ Id: string; Name: string; Labels_Tags__c: string; sugati__WH_Where_to_go__c: string }>(
     `SELECT Id, Name, Labels_Tags__c, sugati__WH_Where_to_go__c FROM sugati__Activity__c
      WHERE sugati__WH_Where_to_go__c IN (${cities.map(soqlString).join(',')}) AND Labels_Tags__c != null`,
@@ -282,5 +289,36 @@ export async function loadTemplateForStart(client: SalesforceClient, templateId:
     list.push({ id: place.Id, name: place.Name, tags: place.Labels_Tags__c })
     byCity.set(place.sugati__WH_Where_to_go__c, list)
   }
-  return expandGenericPlaces(lines, byCity)
+  return expandGenericPlaces(adapted, byCity)
+}
+
+/** Inactive record types still used by live templates → the active type that carries them. */
+const INACTIVE_RECORD_TYPE_REPLACEMENT: Record<string, string> = {
+  // Self-guided walks, hikes and free days: the itinerary's "free time" line.
+  'Days at Leisure': 'Free Time',
+}
+
+/**
+ * Template lines on an inactive record type: moved to its active replacement (keeping their
+ * own title and text), or left out when there is none ("Image", only on the hidden Hidden
+ * Gems template). Salesforce refuses to insert a record with an inactive record type.
+ */
+export function adaptRecordTypes<T extends { recordTypeId: string; recordTypeName: string }>(
+  lines: readonly T[],
+  recordTypes: ReadonlyArray<{ Id: string; Name: string; IsActive: boolean }>,
+): T[] {
+  const byId = new Map(recordTypes.map((rt) => [rt.Id, rt]))
+  const activeByName = new Map(recordTypes.filter((rt) => rt.IsActive).map((rt) => [rt.Name, rt.Id]))
+  const out: T[] = []
+  for (const line of lines) {
+    const type = byId.get(line.recordTypeId)
+    if (!type || type.IsActive) {
+      out.push(line)
+      continue
+    }
+    const replacement = INACTIVE_RECORD_TYPE_REPLACEMENT[type.Name]
+    const replacementId = replacement ? activeByName.get(replacement) : undefined
+    if (replacementId) out.push({ ...line, recordTypeId: replacementId, recordTypeName: replacement })
+  }
+  return out
 }
