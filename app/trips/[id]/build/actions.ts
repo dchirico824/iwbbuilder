@@ -14,17 +14,27 @@ import {
   setLinePlace,
   setLinesNotes,
   setLinesTime,
+  setLinesTransport,
   setLinesWhen,
   setPlaces,
   updateLineText,
 } from '@/lib/salesforce/build-save'
 import { PLACE_KINDS, PRICED_KINDS, RECORD_TYPE_FOR_KIND, type RowKind } from '@/lib/day-view'
-import { countLines, loadLibrary, recordTypeId, tbdSupplierId, type LibraryPlace } from '@/lib/salesforce/day-lines'
+import {
+  carrierSuggestions,
+  countLines,
+  loadLibrary,
+  recordTypeId,
+  searchTransportPlaces,
+  tbdSupplierId,
+  type LibraryPlace,
+} from '@/lib/salesforce/day-lines'
 import { soqlString, type SalesforceClient } from '@/lib/salesforce/client'
 import { loadTemplateForStart, type StartLine } from '@/lib/salesforce/templates'
 import { getTripHeader } from '@/lib/salesforce/trip'
 import type { LineWhen } from '@/lib/line-times'
 import type { NoteChange } from '@/lib/line-notes'
+import type { TransportChange } from '@/lib/line-transport'
 
 const SF_ID = /^[a-zA-Z0-9]{15,18}$/
 
@@ -292,6 +302,24 @@ export async function saveWhen(tripId: string, lineIds: string[], when: LineWhen
     const trip = await getTripHeader(client, tripId)
     await setLinesWhen(client, tripId, ids(lineIds), when, trip?.departureDate ?? null)
   })
+}
+
+/** A transport row's From/To and travel details, on every line of the row. */
+export async function saveTransport(tripId: string, lineIds: string[], change: TransportChange) {
+  return attempt(tripId, async (client) => {
+    await setLinesTransport(client, tripId, ids(lineIds), change)
+  })
+}
+
+/** The transport From/To picker's search: stations and airports, plus cities for To. */
+export async function transportPlaces(query: string, withCities: boolean) {
+  const session = await builder()
+  return searchTransportPlaces(session.sf, String(query).slice(0, 80), Boolean(withCities))
+}
+
+export async function carriers(): Promise<string[]> {
+  const session = await builder()
+  return carrierSuggestions(session.sf)
 }
 
 /** Internal notes (Sugati's Notes), per line: only the lines whose note changed. */

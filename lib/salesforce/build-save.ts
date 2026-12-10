@@ -26,6 +26,7 @@ import type { StartLine } from './templates'
 import { groupOptions, type PlannedLine } from '../build-layout'
 import { checkWhen, dayForDate, toSalesforceTime, type LineWhen } from '../line-times'
 import { NOTES_MAX, type NoteChange } from '../line-notes'
+import { transportFields, type TransportChange } from '../line-transport'
 
 export {
   FORBIDDEN_OBJECTS,
@@ -262,6 +263,23 @@ export async function setLinesNotes(client: SalesforceClient, tripId: string, ch
     changes.filter((change) => owned.has(change.lineId)).map((change) => ({ id: change.lineId, fields: { sugati__SB_Notes__c: change.notes } })),
   )
   return changes.length
+}
+
+/**
+ * A transport row's details (From/To, carrier, flight no., check-in, terminals, booking ref) on
+ * every line of the row, like its When: a slot's options share the journey. One bulk update.
+ */
+export async function setLinesTransport(
+  client: SalesforceClient,
+  tripId: string,
+  lineIds: readonly string[],
+  change: TransportChange,
+): Promise<number> {
+  const fields = transportFields(change)
+  if (Object.keys(fields).length === 0) return 0
+  const rows = await ownedLines(client, tripId, lineIds)
+  await updateLines(client, rows.map((row) => ({ id: row.Id, fields: { ...fields } })))
+  return rows.length
 }
 
 async function updateLines(client: SalesforceClient, updates: ReadonlyArray<{ id: string; fields: Record<string, unknown> }>) {

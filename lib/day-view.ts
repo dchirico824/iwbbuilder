@@ -11,6 +11,7 @@
  */
 
 import { deriveSegments, type LayoutLine } from './build-layout'
+import type { LineTransport } from './line-transport'
 
 export interface DayLine extends LayoutLine {
   recordTypeId: string
@@ -29,6 +30,8 @@ export interface DayLine extends LayoutLine {
   toTime: string | null
   /** Internal notes (sugati__SB_Notes__c): staff only, never shown to the client. */
   notes: string | null
+  /** From/To, carrier, flight no., check-in, terminals, booking ref (lib/line-transport.ts). */
+  transport: LineTransport | null
   needsResearch: boolean
   stage: string | null
 }

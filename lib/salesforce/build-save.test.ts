@@ -11,6 +11,7 @@ import {
   removeLines,
   setLinePlace,
   setLinesNotes,
+  setLinesTransport,
   setLinesWhen,
   setPlaces,
   updateLineText,
@@ -496,5 +497,24 @@ describe('setLinesNotes', () => {
     expect(none.writes).toEqual([])
     const other = fakeClient([[]])
     await expect(setLinesNotes(other.client, '006TRIP', [{ lineId: 'X', notes: 'x' }])).rejects.toThrow('not on this trip')
+  })
+})
+describe('setLinesTransport', () => {
+  it('writes the same journey to every line of the row', async () => {
+    const { client, writes } = fakeClient([[{ Id: 'L1' }, { Id: 'L2' }]])
+    expect(await setLinesTransport(client, '006TRIP', ['L1', 'L2'], { toStationId: 'a05P100000n2U7bIAE', bookingRef: 'PDWA4N' })).toBe(2)
+    expect(writes.map((w) => w.id)).toEqual(['L1', 'L2'])
+    expect(writes[0].fields).toEqual({
+      sugati__SB_Arrival_Airport_l__c: 'a05P100000n2U7bIAE',
+      sugati__S_SB_To_Supplier__c: null,
+      sugati__SB_Booking_Ref__c: 'PDWA4N',
+    })
+  })
+
+  it('writes nothing for an empty change and refuses a bad check-in time', async () => {
+    const { client, writes } = fakeClient([])
+    expect(await setLinesTransport(client, '006TRIP', ['L1'], {})).toBe(0)
+    expect(writes).toEqual([])
+    await expect(setLinesTransport(client, '006TRIP', ['L1'], { checkIn: '9am' })).rejects.toThrow('badCheckIn')
   })
 })

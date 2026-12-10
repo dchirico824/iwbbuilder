@@ -407,3 +407,29 @@ note on one line, "🔒 Internal: …". Code: `lib/line-notes.ts` (tested), `set
 - **Never client-facing**: `loadPreviewLines` blanks `notes`, and Preview renders no notes. (In `next dev`,
   React's debug data embeds raw Salesforce responses in every page; production builds don't.)
 - Not the client text (`SB_Itinerary_Description__c`) and not the booking team's `Booking_Note__c`.
+## Transport details on a line (Dec 10 2026)
+
+Second gap Peter picked. Transfers, trains, ferries, car hire and flights get a **Transport** section in the
+line panel, and the row shows "Roma Termini → Firenze S.M. Novella · Ref PDWA4N" or "Milan Malpensa (MXP) →
+Newark (EWR) · United Airlines UA19". Code: `lib/line-transport.ts` (tested), `setLinesTransport`,
+`saveTransport` / `transportPlaces` / `carriers` actions.
+
+| Panel | Sugati field |
+|---|---|
+| From | `SB_Departure_Airport_l__c` (lookup `sugati__Airport__c`, which also holds train stations) |
+| To | `SB_Arrival_Airport_l__c`, or a city: `S_SB_To_Where_to_go__c` |
+| Carrier, Flight no. (flights) | `SB_Carrier__c` (unrestricted picklist: free text + suggestions), `SB_Flight_No__c` (10) |
+| Departure / Arrival terminal (flights) | `SB_Departure_Terminal__c`, `SB_Arrival_Terminal__c` |
+| Check-in / meeting time | `SB_Check_In_Time__c` (5-char "HH:mm" text: no time zone involved) |
+| Booking ref (not flights) | `SB_Booking_Ref__c` (100) |
+
+- What Sugati shows as From/To is two read-only formulas, `S_SB_From/To_Place_Location__c`:
+  hotel (`S_SB_From/To_Supplier__c`) › airport/station › city (Where to go / To Where to go). The app sets the
+  lookups behind them; picking a station or city on a side clears a hotel there (it would still show), and a
+  To city clears the To station. Hotels are shown read-only (set in Sugati). Without a From pick, From shows the
+  line's city, like the formula.
+- One journey per row: written to every line of the row (a car slot's options), like the When.
+- Not built: PNR (4 lines in a year), Class for flights, hotel endpoints. Sugati has duplicate airport records
+  ("Malpensa (MXP)" and "Milan Malpensa (MXP)"); the picker lists both, with the IATA code.
+- Also: Apply no longer re-saves a line's client title/text unless it was edited (re-saving turned its HTML
+  into plain paragraphs), so editing transport or notes can't change the client's text.

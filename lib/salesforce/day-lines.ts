@@ -8,6 +8,7 @@ import { listExperiences, listRecommendations, listStays, listTransfers } from '
 import type { DayLine, RowKind } from '../day-view'
 import type { PreviewLine } from '../preview'
 import { fromSalesforceTime } from '../line-times'
+import { isTransport, TRANSPORT_SOQL, transportFromRow, type TransportPlace } from '../line-transport'
 import { normalise } from '../place-expansion'
 
 export async function loadDayLines(client: SalesforceClient, tripId: string): Promise<DayLine[]> {
@@ -33,7 +34,8 @@ async function queryLines(client: SalesforceClient, tripId: string, extraWhere: 
        sugati__SB_Night__c, sugati__SB_From_Date__c, sugati__SB_To_Date__c,
        sugati__S_SB_Supplier_Booking_Choice__c, sugati__S_SB_Option_Number__c,
        sugati__SB_Itinerary_Title__c, sugati__SB_Itinerary_Description__c, Booking_Note__c, sugati__S_SB_From_Time__c, sugati__S_SB_To_Time__c,
-       Needs_Research__c, Booking_Stage__c, sugati__SB_Notes__c
+       Needs_Research__c, Booking_Stage__c, sugati__SB_Notes__c,
+       ${TRANSPORT_SOQL}
      FROM sugati__Supplier_Booking__c
      WHERE sugati__SB_Opportunity__c = ${soqlString(tripId)} ${extraWhere}
      ORDER BY sugati__SB_Day__c NULLS FIRST, sugati__SB_Order__c NULLS FIRST, Id`,
@@ -66,9 +68,51 @@ async function queryLines(client: SalesforceClient, tripId: string, extraWhere: 
     fromTime: fromSalesforceTime(row.sugati__S_SB_From_Time__c),
     toTime: fromSalesforceTime(row.sugati__S_SB_To_Time__c),
     notes: (row.sugati__SB_Notes__c as string) ?? null,
+    transport: isTransport(name(row, 'RecordType') ?? '') ? transportFromRow(row) : null,
     needsResearch: Boolean(row.Needs_Research__c),
     stage: (row.Booking_Stage__c as string) ?? null,
   }))
+}
+
+/** A SOQL LIKE literal containing the user's text: quotes and backslashes escaped, % and _ literal. */
+const likeContains = (value: string) =>
+  `'%${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/[%_]/g, (c) => `\\${c}`)}%'`
+
+/**
+ * The transport From/To picker: stations and airports (sugati__Airport__c holds both), and for the To
+ * side cities (Where to go). Name or IATA code; at most 15 + 8.
+ */
+export async function searchTransportPlaces(
+  client: SalesforceClient,
+  query: string,
+  withCities: boolean,
+): Promise<TransportPlace[]> {
+  const q = query.trim()
+  if (q.length < 2) return []
+  const like = likeContains(q)
+  const stations = await client.soql<{ Id: string; Name: string; sugati__AIR_IATA_Code__c: string | null; sugati__S_AIR_City__c: string | null }>(
+    `SELECT Id, Name, sugati__AIR_IATA_Code__c, sugati__S_AIR_City__c FROM sugati__Airport__c
+     WHERE Name LIKE ${like} OR sugati__AIR_IATA_Code__c = ${soqlString(q.toUpperCase())}
+     ORDER BY Name LIMIT 15`,
+  )
+  const cities = withCities
+    ? await client.soql<{ Id: string; Name: string }>(
+        `SELECT Id, Name FROM sugati__Where_to_go__c WHERE Name LIKE ${like} AND (NOT Name LIKE '%RETIRED%') ORDER BY Name LIMIT 8`,
+      )
+    : []
+  return [
+    ...stations.map((s) => ({ id: s.Id, name: s.Name, kind: 'station' as const, detail: [s.sugati__AIR_IATA_Code__c, s.sugati__S_AIR_City__c].filter(Boolean).join(' · ') || null })),
+    ...cities.map((c) => ({ id: c.Id, name: c.Name, kind: 'city' as const, detail: null })),
+  ]
+}
+
+/** Carriers already used on lines, as suggestions (Sugati's Carrier picklist is not restricted). */
+export async function carrierSuggestions(client: SalesforceClient): Promise<string[]> {
+  const rows = await client.soql<{ sugati__SB_Carrier__c: string }>(
+    `SELECT sugati__SB_Carrier__c FROM sugati__Supplier_Booking__c WHERE sugati__SB_Carrier__c != null
+     GROUP BY sugati__SB_Carrier__c ORDER BY sugati__SB_Carrier__c LIMIT 200`,
+  )
+  return rows.map((row) => row.sugati__SB_Carrier__c)
 }
 
 export async function countLines(client: SalesforceClient, tripId: string): Promise<number> {

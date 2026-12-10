@@ -21,6 +21,14 @@ import {
 import type { LibraryPlace } from '@/lib/salesforce/day-lines'
 import { checkWhen, describeWhen, type LineWhen } from '@/lib/line-times'
 import { noteChanges, rowNote } from '@/lib/line-notes'
+import {
+  checkTransport,
+  describeTransport,
+  isFlight,
+  type PlaceRef,
+  type TransportChange,
+  type TransportPlace,
+} from '@/lib/line-transport'
 import { currentLocale, strings } from '@/lib/i18n'
 import {
   addClientOption,
@@ -34,8 +42,11 @@ import {
   savePlaces,
   saveRail,
   saveText,
+  carriers,
   saveNotes,
+  saveTransport,
   saveWhen,
+  transportPlaces,
   setRowTime,
   type EditResult,
   type Slot,
@@ -341,6 +352,9 @@ export function DayView({ tripId, lines, departureDate, glutenFree, cities, call
                     {rowWhen(row, summary?.date ?? null) && (
                       <span className="block text-xs font-semibold text-iwb-green/80">{rowWhen(row, summary?.date ?? null)}</span>
                     )}
+                    {describeTransport(row.lines[0]?.transport ?? null, t.ref) && (
+                      <span className="block truncate text-xs text-iwb-charcoal/80">{describeTransport(row.lines[0]?.transport ?? null, t.ref)}</span>
+                    )}
                     {rowNote(row.lines) && (
                       <span className="block truncate text-xs italic text-iwb-charcoal/60" title={rowNote(row.lines) ?? undefined}>
                         <span className="not-italic" aria-hidden>
@@ -588,6 +602,43 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
   const notesToSave = noteChanges(row?.lines ?? [], notes)
   const notesChanged = notesToSave.length > 0
 
+  // Transport (transfers, trains, ferries, flights): the From/To lookups behind Sugati's From/To
+  // Place Location formulas, and the travel details; one journey for every line of the row.
+  const transport = first?.transport ?? null
+  const flight = isFlight(first?.recordTypeName ?? '')
+  const [fromStation, setFromStation] = useState<PlaceRef | null>(transport?.fromStation ?? null)
+  const [toStation, setToStation] = useState<PlaceRef | null>(transport?.toStation ?? null)
+  const [toCity, setToCity] = useState<PlaceRef | null>(transport?.toCity ?? null)
+  const [fromHotel, setFromHotel] = useState(transport?.fromHotel ?? null)
+  const [toHotel, setToHotel] = useState(transport?.toHotel ?? null)
+  const textKeys = ['carrier', 'flightNo', 'checkIn', 'departureTerminal', 'arrivalTerminal', 'bookingRef'] as const
+  const [travel, setTravel] = useState<Record<(typeof textKeys)[number], string>>(() => ({
+    carrier: transport?.carrier ?? '',
+    flightNo: transport?.flightNo ?? '',
+    checkIn: transport?.checkIn ?? '',
+    departureTerminal: transport?.departureTerminal ?? '',
+    arrivalTerminal: transport?.arrivalTerminal ?? '',
+    bookingRef: transport?.bookingRef ?? '',
+  }))
+  const transportChange: TransportChange = {}
+  if (transport) {
+    if ((fromStation?.id ?? null) !== (transport.fromStation?.id ?? null)) transportChange.fromStationId = fromStation?.id ?? null
+    if ((toStation?.id ?? null) !== (transport.toStation?.id ?? null)) transportChange.toStationId = toStation?.id ?? null
+    if ((toCity?.id ?? null) !== (transport.toCity?.id ?? null)) transportChange.toCityId = toCity?.id ?? null
+    for (const key of textKeys) if (travel[key].trim() !== (transport[key] ?? '')) transportChange[key] = travel[key]
+  }
+  const transportChanged = Object.keys(transportChange).length > 0
+  const transportProblem = checkTransport(transportChange)
+  const [carrierList, setCarrierList] = useState<string[]>([])
+  useEffect(() => {
+    if (!flight) return
+    let live = true
+    carriers().then((list) => live && setCarrierList(list)).catch(() => undefined)
+    return () => {
+      live = false
+    }
+  }, [flight])
+
   // Rail
   const railNote = first?.bookingNote ?? ''
   const [travelClass, setTravelClass] = useState(/Class: (\w+)/.exec(railNote)?.[1] ?? '')
@@ -641,18 +692,21 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
   }
 
   function apply() {
-    if (whenProblem) return
-    // The When (one bulk update for the row) and the notes are saved first, then the section's own fields.
+    if (whenProblem || transportProblem) return
+    // The When, the notes and the transport details (each one bulk update) are saved first, then
+    // the section's own fields.
+    const extras: Array<() => Promise<EditResult>> = []
+    if (whenChanged && row) extras.push(() => saveWhen(tripId, row.lineIds, when))
+    if (notesChanged) extras.push(() => saveNotes(tripId, notesToSave))
+    if (transportChanged && row) extras.push(() => saveTransport(tripId, row.lineIds, transportChange))
     const withWhen = (save?: () => Promise<EditResult>) => async (): Promise<EditResult> => {
-      if (whenChanged && row) {
-        const result = await saveWhen(tripId, row.lineIds, when)
-        if (!result.ok || (!save && !notesChanged)) return result
+      let last: EditResult | null = null
+      for (const step of extras) {
+        last = await step()
+        if (!last.ok) return last
       }
-      if (notesChanged) {
-        const result = await saveNotes(tripId, notesToSave)
-        if (!result.ok || !save) return result
-      }
-      return save ? save() : { ok: false, error: 'nothing to save' }
+      if (save) return save()
+      return last ?? { ok: false, error: 'nothing to save' }
     }
     if (placeKind) {
       run(
@@ -668,9 +722,10 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
       )
     } else if (kind === 'rail' && first) {
       run(withWhen(() => saveRail(tripId, first.id, departure, travelClass, queue)), onClose)
-    } else if (first && !priced) {
+    } else if (first && !priced && (title !== (first.title ?? '') || text !== stripHtml(first.description ?? null))) {
+      // Only when the client text was edited: re-saving would turn its HTML into plain paragraphs.
       run(withWhen(() => saveText(tripId, first.id, title, text ? toHtml(text) : '')), onClose)
-    } else if (whenChanged || notesChanged) {
+    } else if (extras.length > 0) {
       run(withWhen(), onClose)
     } else {
       onClose()
@@ -879,6 +934,120 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
           </section>
         )}
 
+        {row && first && transport && (
+          <section className="space-y-3">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-iwb-charcoal/70">{p.transport}</h3>
+            <PlacePicker
+              label={p.from}
+              shown={fromHotel ?? fromStation?.name ?? first.whereToGoName}
+              shownIsFallback={!fromHotel && !fromStation}
+              hotel={fromHotel}
+              withCities={false}
+              disabled={busy}
+              onPick={(place) => {
+                setFromStation(place)
+                setFromHotel(null)
+              }}
+              onClear={fromStation ? () => setFromStation(null) : null}
+            />
+            <PlacePicker
+              label={p.to}
+              shown={toHotel ?? toStation?.name ?? toCity?.name ?? null}
+              shownIsFallback={false}
+              hotel={toHotel}
+              withCities
+              disabled={busy}
+              onPick={(place) => {
+                if (place.kind === 'city') {
+                  setToCity(place)
+                  setToStation(null)
+                } else {
+                  setToStation(place)
+                }
+                setToHotel(null)
+              }}
+              onClear={
+                toStation || toCity
+                  ? () => {
+                      setToStation(null)
+                      setToCity(null)
+                    }
+                  : null
+              }
+            />
+            <div className="grid grid-cols-2 gap-2">
+              {flight && (
+                <>
+                  <label className="block">
+                    <span className="text-xs text-iwb-charcoal/70">{p.carrier}</span>
+                    <input
+                      list="iwb-carriers"
+                      value={travel.carrier}
+                      onChange={(e) => setTravel({ ...travel, carrier: e.target.value })}
+                      className="mt-1 w-full rounded-full border border-iwb-sand px-3 py-1.5"
+                    />
+                    <datalist id="iwb-carriers">
+                      {carrierList.map((name) => (
+                        <option key={name} value={name} />
+                      ))}
+                    </datalist>
+                  </label>
+                  <label className="block">
+                    <span className="text-xs text-iwb-charcoal/70">{p.flightNo}</span>
+                    <input
+                      value={travel.flightNo}
+                      maxLength={10}
+                      onChange={(e) => setTravel({ ...travel, flightNo: e.target.value })}
+                      className="mt-1 w-full rounded-full border border-iwb-sand px-3 py-1.5"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="text-xs text-iwb-charcoal/70">{p.departureTerminal}</span>
+                    <input
+                      value={travel.departureTerminal}
+                      onChange={(e) => setTravel({ ...travel, departureTerminal: e.target.value })}
+                      className="mt-1 w-full rounded-full border border-iwb-sand px-3 py-1.5"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="text-xs text-iwb-charcoal/70">{p.arrivalTerminal}</span>
+                    <input
+                      value={travel.arrivalTerminal}
+                      onChange={(e) => setTravel({ ...travel, arrivalTerminal: e.target.value })}
+                      className="mt-1 w-full rounded-full border border-iwb-sand px-3 py-1.5"
+                    />
+                  </label>
+                </>
+              )}
+              <label className="block">
+                <span className="text-xs text-iwb-charcoal/70">{flight ? p.checkInTime : p.meetingTime}</span>
+                <input
+                  type="time"
+                  value={travel.checkIn}
+                  onChange={(e) => setTravel({ ...travel, checkIn: e.target.value })}
+                  className="mt-1 w-full rounded-full border border-iwb-sand px-3 py-1.5"
+                />
+              </label>
+              {!flight && (
+                <label className="block">
+                  <span className="text-xs text-iwb-charcoal/70">{p.bookingRef}</span>
+                  <input
+                    value={travel.bookingRef}
+                    maxLength={100}
+                    onChange={(e) => setTravel({ ...travel, bookingRef: e.target.value })}
+                    className="mt-1 w-full rounded-full border border-iwb-sand px-3 py-1.5"
+                  />
+                </label>
+              )}
+            </div>
+            {transportProblem ? (
+              <p role="alert" className="text-xs text-red-700">{p.transportErrors[transportProblem]}</p>
+            ) : (
+              <p className="text-xs text-iwb-charcoal/60">{p.transportHint}</p>
+            )}
+          </section>
+        )}
+
         {row && row.lines.length > 0 && (
           <section>
             <h3 className="text-xs font-semibold uppercase tracking-wide text-iwb-charcoal/70">
@@ -956,11 +1125,102 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
         <button type="button" className="iwb-button-secondary" onClick={onClose} disabled={busy}>
           {p.cancel}
         </button>
-        <button type="button" className="iwb-button" onClick={apply} disabled={busy || Boolean(whenProblem)}>
+        <button type="button" className="iwb-button" onClick={apply} disabled={busy || Boolean(whenProblem) || Boolean(transportProblem)}>
           {busy ? p.saving : p.apply}
         </button>
       </footer>
     </aside>
+  )
+}
+
+/**
+ * One side of a transport line: what Sugati shows now, and a search over stations and airports
+ * (and cities, for To). Picking replaces a hotel set on that side in Sugati.
+ */
+function PlacePicker({
+  label,
+  shown,
+  shownIsFallback,
+  hotel,
+  withCities,
+  disabled,
+  onPick,
+  onClear,
+}: {
+  label: string
+  shown: string | null
+  shownIsFallback: boolean
+  hotel: string | null
+  withCities: boolean
+  disabled: boolean
+  onPick: (place: TransportPlace) => void
+  onClear: (() => void) | null
+}) {
+  const p = strings().dayView.panel
+  const [query, setQuery] = useState('')
+  const [results, setResults] = useState<TransportPlace[]>([])
+  useEffect(() => {
+    if (query.trim().length < 2) {
+      setResults([])
+      return
+    }
+    let live = true
+    const timer = setTimeout(() => {
+      transportPlaces(query, withCities)
+        .then((found) => live && setResults(found))
+        .catch(() => undefined)
+    }, 250)
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
+  }, [query, withCities])
+  const placeholder = withCities ? p.searchStationOrCity : p.searchStation
+
+  return (
+    <div>
+      <div className="flex items-center gap-2">
+        <span className="w-10 shrink-0 text-xs text-iwb-charcoal/70">{label}</span>
+        <span className={`min-w-0 flex-1 truncate ${shownIsFallback ? 'text-iwb-charcoal/60' : 'font-semibold text-iwb-green'}`}>
+          {shown ? (shownIsFallback ? `${shown} (${p.lineCity})` : shown) : '—'}
+        </span>
+        {onClear && (
+          <button type="button" className="text-xs text-iwb-charcoal/70 underline" disabled={disabled} onClick={onClear}>
+            {p.clearPlace}
+          </button>
+        )}
+      </div>
+      {hotel && <p className="ml-12 text-xs text-iwb-charcoal/60">{p.hotelSide(hotel)}</p>}
+      <input
+        type="search"
+        value={query}
+        disabled={disabled}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder={placeholder}
+        aria-label={`${label}: ${placeholder}`}
+        className="ml-12 mt-1 w-[calc(100%-3rem)] rounded-full border border-iwb-sand px-3 py-1"
+      />
+      {results.length > 0 && (
+        <ul className="ml-12 mt-1 max-h-48 divide-y divide-iwb-sand overflow-y-auto rounded-xl border border-iwb-sand">
+          {results.map((place) => (
+            <li key={place.id}>
+              <button
+                type="button"
+                className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-iwb-canvas"
+                onClick={() => {
+                  onPick(place)
+                  setQuery('')
+                  setResults([])
+                }}
+              >
+                <span className="min-w-0 flex-1 truncate">{place.name}</span>
+                <span className="shrink-0 text-xs text-iwb-charcoal/60">{place.kind === 'city' ? p.city : place.detail}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   )
 }
 
