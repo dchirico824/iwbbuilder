@@ -29,6 +29,8 @@ export interface WorkspaceTrip {
   context: string[]
   image: WorkspaceImage
   priority: Prioritised
+  ownerId: string | null
+  ownerName: string | null
   /** Traveller flags rolled up for the trip (icons on the card). */
   travelerFlags: RaisedTravelerFlag[]
 }
@@ -66,7 +68,7 @@ export function requestedCities(text: unknown): string[] {
     .filter((part) => /^\p{Lu}[\p{L}'’ .-]{1,40}$/u.test(part) && part.split(/\s+/).length <= 3)
 }
 
-const TRIP_FIELDS = `Id, Name, StageName, LastStageChangeDate, sugati__O_Departure_Date__c, sugati__O_Booking_Date__c,
+const TRIP_FIELDS = `Id, Name, StageName, OwnerId, Owner.Name, LastStageChangeDate, sugati__O_Departure_Date__c, sugati__O_Booking_Date__c,
   sugati__O_Pax__c, O_Special_Occasion__c, O_Cities_Requested__c,
   (SELECT sugati__SB_Where_to_go__r.Name FROM sugati__Supplier_Booking__r
    WHERE RecordType.Name = 'Accommodation' ORDER BY sugati__SB_Day__c NULLS LAST LIMIT 30)`
@@ -75,14 +77,27 @@ const TRIP_FIELDS = `Id, Name, StageName, LastStageChangeDate, sugati__O_Departu
 const OPEN_OR_UPCOMING = `sugati__O_Is_Template__c = false AND StageName != 'Template'
   AND (IsClosed = false OR (StageName = 'Contract Signed' AND sugati__O_Departure_Date__c >= TODAY))`
 
-export async function loadWorkspace(client: SalesforceClient, userId: string, now: Date = new Date()): Promise<Workspace> {
+/** "mine" = trips the user owns (falls back to recent team trips when none); "all" = every open team trip. */
+export type WorkspaceScope = 'mine' | 'all'
+
+export async function loadWorkspace(
+  client: SalesforceClient,
+  userId: string,
+  now: Date = new Date(),
+  scope: WorkspaceScope = 'mine',
+): Promise<Workspace> {
   let fallback = false
-  let rows = await client.soql<Record<string, unknown>>(
+  let rows = scope === 'all'
+    ? await client.soql<Record<string, unknown>>(
+        `SELECT ${TRIP_FIELDS} FROM Opportunity WHERE ${OPEN_OR_UPCOMING}
+         ORDER BY sugati__O_Departure_Date__c NULLS LAST LIMIT 200`,
+      )
+    : await client.soql<Record<string, unknown>>(
     `SELECT ${TRIP_FIELDS} FROM Opportunity
      WHERE OwnerId = ${soqlString(userId)} AND ${OPEN_OR_UPCOMING}
      ORDER BY sugati__O_Departure_Date__c NULLS LAST LIMIT 100`,
   )
-  if (rows.length === 0) {
+  if (rows.length === 0 && scope === 'mine') {
     fallback = true
     rows = await client.soql<Record<string, unknown>>(
       `SELECT ${TRIP_FIELDS} FROM Opportunity WHERE ${OPEN_OR_UPCOMING} ORDER BY LastModifiedDate DESC LIMIT 50`,
@@ -127,6 +142,8 @@ export async function loadWorkspace(client: SalesforceClient, userId: string, no
     return {
       id,
       name: row.Name as string,
+      ownerId: (row.OwnerId as string) ?? null,
+      ownerName: ((row.Owner as { Name?: string } | null)?.Name as string) ?? null,
       stageName,
       stage: journeyStage(stageName) ?? 0,
       deferred: isDeferred(stageName),

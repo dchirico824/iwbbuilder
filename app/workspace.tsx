@@ -30,10 +30,15 @@ const IMAGE_SRC: Record<Exclude<WorkspaceImage, null>, string> = {
 export function Workspace({
   trips,
   fallback,
+  scope = 'mine',
+  userId = '',
   openTab,
 }: {
   trips: WorkspaceTrip[]
   fallback: boolean
+  /** My trips (default) or every open team trip (?scope=all). */
+  scope?: 'mine' | 'all'
+  userId?: string
   /** Builders open a trip on Build, the booking team on Bookings (as the Trips list did). */
   openTab: 'build' | 'bookings'
 }) {
@@ -42,6 +47,17 @@ export function Workspace({
   const [view, setView] = useState<View>('focus')
   const [query, setQuery] = useState('')
   const [stage, setStage] = useState('') // '' | '0'..'6' | 'deferred'
+  const [owner, setOwner] = useState('')
+  const [departFrom, setDepartFrom] = useState('')
+  const [departTo, setDepartTo] = useState('')
+  // Owners on screen, for the owner filter (All trips only); the signed-in user first.
+  const owners = useMemo(() => {
+    const byId = new Map<string, string>()
+    for (const trip of trips) if (trip.ownerId) byId.set(trip.ownerId, trip.ownerName ?? trip.ownerId)
+    return [...byId]
+      .map(([id, name]) => ({ id, name }))
+      .sort((a, b) => (a.id === userId ? -1 : b.id === userId ? 1 : a.name.localeCompare(b.name)))
+  }, [trips, userId])
   const [sort, setSort] = useState<Sort>('priority')
   const [openId, setOpenId] = useState<string | null>(null)
 
@@ -64,6 +80,9 @@ export function Workspace({
   function clearFilters() {
     setQuery('')
     setStage('')
+    setOwner('')
+    setDepartFrom('')
+    setDepartTo('')
     setSort('priority')
   }
 
@@ -72,7 +91,10 @@ export function Workspace({
     return trips
       .filter((trip) => (stage === 'deferred' ? trip.deferred : !trip.deferred))
       .filter((trip) => stage === '' || stage === 'deferred' || trip.stage === Number(stage))
-      .filter((trip) => !q || [trip.name, ...trip.destinations, ...contextText(trip)].join(' ').toLowerCase().includes(q))
+      .filter((trip) => !owner || trip.ownerId === owner)
+      .filter((trip) => !departFrom || (trip.departureDate !== null && trip.departureDate >= departFrom))
+      .filter((trip) => !departTo || (trip.departureDate !== null && trip.departureDate <= departTo))
+      .filter((trip) => !q || [trip.name, trip.ownerName ?? '', ...trip.destinations, ...contextText(trip)].join(' ').toLowerCase().includes(q))
       .sort((a, b) => {
         switch (sort) {
           case 'departure':
@@ -85,7 +107,7 @@ export function Workspace({
             return a.priority.rank - b.priority.rank
         }
       })
-  }, [trips, query, stage, sort])
+  }, [trips, query, stage, sort, owner, departFrom, departTo])
   const total = trips.filter((trip) => !trip.deferred).length
   const open = trips.find((trip) => trip.id === openId) ?? null
   const [title, subtitle] = t.titles[view]
@@ -120,7 +142,22 @@ export function Workspace({
           </div>
         </div>
 
-        <div className="mb-6 flex items-center gap-2.5 border-y border-[#d8c9b8] py-[13px] max-[800px]:flex-wrap">
+        <div role="group" aria-label={t.scopeLabel} className="mb-3 flex gap-2">
+          {(['mine', 'all'] as const).map((value) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={scope === value}
+              onClick={() => router.push(value === 'all' ? '/?scope=all' : '/')}
+              className={`rounded-full border px-4 py-1.5 font-button text-sm focus-ring ${
+                scope === value ? 'border-iwb-green bg-iwb-green text-iwb-cream' : 'border-[#cdbda9] hover:border-iwb-green'
+              }`}
+            >
+              {t.scopes[value]}
+            </button>
+          ))}
+        </div>
+        <div className="mb-6 flex flex-wrap items-center gap-2.5 border-y border-[#d8c9b8] py-[13px]">
           <input
             type="search"
             value={query}
@@ -143,6 +180,39 @@ export function Workspace({
             ))}
             <option value="deferred">{t.deferred}</option>
           </select>
+          {scope === 'all' && owners.length > 1 && (
+            <select
+              value={owner}
+              onChange={(event) => setOwner(event.target.value)}
+              aria-label={t.ownerLabel}
+              className="min-h-10 rounded border border-[#d5c6b5] bg-iwb-paper px-3 py-2.5 focus-ring"
+            >
+              <option value="">{t.allOwners}</option>
+              {owners.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.id === userId ? `${o.name} (${t.me})` : o.name}
+                </option>
+              ))}
+            </select>
+          )}
+          <label className="flex items-center gap-1.5 text-xs">
+            {t.departsFrom}
+            <input
+              type="date"
+              value={departFrom}
+              onChange={(event) => setDepartFrom(event.target.value)}
+              className="min-h-10 rounded border border-[#d5c6b5] bg-iwb-paper px-2 py-2 focus-ring"
+            />
+          </label>
+          <label className="flex items-center gap-1.5 text-xs">
+            {t.departsTo}
+            <input
+              type="date"
+              value={departTo}
+              onChange={(event) => setDepartTo(event.target.value)}
+              className="min-h-10 rounded border border-[#d5c6b5] bg-iwb-paper px-2 py-2 focus-ring"
+            />
+          </label>
           <select
             value={sort}
             onChange={(event) => setSort(event.target.value as Sort)}
