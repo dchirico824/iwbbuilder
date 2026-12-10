@@ -12,5 +12,7 @@ export const dynamic = 'force-dynamic'
 export default async function HomePage() {
   const session = await getSession()
   const { trips, fallback } = await loadWorkspace(session.sf, session.salesforceUserId)
+  // Workers Logs: who saw how many trips (Salesforce user Id only; no emails or tokens).
+  console.info(`[home] user=${session.salesforceUserId} role=${session.role} trips=${trips.length} fallback=${fallback}`)
   return <Workspace trips={trips} fallback={fallback} openTab={session.can.build ? 'build' : 'bookings'} />
 }

@@ -21,7 +21,16 @@
     "AUTH_SALESFORCE_ISSUER": "https://italy-with-bella.my.salesforce.com",
     "AUTH_URL": "https://iwb-team-app.dc-073.workers.dev"
   },
-  "workers_dev": true
+  "workers_dev": true,
+  // Workers Logs (Dec 10 2026, Peter): every request and console.error kept for 3 days and
+  // searchable in the dashboard (Workers & Pages → iwb-team-app → Logs), so a problem like
+  // "Dante sees no trips" can be looked up afterwards. Free plan: 200k log lines a day.
+  // The app logs no tokens or secrets: only error messages from Salesforce calls.
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "logs": { "invocation_logs": true }
+  }
   // team.italywithbella.com once the zone is on Cloudflare (DNS is at NS1 today):
   // "routes": [{ "pattern": "team.italywithbella.com", "custom_domain": true }]
   // Secrets (wrangler secret put …): AUTH_SECRET, AUTH_SALESFORCE_ID, AUTH_SALESFORCE_SECRET,
