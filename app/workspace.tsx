@@ -32,6 +32,7 @@ export function Workspace({
   fallback,
   scope = 'mine',
   userId = '',
+  canCreate = false,
   openTab,
 }: {
   trips: WorkspaceTrip[]
@@ -39,6 +40,8 @@ export function Workspace({
   /** My trips (default) or every open team trip (?scope=all). */
   scope?: 'mine' | 'all'
   userId?: string
+  /** Builders can start a trip from scratch (New trip). */
+  canCreate?: boolean
   /** Builders open a trip on Build, the booking team on Bookings (as the Trips list did). */
   openTab: 'build' | 'bookings'
 }) {
@@ -142,7 +145,7 @@ export function Workspace({
           </div>
         </div>
 
-        <div role="group" aria-label={t.scopeLabel} className="mb-3 flex gap-2">
+        <div role="group" aria-label={t.scopeLabel} className="mb-3 flex items-center gap-2">
           {(['mine', 'all'] as const).map((value) => (
             <button
               key={value}
@@ -156,6 +159,15 @@ export function Workspace({
               {t.scopes[value]}
             </button>
           ))}
+          {canCreate && (
+            <button
+              type="button"
+              onClick={() => router.push('/trips/new')}
+              className="ml-auto rounded-full bg-iwb-green px-4 py-1.5 font-button text-sm text-iwb-cream hover:opacity-90 focus-ring"
+            >
+              {strings().newTrip.button}
+            </button>
+          )}
         </div>
         <div className="mb-6 flex flex-wrap items-center gap-2.5 border-y border-[#d8c9b8] py-[13px]">
           <input

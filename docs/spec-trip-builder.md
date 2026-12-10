@@ -447,3 +447,24 @@ Newark (EWR) · United Airlines UA19". Code: `lib/line-transport.ts` (tested), `
 - **Day dropdown:** the Day choice in Position saves with Apply, like every other field, and Cancel discards it.
 - **This hotel / tour / transfer:** clicking a stay, tour or car row opens a section at the top of the panel with the included option's name, address, supplier phone, email and website, its internal note, and its editable Title and Client text. Below it are the client choices and the Library. Option prices stay internal.
 - **Client wording:** Title and Client text can now be edited on every row with one line to describe, including hotels, tours, cars and single-place restaurant rows. A row of several places keeps each place's own Sugati text. The text is saved only when it was edited, so untouched HTML keeps its formatting.
+## New trip from scratch (Dec 10 2026)
+
+Peter lifted the hold on this (Lead auto-convert stays parked). "+ New trip" on the trips page (builders only) opens `/trips/new`:
+
+- **Client:** search existing Contacts by name or email, or add a new one (first name, last name, email, phone). A new client becomes an Account and a Contact; this org has no person accounts.
+- **Trip:**
+  - **Name:** "{client} - Italy" by default, as the web form names trips.
+  - **Dates:** departure and return, or blank while undecided.
+  - **Travellers:** adults and children, written to Sugati's Adult/Child fields, from which Sugati works out Pax.
+  - **Cities:** stored as "Rome; Florence", the way the web form stores them.
+  - **Owner:** the signed-in user by default.
+- **Created as:**
+  - **Opportunity:** FIT Booking, stage **Enquiry** (Sugati's first stage; Sugati moves it to Quote Pending on the first cost), Close Date 90 days out like the web form's trips, Booking Contact = the client.
+  - **Group Member:** the client as lead traveller, so the Travelers tab and traveller flags work at once.
+  - Then Build opens on the new trip.
+- **What fires (checked on TEST- trips, Dec 10):**
+  - `IWB_Default_Deposit_Amount` sets the deposit to 500.
+  - Sugati's triggers are before-insert field defaults.
+  - No email, task, client group or background job.
+  - The ATOL workflow rule is inactive.
+  - `External_Tour_Booking_With_No_Payment_Expiry_Timer` is managed and meant for tour bookings; no effect was seen.

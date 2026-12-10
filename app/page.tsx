@@ -22,6 +22,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
       fallback={fallback}
       scope={scope}
       userId={session.salesforceUserId}
+      canCreate={session.can.build}
       openTab={session.can.build ? 'build' : 'bookings'}
     />
   )
