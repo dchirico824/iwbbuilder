@@ -336,3 +336,15 @@ export async function saveNotes(tripId: string, changes: NoteChange[]) {
     )
   })
 }
+/**
+ * Add a city's whole recommendation bundle (IWB_City_Bundle_Item__mdt) in one click. The rule
+ * lives in Salesforce: the IWBCityRecommendations invocable Apex creates the lines in bundle
+ * order and skips places already on the trip.
+ */
+export async function addCityRecommendations(tripId: string, cityId: string, day: number) {
+  return attempt(tripId, async (client) => {
+    ids([cityId])
+    if (!client.apex) throw new Error('Salesforce actions are not available')
+    await client.apex('IWBCityRecommendations', { tripId, cityId, day: Math.max(1, Math.floor(Number(day) || 1)) })
+  })
+}

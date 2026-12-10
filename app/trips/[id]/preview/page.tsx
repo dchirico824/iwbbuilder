@@ -117,7 +117,13 @@ function Item({ item }: { item: PreviewItem }) {
         <ul className="mt-2 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
           {item.places.map((place, index) => (
             <li key={index}>
-              {place.name}
+              {place.mapUrl ? (
+                <a href={place.mapUrl} target="_blank" rel="noopener noreferrer" className="underline decoration-iwb-sand underline-offset-2 hover:text-iwb-apricot">
+                  {place.name}
+                </a>
+              ) : (
+                place.name
+              )}
               {place.neighborhood && <span className="text-iwb-charcoal/60"> · {place.neighborhood}</span>}
             </li>
           ))}
@@ -127,6 +133,10 @@ function Item({ item }: { item: PreviewItem }) {
   }
   return (
     <article className="rounded-2xl border border-iwb-sand bg-white px-5 py-4">
+      {item.type === 'main' && item.imageUrl && (
+        // eslint-disable-next-line @next/next/no-img-element -- proxied Salesforce File (Sugati's own line image)
+        <img src={item.imageUrl} alt="" loading="lazy" className="mb-3 h-48 w-full rounded-xl object-cover" />
+      )}
       <h3 className="font-display text-base text-iwb-green">
         {item.title}
         {item.type === 'travel' && item.time && <span className="ml-2 font-sans text-sm text-iwb-charcoal/70">{item.time}</span>}
@@ -146,6 +156,17 @@ function Item({ item }: { item: PreviewItem }) {
             </li>
           ))}
         </ul>
+      )}
+      {item.type === 'main' && item.mapUrl && (
+        <a
+          href={item.mapUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="mt-3 inline-flex items-center gap-1 text-sm text-iwb-green underline underline-offset-2 hover:text-iwb-apricot"
+        >
+          <span aria-hidden>📍</span>
+          {strings().dayView.panel.openMap}
+        </a>
       )}
     </article>
   )

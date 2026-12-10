@@ -15,10 +15,11 @@ import { buildRows, lineLabel, PLACE_KINDS, PRICED_KINDS, type DayLine, type Row
 export interface PreviewPlace {
   name: string
   neighborhood: string | null
+  mapUrl?: string | null
 }
 
 export type PreviewItem =
-  | { type: 'main'; kind: RowKind; title: string; html: string | null; alternatives: string[] }
+  | { type: 'main'; kind: RowKind; title: string; html: string | null; alternatives: string[]; imageUrl?: string | null; mapUrl?: string | null }
   | { type: 'ideas'; kind: RowKind; city: string | null; places: PreviewPlace[] }
   | { type: 'travel'; kind: RowKind; title: string; time: string | null; html: string | null }
   | { type: 'note'; kind: RowKind; title: string; html: string | null }
@@ -89,6 +90,8 @@ export function buildPreview(lines: readonly PreviewLine[]): PreviewDay[] {
             title: lineLabel(included),
             html: textOf(included),
             alternatives: row.alternatives.map(lineLabel),
+            ...(included.imageUrl ? { imageUrl: included.imageUrl } : {}),
+            ...(included.mapUrl ? { mapUrl: included.mapUrl } : {}),
           })
         } else if (PLACE_KINDS.includes(row.kind)) {
           // Lines without a place (a template's generic "Lunch is your choice…") keep their text.
@@ -106,7 +109,7 @@ export function buildPreview(lines: readonly PreviewLine[]): PreviewDay[] {
               type: 'ideas',
               kind: row.kind,
               city: city || null,
-              places: cityLines.map((l) => ({ name: l.activityName ?? lineLabel(l), neighborhood: l.activityNeighborhood })),
+              places: cityLines.map((l) => ({ name: l.activityName ?? lineLabel(l), neighborhood: l.activityNeighborhood, ...(l.mapUrl ? { mapUrl: l.mapUrl } : {}) })),
             })
           }
         } else if (row.kind === 'rail' || row.kind === 'travel') {

@@ -484,10 +484,13 @@ export async function reorderRows(
   const current = await ownedLines(client, tripId, all)
   const orders = current.map((r) => r.sugati__SB_Order__c).filter((o): o is number => o !== null)
   const base = orders.length > 0 ? Math.min(...orders) : await nextOrder(client, tripId)
-  await updateLines(
-    client,
-    rows.flatMap((lineIds, index) => lineIds.map((id) => ({ id, fields: { sugati__SB_Order__c: base + index } }))),
+  // Only lines whose Order changes are written: fewer records through Sugati's triggers,
+  // so a drag saves faster.
+  const now = new Map(current.map((r) => [r.Id, r.sugati__SB_Order__c]))
+  const changes = rows.flatMap((lineIds, index) =>
+    lineIds.filter((id) => now.get(id) !== base + index).map((id) => ({ id, fields: { sugati__SB_Order__c: base + index } })),
   )
+  if (changes.length > 0) await updateLines(client, changes)
 }
 
 /** Set the From time on many lines at once (a dragged timed row), one call per 200 lines. */

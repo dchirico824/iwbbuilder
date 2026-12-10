@@ -10,6 +10,7 @@ import type { PreviewLine } from '../preview'
 import { fromSalesforceTime } from '../line-times'
 import { isTransport, TRANSPORT_SOQL, transportFromRow, type TransportPlace } from '../line-transport'
 import { normalise } from '../place-expansion'
+import { LINE_MEDIA_SOQL, lineImageUrl, mapsUrl, type LineImageRecord } from '../line-media'
 
 export async function loadDayLines(client: SalesforceClient, tripId: string): Promise<DayLine[]> {
   return queryLines(client, tripId, '')
@@ -35,7 +36,8 @@ async function queryLines(client: SalesforceClient, tripId: string, extraWhere: 
        sugati__S_SB_Supplier_Booking_Choice__c, sugati__S_SB_Option_Number__c,
        sugati__SB_Itinerary_Title__c, sugati__SB_Itinerary_Description__c, Booking_Note__c, sugati__S_SB_From_Time__c, sugati__S_SB_To_Time__c,
        Needs_Research__c, Booking_Stage__c, sugati__SB_Notes__c,
-       ${TRANSPORT_SOQL}
+       ${TRANSPORT_SOQL},
+       ${LINE_MEDIA_SOQL}
      FROM sugati__Supplier_Booking__c
      WHERE sugati__SB_Opportunity__c = ${soqlString(tripId)} ${extraWhere}
      ORDER BY sugati__SB_Day__c NULLS FIRST, sugati__SB_Order__c NULLS FIRST, Id`,
@@ -71,7 +73,35 @@ async function queryLines(client: SalesforceClient, tripId: string, extraWhere: 
     transport: isTransport(name(row, 'RecordType') ?? '') ? transportFromRow(row) : null,
     needsResearch: Boolean(row.Needs_Research__c),
     stage: (row.Booking_Stage__c as string) ?? null,
+    ...media(row),
   }))
+}
+
+function media(row: Record<string, unknown>): { imageUrl: string | null; mapUrl: string | null } {
+  const activity = (row.sugati__SB_What_to_do__r as Record<string, unknown> | null) ?? null
+  const supplier = (row.sugati__SB_Supplier__r as Record<string, unknown> | null) ?? null
+  const images = (row.sugati__SupplierBookingImages__r as { records?: LineImageRecord[] } | null)?.records ?? []
+  const city = ((row.sugati__SB_Where_to_go__r as { Name?: string } | null)?.Name as string) ?? null
+  return {
+    imageUrl: lineImageUrl(images[0]),
+    mapUrl: mapsUrl(
+      activity && {
+        googleMapUrl: activity.sugati_journey__WH_Google_Map_URL__c as string,
+        latitude: activity.sugati__WH_Location__Latitude__s as number,
+        longitude: activity.sugati__WH_Location__Longitude__s as number,
+        address: activity.Address__c as string,
+        name: activity.Name as string,
+        city,
+      },
+      supplier && {
+        latitude: supplier.sugati__S_Latitude__c as string,
+        longitude: supplier.sugati__S_Longitude__c as string,
+        address: [supplier.sugati__S_Street__c, supplier.sugati__S_City__c].filter(Boolean).join(', '),
+        name: supplier.Name as string,
+        city,
+      },
+    ),
+  }
 }
 
 /** A SOQL LIKE literal containing the user's text: quotes and backslashes escaped, % and _ literal. */

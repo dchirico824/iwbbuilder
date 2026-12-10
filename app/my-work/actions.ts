@@ -3,7 +3,19 @@
 import { revalidatePath } from 'next/cache'
 
 import { getSession } from '@/lib/auth/session'
-import { setBookingNote, setBookingStage, type BookingStage } from '@/lib/salesforce/bookings'
+import { getBookingDetail, setBookingNote, setBookingStage, type BookingStage } from '@/lib/salesforce/bookings'
+
+const SF_ID = /^[a-zA-Z0-9]{15}(?:[a-zA-Z0-9]{3})?$/
+
+/**
+ * One booking's drawer record, for rows past the ones the page preloads (Cloudflare allows
+ * 50 subrequests per request, so a long queue cannot preload every drawer).
+ */
+export async function loadBookingDetail(bookingId: string) {
+  if (!SF_ID.test(bookingId)) return null
+  const session = await getSession()
+  return getBookingDetail(session.sf, bookingId)
+}
 
 /**
  * Move a booking to a new stage.

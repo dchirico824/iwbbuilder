@@ -25,6 +25,10 @@ export interface SalesforceClient {
   updateMany(sobject: string, records: ReadonlyArray<{ id: string; fields: Record<string, unknown> }>): Promise<void>
   /** Run a standard invocable action (e.g. emailSimple) as the user; throws if it fails. */
   action?(name: string, inputs: Record<string, unknown>): Promise<void>
+  /** A Salesforce File's bytes (ContentVersion VersionData) as the user, for the image proxy. */
+  fileData?(contentVersionId: string): Promise<Response>
+  /** Run one of our invocable Apex actions as the user; returns its output values. */
+  apex?(className: string, inputs: Record<string, unknown>): Promise<Record<string, unknown>>
 }
 
 export class SalesforceError extends Error {
@@ -105,6 +109,29 @@ export function createClient(username?: string): SalesforceClient {
         const error = failed.errors?.[0]
         throw new SalesforceError(`Action ${name} failed: ${error?.message ?? 'unknown error'}`, 400, error?.statusCode)
       }
+    },
+
+    async apex(className, inputs) {
+      if (!/^IWB[A-Za-z0-9_]+$/.test(className)) throw new SalesforceError(`Not an IWB action: ${className}`, 400)
+      const results = (await call('POST', `${api}/actions/custom/apex/${className}`, { inputs: [inputs] })) as Array<{
+        isSuccess: boolean
+        outputValues: Record<string, unknown> | null
+        errors: Array<{ message: string; statusCode?: string }> | null
+      }>
+      const first = results?.[0]
+      if (!first?.isSuccess) {
+        const error = first?.errors?.[0]
+        throw new SalesforceError(`Action ${className} failed: ${error?.message ?? 'unknown error'}`, 400, error?.statusCode)
+      }
+      return first.outputValues ?? {}
+    },
+
+    async fileData(contentVersionId) {
+      if (!/^068[a-zA-Z0-9]{12}(?:[a-zA-Z0-9]{3})?$/.test(contentVersionId)) throw new SalesforceError('Not a file version id', 400)
+      const session = await getSfSession(env, actAs!)
+      return fetch(`${session.instanceUrl}${api}/sobjects/ContentVersion/${contentVersionId}/VersionData`, {
+        headers: { Authorization: `Bearer ${session.accessToken}` },
+      })
     },
 
     async create(sobject, fields) {

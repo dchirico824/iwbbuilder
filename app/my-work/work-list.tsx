@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 
 import type { BookingDetail, BookingSummary } from '@/lib/salesforce/booking-types'
 import { groupByBucket } from '@/lib/work-buckets'
@@ -11,6 +11,8 @@ import { TravelerFlagRow } from '@/components/traveler-flag-row'
 import { ComponentIconTile } from '@/components/component-icon'
 import { strings } from '@/lib/i18n'
 import { BookingDrawer } from '@/components/booking-drawer'
+import { useWorking } from '@/components/working'
+import { loadBookingDetail } from './actions'
 
 /**
  * The queue, after the task app prototype: filter chips, stat cards, rows grouped by when
@@ -37,10 +39,33 @@ export function WorkList({
   const w = t.work
   const [openId, setOpenId] = useState<string | null>(null)
   const [filter, setFilter] = useState<WorkFilter>('all')
+  const [trip, setTrip] = useState<string>('')
+  const [loaded, setLoaded] = useState<Record<string, BookingDetail>>({})
+  const working = useWorking()
   const now = new Date()
-  const visible = bookings.filter((booking) => matchesFilter(booking, filter, now))
+  // Trips in this queue, for the trip filter (Derek: builders need to see one trip's tasks).
+  const trips = useMemo(() => {
+    const byId = new Map<string, string>()
+    for (const b of bookings) if (b.tripId) byId.set(b.tripId, b.tripName ?? b.tripId)
+    return [...byId].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name))
+  }, [bookings])
+  const inTrip = trip ? bookings.filter((booking) => booking.tripId === trip) : bookings
+  const visible = inTrip.filter((booking) => matchesFilter(booking, filter, now))
   const groups = groupByBucket(visible)
-  const stats = workStats(bookings, now)
+  const stats = workStats(inTrip, now)
+  const detailFor = (id: string) => details[id] ?? loaded[id]
+
+  const open = (id: string) => {
+    setOpenId(id)
+    if (detailFor(id)) return
+    // Not preloaded (long queue): fetch this one drawer on demand.
+    void working.run(w.loading, async () => {
+      const detail = await loadBookingDetail(id)
+      if (detail) setLoaded((all) => ({ ...all, [id]: detail }))
+      else working.toast(w.loadFailed, 'error')
+    })
+  }
+  const openDetail = openId ? detailFor(openId) : undefined
 
   if (bookings.length === 0) {
     return (
@@ -55,7 +80,24 @@ export function WorkList({
       <div className="min-w-0 flex-[999_1_560px] space-y-5">
         {overview && (
           <>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {trips.length > 1 && (
+                <label className="mr-2 flex items-center gap-2 text-sm text-iwb-charcoal/80">
+                  <span>{w.tripLabel}</span>
+                  <select
+                    value={trip}
+                    onChange={(e) => setTrip(e.target.value)}
+                    className="min-h-9 max-w-[260px] rounded-full border border-iwb-sand bg-white px-3 text-sm"
+                  >
+                    <option value="">{w.allTrips(trips.length)}</option>
+                    {trips.map((option) => (
+                      <option key={option.id} value={option.id}>
+                        {option.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               {WORK_FILTERS.map((value) => (
                 <button
                   key={value}
@@ -98,7 +140,7 @@ export function WorkList({
                   <li key={booking.id} className="border-t border-iwb-sand first:border-t-0">
                     <button
                       type="button"
-                      onClick={() => setOpenId(booking.id)}
+                      onClick={() => open(booking.id)}
                       className={`flex min-h-[60px] w-full items-center gap-3 px-3.5 py-2 text-left text-sm hover:bg-iwb-canvas ${
                         selected ? 'bg-iwb-canvas shadow-[inset_3px_0_0_#103432]' : ''
                       }`}
@@ -148,7 +190,14 @@ export function WorkList({
         )}
       </div>
 
-      {openId && details[openId] && <BookingDrawer key={openId} booking={details[openId]} onClose={() => setOpenId(null)} flags={details[openId].tripId ? flagsForLine(flagsByTrip[details[openId].tripId!] ?? [], details[openId].componentType) : []} />}
+      {openId && openDetail && (
+        <BookingDrawer
+          key={openId}
+          booking={openDetail}
+          onClose={() => setOpenId(null)}
+          flags={openDetail.tripId ? flagsForLine(flagsByTrip[openDetail.tripId] ?? [], openDetail.componentType) : []}
+        />
+      )}
     </div>
   )
 }

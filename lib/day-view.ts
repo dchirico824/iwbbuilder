@@ -34,6 +34,10 @@ export interface DayLine extends LayoutLine {
   transport: LineTransport | null
   needsResearch: boolean
   stage: string | null
+  /** First Supplier Booking Image, as a URL the browser can load (lib/line-media.ts). */
+  imageUrl?: string | null
+  /** Google Maps link for the place (lib/line-media.ts). */
+  mapUrl?: string | null
 }
 
 export type RowKind = 'stay' | 'car' | 'tour' | 'lunch' | 'drinks' | 'gelato' | 'dinner' | 'rail' | 'travel' | 'note'
@@ -117,6 +121,19 @@ const isGlutenFriendly = (line: DayLine) => /gluten|celiac|coeliac/i.test(`${lin
  * Position within the day (decision 12): From Date, then From time when both lines have one,
  * then Sugati's Order, then creation. Most lines have no time; trains and flights do.
  */
+/**
+ * Order within one day. A line with no From date counts as on the day's date: otherwise a
+ * dinner or tour with no date always sat above a hotel that has one, whatever its saved
+ * Order, and a dragged row snapped back after saving.
+ */
+function positionIn(dayDate: string | null) {
+  return (a: DayLine, b: DayLine): number =>
+    (a.fromDate ?? dayDate ?? '').localeCompare(b.fromDate ?? dayDate ?? '') ||
+    (a.fromTime && b.fromTime ? a.fromTime.localeCompare(b.fromTime) : 0) ||
+    (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER) ||
+    compareIds(a.id, b.id)
+}
+
 function byPosition(a: DayLine, b: DayLine): number {
   return (
     (a.fromDate ?? '').localeCompare(b.fromDate ?? '') ||
@@ -167,8 +184,10 @@ export function buildRows(dayLines: readonly DayLine[], context: DayContext): Ro
   const rows: Array<Row & { first: DayLine }> = []
   const priced = new Map<string, DayLine[]>()
   const places = new Map<string, DayLine[]>()
+  const dayDate = dayLines.map((l) => l.fromDate).filter((d): d is string => Boolean(d)).sort()[0] ?? null
+  const position = positionIn(dayDate)
 
-  for (const line of [...dayLines].sort(byPosition)) {
+  for (const line of [...dayLines].sort(position)) {
     const kind = kindOf(line.recordTypeName)
     if (PRICED_KINDS.includes(kind)) {
       const key = line.choiceId ?? line.id
@@ -204,7 +223,7 @@ export function buildRows(dayLines: readonly DayLine[], context: DayContext): Ro
       lines: [included, ...alternatives],
       label: lineLabel(included),
       status: isTbd(included) ? { kind: 'tbd' } : { kind: 'included', alternatives: alternatives.length },
-      first: [...members].sort(byPosition)[0],
+      first: [...members].sort(position)[0],
     })
   }
 
@@ -228,7 +247,7 @@ export function buildRows(dayLines: readonly DayLine[], context: DayContext): Ro
     })
   }
 
-  return rows.sort((a, b) => byPosition(a.first, b.first)).map(({ first: _first, ...row }) => row)
+  return rows.sort((a, b) => position(a.first, b.first)).map(({ first: _first, ...row }) => row)
 }
 
 export function rowNeedsAttention(row: Row): boolean {
@@ -317,4 +336,21 @@ export function daysWithPlace(lines: readonly DayLine[], placeId: string): numbe
     .filter((line) => line.day !== null && (line.activityId === placeId || line.supplierId === placeId))
     .map((line) => line.day as number)
   return [...new Set(days)].sort((a, b) => a - b)
+}
+/**
+ * Where a dragged row lands: just above or just below the row it was dropped on, as the drop
+ * line showed. (reorderKeys always lands above, which made dragging down feel off by one.)
+ */
+export function placeKey(keys: readonly string[], dragged: string, target: string, position: 'before' | 'after'): string[] {
+  if (dragged === target || !keys.includes(dragged) || !keys.includes(target)) return [...keys]
+  const rest = keys.filter((key) => key !== dragged)
+  rest.splice(rest.indexOf(target) + (position === 'after' ? 1 : 0), 0, dragged)
+  return rest
+}
+
+/** Rows in a pending order (an optimistic move still saving); rows it does not name keep their place at the end. */
+export function inOrder<T extends { key: string }>(rows: readonly T[], keys: readonly string[] | null): T[] {
+  if (!keys) return [...rows]
+  const rank = new Map(keys.map((key, index) => [key, index]))
+  return [...rows].sort((a, b) => (rank.get(a.key) ?? keys.length) - (rank.get(b.key) ?? keys.length))
 }

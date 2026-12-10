@@ -4,7 +4,7 @@ import { getBookingDetail, listMyWork, listResearchQueue, loadTeamLoad, type Boo
 import { teamLoad } from '@/lib/team-load'
 import { loadConfig } from '@/lib/salesforce/config'
 import { rollUpTravelerFlags, type RaisedTravelerFlag } from '@/lib/traveler-flags'
-import { loadTravelerFlagConfig, loadTravelersForFlags } from '@/lib/salesforce/traveler-flags'
+import { loadTravelerFlagConfig, loadTravelersForFlagsMany } from '@/lib/salesforce/traveler-flags'
 import { strings } from '@/lib/i18n'
 import { WorkList } from './work-list'
 
@@ -28,22 +28,16 @@ export default async function MyWorkPage() {
     session.can.reassign ? loadTeamLoad(client) : Promise.resolve(null),
   ])
 
-  // The queue spans trips, so flags are rolled up once per trip and shared by its cards.
-  // One query per distinct trip rather than per booking - a queue of 40 bookings is usually
-  // a handful of trips.
+  // The queue spans trips, so flags are rolled up once per trip and shared by its rows.
+  // Two queries for all trips together, to keep Cloudflare's subrequest budget.
   const tripIds = [...new Set([...bookings, ...research].map((b) => b.tripId).filter(Boolean))] as string[]
+  const people = await loadTravelersForFlagsMany(client, tripIds)
   const flagsByTrip: Record<string, RaisedTravelerFlag[]> = {}
-  await Promise.all(
-    tripIds.map(async (tripId) => {
-      const people = await loadTravelersForFlags(client, tripId)
-      flagsByTrip[tripId] = rollUpTravelerFlags(people.travelers, people.trip, flagConfig)
-    }),
-  )
+  for (const [tripId, p] of Object.entries(people)) flagsByTrip[tripId] = rollUpTravelerFlags(p.travelers, p.trip, flagConfig)
 
-  // Pre-load the drawer records so opening one is instant. Safe because a queue is a
-  // working list, not a report — if it ever grows past a few dozen the drawer should
-  // fetch on demand instead.
-  const visible = [...bookings, ...research].slice(0, 50)
+  // Pre-load the first drawers so opening one is instant; the rest load on click
+  // (loadBookingDetail). Capped to stay under Cloudflare's 50 subrequests per request.
+  const visible = [...bookings, ...research].slice(0, 35)
   const details: Record<string, BookingDetail> = {}
   for (const detail of await Promise.all(visible.map((b) => getBookingDetail(client, b.id)))) {
     if (detail) details[detail.id] = detail

@@ -159,3 +159,32 @@ describe('drag and drop helpers', () => {
     expect(buildRows([late, early], { glutenFree: false }).map((r) => r.kind)).toEqual(['car', 'rail'])
   })
 })
+describe('drop position', () => {
+  it('lands above or below the target, as the drop line shows', async () => {
+    const { placeKey } = await import('./day-view')
+    expect(placeKey(['a', 'b', 'c', 'd'], 'a', 'c', 'after')).toEqual(['b', 'c', 'a', 'd'])
+    expect(placeKey(['a', 'b', 'c', 'd'], 'a', 'c', 'before')).toEqual(['b', 'a', 'c', 'd'])
+    expect(placeKey(['a', 'b', 'c', 'd'], 'd', 'a', 'before')).toEqual(['d', 'a', 'b', 'c'])
+    expect(placeKey(['a', 'b'], 'a', 'a', 'after')).toEqual(['a', 'b'])
+  })
+
+  it('shows rows in a pending order, unknown rows last', async () => {
+    const { inOrder } = await import('./day-view')
+    const rows = [{ key: 'a' }, { key: 'b' }, { key: 'c' }]
+    expect(inOrder(rows, ['c', 'a']).map((r) => r.key)).toEqual(['c', 'a', 'b'])
+    expect(inOrder(rows, null).map((r) => r.key)).toEqual(['a', 'b', 'c'])
+  })
+})
+describe('saved order wins over a missing date', () => {
+  it('puts a dated hotel where its Order says, not always last', () => {
+    const rows = buildRows(
+      [
+        line('Accommodation', { id: 'a1', order: 3, fromDate: '2027-09-01' }),
+        line('Dinner Reservation', { id: 'd1', order: 4, fromDate: null }),
+        line('Excursion', { id: 'e1', order: 2, fromDate: null }),
+      ],
+      { glutenFree: false },
+    )
+    expect(rows.map((r) => r.kind)).toEqual(['tour', 'stay', 'dinner'])
+  })
+})

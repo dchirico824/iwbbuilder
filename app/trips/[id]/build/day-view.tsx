@@ -10,7 +10,9 @@ import {
   buildOutline,
   buildRows,
   daysWithPlace,
+  inOrder,
   lineLabel,
+  placeKey,
   reorderKeys,
   rowTime,
   timeBetween,
@@ -41,6 +43,7 @@ import {
   libraryFor,
   moveRow,
   removeRow,
+  addCityRecommendations,
   reorderDayRows,
   savePlaces,
   saveRail,
@@ -107,6 +110,10 @@ export function DayView({ tripId, lines, departureDate, glutenFree, travelerFlag
   const firstBusy = days.find((d) => d.day > 1 && d.lineCount > 0)?.day ?? 1
   const [selected, setSelected] = useState(firstBusy)
   const [panel, setPanel] = useState<Panel | null>(null)
+  // A move shown at once while it saves in the background (Derek: drag-and-drop felt slow).
+  // Cleared when fresh lines arrive from Salesforce, or put back if the save fails.
+  const [pending, setPending] = useState<{ day: number; keys: string[] } | null>(null)
+  useEffect(() => setPending(null), [lines])
   // Saves show the shared working overlay and toasts (components/working.tsx).
   const working = useWorking()
   const busy = working.busy
@@ -116,7 +123,7 @@ export function DayView({ tripId, lines, departureDate, glutenFree, travelerFlag
 
   const summary = days.find((d) => d.day === selected) ?? days[0]
   const dayLines = lines.filter((line) => line.day === selected)
-  const rows = buildRows(dayLines, context)
+  const rows = inOrder(buildRows(dayLines, context), pending?.day === selected ? pending.keys : null)
   const maxDay = Math.max(1, ...days.map((d) => d.day))
 
   const slotFor = (kind: RowKind, row: Row | null, day = selected): Slot => {
@@ -151,6 +158,34 @@ export function DayView({ tripId, lines, departureDate, glutenFree, travelerFlag
         router.refresh()
       }
     })
+  }
+
+  /**
+   * Reorder a day's rows optimistically: the list changes at once, the save runs in the
+   * background (no overlay), a toast confirms, and a failure puts the old order back.
+   */
+  function reorder(ordered: Row[], then?: () => Promise<EditResult>) {
+    const day = selected
+    setPending({ day, keys: ordered.map((r) => r.key) })
+    const started = performance.now()
+    void (async () => {
+      try {
+        let result = await reorderDayRows(tripId, ordered.map((r) => r.lineIds))
+        if (result.ok && then) result = await then()
+        console.info(`[build] order saved in ${Math.round(performance.now() - started)} ms`)
+        if (result.ok) {
+          working.toast(t.orderSaved)
+          router.refresh()
+        } else {
+          setPending(null)
+          working.toast(`${t.failed} (${result.error})`, 'error')
+        }
+      } catch (thrown) {
+        setPending(null)
+        working.toast(`${t.failed} (${thrown instanceof Error ? thrown.message : String(thrown)})`, 'error')
+        router.refresh()
+      }
+    })()
   }
 
   function addFromMenu(choice: string) {
@@ -209,6 +244,18 @@ export function DayView({ tripId, lines, departureDate, glutenFree, travelerFlag
     event.stopPropagation()
     setDropTarget(id)
   }
+  // Over a row: the top half drops above it, the bottom half below; the drop line shows which.
+  const dropPosition = (event: React.DragEvent): 'before' | 'after' => {
+    const box = (event.currentTarget as HTMLElement).getBoundingClientRect()
+    return event.clientY < box.top + box.height / 2 ? 'before' : 'after'
+  }
+  const allowDropOnRow = (key: string) => (event: React.DragEvent) => {
+    if (!event.dataTransfer.types.includes(DRAG_TYPE)) return
+    event.preventDefault()
+    event.stopPropagation()
+    const id = `row-${key}:${dropPosition(event)}`
+    if (dropTarget !== id) setDropTarget(id)
+  }
 
   function dropOnDay(event: React.DragEvent, day: number) {
     event.preventDefault()
@@ -233,18 +280,15 @@ export function DayView({ tripId, lines, departureDate, glutenFree, travelerFlag
       if (row) run(() => moveRow(tripId, row.lineIds, selected))
       return
     }
-    const keys = reorderKeys(rows.map((r) => r.key), dragged.key, target.key)
+    const keys = placeKey(rows.map((r) => r.key), dragged.key, target.key, dropPosition(event))
+    if (keys.join() === rows.map((r) => r.key).join()) return
     const byKey = new Map(rows.map((r) => [r.key, r]))
     const ordered = keys.map((key) => byKey.get(key)!)
     const moved = byKey.get(dragged.key)!
     const index = ordered.indexOf(moved)
     // A timed row (train, transfer with a time) gets a time that fits its new neighbours.
     const time = rowTime(moved) ? timeBetween(ordered.slice(0, index).map(rowTime).filter(Boolean).pop() ?? null, ordered.slice(index + 1).map(rowTime).find(Boolean) ?? null) : null
-    run(async () => {
-      const result = await reorderDayRows(tripId, ordered.map((r) => r.lineIds))
-      if (!result.ok || !time || time === rowTime(moved)) return result
-      return setRowTime(tripId, moved.lineIds, time)
-    })
+    reorder(ordered, time && time !== rowTime(moved) ? () => setRowTime(tripId, moved.lineIds, time) : undefined)
   }
 
   const panelRow = panel
@@ -329,14 +373,26 @@ export function DayView({ tripId, lines, departureDate, glutenFree, travelerFlag
                 event.dataTransfer.setData(DRAG_TYPE, JSON.stringify({ type: 'row', key: row.key, day: selected }))
                 event.dataTransfer.effectAllowed = 'move'
               }}
-              onDragOver={allowDrop(`row-${row.key}`)}
+              onDragOver={allowDropOnRow(row.key)}
               onDragLeave={() => setDropTarget(null)}
               onDrop={(event) => dropOnRow(event, row)}
               title={t.dragHint}
+              className="relative"
             >
+              {(dropTarget === `row-${row.key}:before` || dropTarget === `row-${row.key}:after`) && (
+                <span
+                  aria-hidden
+                  className={`pointer-events-none absolute inset-x-0 z-10 flex items-center ${
+                    dropTarget.endsWith(':before') ? '-top-[7px]' : '-bottom-[7px]'
+                  }`}
+                >
+                  <span className="h-2.5 w-2.5 rounded-full border-2 border-iwb-apricot bg-white" />
+                  <span className="h-[3px] flex-1 rounded bg-iwb-apricot" />
+                </span>
+              )}
               <div
                 className={`flex cursor-grab items-center gap-3 rounded-2xl border bg-iwb-canvas/60 px-3 py-2 hover:border-iwb-apricot ${
-                  dropTarget === `row-${row.key}` ? 'border-iwb-apricot ring-2 ring-iwb-apricot' : 'border-iwb-sand'
+                  dropTarget?.startsWith(`row-${row.key}:`) ? 'border-iwb-apricot' : 'border-iwb-sand'
                 }`}
               >
                 <button
@@ -347,6 +403,15 @@ export function DayView({ tripId, lines, departureDate, glutenFree, travelerFlag
                   <span className={`w-16 shrink-0 rounded-lg py-1 text-center text-[10px] font-semibold tracking-wide ${TILE_COLOURS[row.kind]}`}>
                     {t.tiles[row.kind]}
                   </span>
+                  {(row.included ?? row.lines[0])?.imageUrl && (
+                    // eslint-disable-next-line @next/next/no-img-element -- proxied Salesforce File, not a static asset
+                    <img
+                      src={(row.included ?? row.lines[0])!.imageUrl!}
+                      alt=""
+                      loading="lazy"
+                      className="h-10 w-14 shrink-0 rounded-lg object-cover"
+                    />
+                  )}
                   <span className="min-w-0 flex-1">
                     <span className="flex min-w-0 items-center gap-2">
                       <span className="truncate text-sm font-semibold text-iwb-green">
@@ -421,6 +486,7 @@ export function DayView({ tripId, lines, departureDate, glutenFree, travelerFlag
         busy={busy}
         dragType={DRAG_TYPE}
         onAdd={(kind, place, cityId) => addPlaceToDay(kind, place, cityId, selected)}
+        onAddBundle={(cityId) => run(() => addCityRecommendations(tripId, cityId, selected))}
       />
 
       {panel && (
@@ -436,6 +502,7 @@ export function DayView({ tripId, lines, departureDate, glutenFree, travelerFlag
           cities={cities}
           glutenFree={glutenFree}
           travelerFlags={travelerFlags}
+          onReorder={reorder}
           callNotes={callNotes}
           busy={busy}
           run={run}
@@ -541,6 +608,8 @@ interface PanelProps {
   cities: Array<{ id: string; name: string }>
   glutenFree: boolean
   travelerFlags: RaisedTravelerFlag[]
+  /** Optimistic reorder (DayView.reorder): Move up/down shows at once and saves in the background. */
+  onReorder: (ordered: Row[]) => void
   callNotes: string
   busy: boolean
   run: (action: () => Promise<EditResult>, after?: (result: EditResult & { ok: true }) => void) => void
@@ -548,7 +617,7 @@ interface PanelProps {
   onClose: () => void
 }
 
-function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree, travelerFlags, callNotes, busy, run, onAnchor, onClose }: PanelProps) {
+function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree, travelerFlags, onReorder, callNotes, busy, run, onAnchor, onClose }: PanelProps) {
   const t = strings().dayView
   const p = t.panel
   const kind = row?.kind ?? panel.kind
@@ -687,9 +756,9 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
     if (rowIndex < 0) return
     const target = rowIndex + by
     if (target < 0 || target >= rows.length) return
-    const order = rows.map((r) => r.lineIds)
+    const order = [...rows]
     ;[order[rowIndex], order[target]] = [order[target], order[rowIndex]]
-    run(() => reorderDayRows(tripId, order))
+    onReorder(order)
   }
 
   function apply() {
@@ -746,6 +815,25 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
       </header>
 
       <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4 text-sm">
+        {(first?.imageUrl || first?.mapUrl) && (
+          <section className="space-y-2">
+            {first?.imageUrl && (
+              // eslint-disable-next-line @next/next/no-img-element -- proxied Salesforce File
+              <img src={first.imageUrl} alt={first.supplierName ?? first.activityName ?? ''} className="h-40 w-full rounded-2xl object-cover" />
+            )}
+            {first?.mapUrl && (
+              <a
+                href={first.mapUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-sm text-iwb-green underline underline-offset-2 hover:text-iwb-apricot"
+              >
+                <span aria-hidden>📍</span>
+                {p.openMap}
+              </a>
+            )}
+          </section>
+        )}
         {flagsForLine(travelerFlags, row?.recordTypeName ?? panel.recordTypeName).length > 0 && (
           <section aria-label={strings().travelerFlags.label}>
             <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-iwb-charcoal/70">{strings().travelerFlags.forThisLine}</h3>
@@ -1293,6 +1381,7 @@ function CityPicks({
   busy,
   dragType,
   onAdd,
+  onAddBundle,
 }: {
   lines: DayLine[]
   day: number
@@ -1303,6 +1392,8 @@ function CityPicks({
   busy: boolean
   dragType: string
   onAdd: (kind: RowKind, place: LibraryPlace, cityId: string) => void
+  /** Add the city's whole recommendation bundle (Salesforce: IWBCityRecommendations). */
+  onAddBundle: (cityId: string) => void
 }) {
   const t = strings().dayView
   const [cityId, setCityId] = useState(defaultCity ?? '')
@@ -1342,6 +1433,17 @@ function CityPicks({
           </option>
         ))}
       </select>
+      {cityId && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => onAddBundle(cityId)}
+          className="mt-2 w-full rounded-full border border-iwb-green px-3 py-1.5 text-sm text-iwb-green hover:bg-iwb-green hover:text-iwb-canvas disabled:opacity-50"
+        >
+          {t.picks.addBundle(cities.find((c) => c.id === cityId)?.name ?? '')}
+        </button>
+      )}
+      {cityId && <p className="mt-1 text-xs text-iwb-charcoal/60">{t.picks.addBundleHint}</p>}
       <div className="mt-3 flex flex-wrap gap-1">
         {PICK_KINDS.map((value) => (
           <button

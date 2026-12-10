@@ -433,3 +433,10 @@ Newark (EWR) · United Airlines UA19". Code: `lib/line-transport.ts` (tested), `
   ("Malpensa (MXP)" and "Milan Malpensa (MXP)"); the picker lists both, with the IATA code.
 - Also: Apply no longer re-saves a line's client title/text unless it was edited (re-saving turned its HTML
   into plain paragraphs), so editing transport or notes can't change the client's text.
+## Derek's review items (Dec 10 2026)
+
+- **My Work trip filter:** a Trip picker beside the status chips; the stat cards follow it. Drawers past the first 35 rows load on click (`loadBookingDetail`), so long queues stay within Cloudflare's subrequest limit.
+- **Drag and drop:** the row moves at once and saves in the background, with a toast when done; a failed save puts the old order back. A drop line shows whether the row lands above or below. Only lines whose Order changes are written. Lines with no From date count as on the day's date, so a hotel no longer always sorts last and saved moves stick. Move up and Move down in the line panel work the same way.
+- **Photos and maps:** each line shows the first Sugati Supplier Booking Image, the same images the digital itinerary uses. They are Salesforce Files, served through `/api/line-image/[id]` as the signed-in user. The Maps link uses the activity's Google Maps URL, else its coordinates, else the supplier's, else a search on name and address. Both appear in Build and Preview.
+- **City recommendations:** "+ Add all {city} recommendations" in City picks calls the invocable Apex `IWBCityRecommendations`. It creates the same Recommendation lines as the pilot `IWB_Add_City_Recommendations` flow, from `IWB_City_Bundle_Item__mdt` in bundle order. A place already on the trip is skipped, so pressing twice adds nothing, and a place listed under two categories is added once. `IWB_Recommendation_Rows_Park_On_Day_1` parks the lines on day 1. The pilot flow is unchanged.
+- **Hotel options:** open the stay row; in the panel's Library, "+ Client option" adds that hotel as another option. Dropping a hotel from City picks onto the stay row does the same. Option 1 stays the included one (#15) and option prices stay internal (#16).
