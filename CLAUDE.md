@@ -11,7 +11,7 @@ One web app for Italy With Bella staff: the **task app** (Italian team booking q
 | 3 | Salesforce access: Worker maps the Google email → Salesforce user and acts as that user via **JWT bearer** (External Client App "IWB Team App") |
 | 4 | **Business rules live in Salesforce** (Flows, validation rules). The app is screens only — no due-date math, assignment or gating logic in the app |
 | 5 | Italian version: yes. Every UI string goes through i18n from day one (EN first, IT later) |
-| 6 | Pricing, invoices, Stripe stay in Sugati. The app writes lines; it does not compute prices |
+| 6 | Invoices and Stripe stay in Sugati. **Pricing (changed Dec 10 2026, Peter):** the Pricing tab writes one Manual Supplier Cost per line (cost, qty, markup, currency) and that cost's figures the way Sugati's planner does; Sugati totals the line and the trip. Costs never reach client output. See `docs/pricing.md` |
 
 ## Stack
 
@@ -46,6 +46,7 @@ One web app for Italy With Bella staff: the **task app** (Italian team booking q
 | `docs/build-plan.md` | Phases 0–5, "done when" for each — **start here** |
 | `docs/spec-tasks.md` | Task app: stages, due-date rules, assignment, gaps from the 12/1 meeting |
 | `docs/spec-trip-builder.md` | Trip Builder design + decisions |
+| `docs/pricing.md` | Pricing tab: how costs, markup, exchange rates and Sugati's totals fit |
 | `docs/roles.md` | Roles → views → what each role sees |
 | `docs/salesforce-auth.md` | External Client App + JWT setup |
 | `docs/spec-workspace.md` | My Workspace homepage: views, next-step rules, proposed stage mapping |

@@ -49,6 +49,7 @@ export default async function TripLayout({
     { href: `/trips/${id}/bookings`, label: t.trip.tabs.bookings },
     { href: `/trips/${id}/checklist`, label: t.trip.tabs.checklist },
     { href: `/trips/${id}/travelers`, label: t.trip.tabs.travelers },
+    ...(session.can.seePricing ? [{ href: `/trips/${id}/pricing`, label: t.trip.tabs.pricing }] : []),
     { href: `/trips/${id}/preview`, label: t.trip.tabs.preview },
   ]
 
