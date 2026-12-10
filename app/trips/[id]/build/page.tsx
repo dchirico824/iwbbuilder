@@ -15,11 +15,15 @@ export const dynamic = 'force-dynamic'
 
 export default async function BuildPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>
+  /** From Preview's "Edit in Build": open this day, with this line's panel. */
+  searchParams: Promise<{ day?: string; line?: string }>
 }) {
   const session = await getSession()
   const { id } = await params
+  const { day: dayParam, line: lineParam } = await searchParams
 
   const client = session.sf
   const [lines, cities] = await Promise.all([loadDayLines(client, id), listCities(client)])
@@ -60,6 +64,8 @@ export default async function BuildPage({
       departureDate={trip?.departureDate ?? null}
       glutenFree={hasGlutenFree(flags)}
       travelerFlags={flags}
+      initialDay={Number(dayParam) || undefined}
+      initialLine={lineParam && /^[a-zA-Z0-9]{15,18}$/.test(lineParam) ? lineParam : undefined}
       cities={cities}
       callNotes={[enquiry.enquiryNote, enquiry.description].filter(Boolean).join('\n')}
       canClear={session.can.build && Boolean(trip?.name.startsWith('TEST-'))}

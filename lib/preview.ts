@@ -19,10 +19,10 @@ export interface PreviewPlace {
 }
 
 export type PreviewItem =
-  | { type: 'main'; kind: RowKind; title: string; html: string | null; alternatives: string[]; imageUrl?: string | null; mapUrl?: string | null; time?: string | null }
-  | { type: 'ideas'; kind: RowKind; city: string | null; places: PreviewPlace[] }
-  | { type: 'travel'; kind: RowKind; title: string; time: string | null; html: string | null }
-  | { type: 'note'; kind: RowKind; title: string; html: string | null; time?: string | null }
+  | { type: 'main'; kind: RowKind; title: string; html: string | null; alternatives: string[]; imageUrl?: string | null; mapUrl?: string | null; time?: string | null; lineId?: string }
+  | { type: 'ideas'; kind: RowKind; city: string | null; places: PreviewPlace[]; lineId?: string }
+  | { type: 'travel'; kind: RowKind; title: string; time: string | null; html: string | null; lineId?: string }
+  | { type: 'note'; kind: RowKind; title: string; html: string | null; time?: string | null; lineId?: string }
 
 export interface PreviewDay {
   day: number
@@ -107,11 +107,12 @@ export function buildPreview(lines: readonly PreviewLine[]): PreviewDay[] {
             ...(included.imageUrl ? { imageUrl: included.imageUrl } : {}),
             ...(included.mapUrl ? { mapUrl: included.mapUrl } : {}),
             ...withTime(included),
+            lineId: included.id,
           })
         } else if (PLACE_KINDS.includes(row.kind)) {
           // Lines without a place (a template's generic "Lunch is your choice…") keep their text.
           for (const line of rowLines.filter((l) => !l.activityId || !l.activityTags)) {
-            items.push({ type: 'note', kind: row.kind, title: lineLabel(line), html: textOf(line), ...withTime(line) })
+            items.push({ type: 'note', kind: row.kind, title: lineLabel(line), html: textOf(line), ...withTime(line), lineId: line.id })
           }
           const places = rowLines.filter((l) => l.activityId && l.activityTags)
           const byCity = new Map<string, PreviewLine[]>()
@@ -124,15 +125,16 @@ export function buildPreview(lines: readonly PreviewLine[]): PreviewDay[] {
               type: 'ideas',
               kind: row.kind,
               city: city || null,
+              lineId: cityLines[0]?.id,
               places: cityLines.map((l) => ({ name: l.activityName ?? lineLabel(l), neighborhood: l.activityNeighborhood, ...(l.mapUrl ? { mapUrl: l.mapUrl } : {}) })),
             })
           }
         } else if (row.kind === 'rail' || row.kind === 'travel') {
           const line = rowLines[0]
-          items.push({ type: 'travel', kind: row.kind, title: lineLabel(line), time: timeRange(line), html: textOf(line) })
+          items.push({ type: 'travel', kind: row.kind, title: lineLabel(line), time: timeRange(line), html: textOf(line), lineId: line.id })
         } else {
           const line = rowLines[0]
-          items.push({ type: 'note', kind: row.kind, title: lineLabel(line), html: textOf(line), ...withTime(line) })
+          items.push({ type: 'note', kind: row.kind, title: lineLabel(line), html: textOf(line), ...withTime(line), lineId: line.id })
         }
       }
       const date = dayLines.find((l) => l.fromDate)?.fromDate ?? null

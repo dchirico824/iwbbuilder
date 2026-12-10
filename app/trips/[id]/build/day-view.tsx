@@ -11,6 +11,7 @@ import {
   buildRows,
   daysWithPlace,
   inOrder,
+  kindOf,
   lineLabel,
   placeKey,
   reorderKeys,
@@ -65,6 +66,10 @@ interface Props {
   glutenFree: boolean
   /** Traveller flags rolled up for the trip; each line shows those that apply to its record type. */
   travelerFlags?: RaisedTravelerFlag[]
+  /** Open on this day (Preview → Build). */
+  initialDay?: number
+  /** Open this line's panel (Preview → Build). */
+  initialLine?: string
   cities: Array<{ id: string; name: string }>
   /** Enquiry call notes, for the library's "From the call" filter. */
   callNotes: string
@@ -101,15 +106,22 @@ const toHtml = (text: string) =>
     .map((para) => `<p>${para.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br>')}</p>`)
     .join('')
 
-export function DayView({ tripId, lines, departureDate, glutenFree, travelerFlags = [], cities, callNotes, canClear = false }: Props) {
+export function DayView({ tripId, lines, departureDate, glutenFree, travelerFlags = [], initialDay, initialLine, cities, callNotes, canClear = false }: Props) {
   const t = strings().dayView
   const router = useRouter()
   const context = { glutenFree }
   const outline = useMemo(() => buildOutline(lines, departureDate, context), [lines, departureDate, glutenFree]) // eslint-disable-line react-hooks/exhaustive-deps
   const days = outline.flatMap((group) => group.days)
   const firstBusy = days.find((d) => d.day > 1 && d.lineCount > 0)?.day ?? 1
-  const [selected, setSelected] = useState(firstBusy)
-  const [panel, setPanel] = useState<Panel | null>(null)
+  const linked = initialLine ? lines.find((line) => line.id === initialLine) ?? null : null
+  const [selected, setSelected] = useState(
+    linked?.day ?? (initialDay && days.some((d) => d.day === initialDay) ? initialDay : firstBusy),
+  )
+  const [panel, setPanel] = useState<Panel | null>(() =>
+    linked && linked.day !== null
+      ? { anchor: linked.id, day: linked.day, kind: kindOf(linked.recordTypeName), recordTypeName: linked.recordTypeName }
+      : null,
+  )
   // A move shown at once while it saves in the background (Derek: drag-and-drop felt slow).
   // Cleared when fresh lines arrive from Salesforce, or put back if the save fails.
   const [pending, setPending] = useState<{ day: number; keys: string[] } | null>(null)

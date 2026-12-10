@@ -1,3 +1,4 @@
+import Link from 'next/link'
 import { getSession } from '@/lib/auth/session'
 import { loadPreviewLines } from '@/lib/salesforce/day-lines'
 import { getTripHeader, listTravellers } from '@/lib/salesforce/trip'
@@ -57,7 +58,7 @@ export default async function PreviewPage({ params }: { params: Promise<{ id: st
           </div>
           <div className="space-y-3 border-l border-iwb-sand pl-5">
             {day.items.map((item, index) => (
-              <Item key={index} item={item} />
+              <Item key={index} item={item} editHref={item.lineId ? `/trips/${id}/build?day=${day.day}&line=${item.lineId}` : null} />
             ))}
           </div>
         </section>
@@ -118,11 +119,25 @@ function formatDate(iso: string): string {
   })
 }
 
-function Item({ item }: { item: PreviewItem }) {
+/** Staff-only shortcut from a Preview item to the same item in Build, its panel open. */
+function EditLink({ href }: { href: string | null }) {
+  if (!href) return null
+  return (
+    <Link
+      href={href as never}
+      className="float-right ml-3 rounded-full border border-iwb-sand bg-white px-2.5 py-0.5 font-sans text-xs text-iwb-green hover:border-iwb-apricot"
+    >
+      ✎ {strings().preview.editInBuild}
+    </Link>
+  )
+}
+
+function Item({ item, editHref = null }: { item: PreviewItem; editHref?: string | null }) {
   const t = strings().preview
   if (item.type === 'ideas') {
     return (
       <article className="rounded-2xl bg-iwb-canvas px-5 py-4">
+        <EditLink href={editHref} />
         <h3 className="font-display text-sm text-iwb-green">{t.ideas(item.kind, item.city)}</h3>
         <ul className="mt-2 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
           {item.places.map((place, index) => (
@@ -148,6 +163,7 @@ function Item({ item }: { item: PreviewItem }) {
         <img src={item.imageUrl} alt="" loading="lazy" className="mb-3 h-48 w-full rounded-xl object-cover" />
       )}
       <h3 className="font-display text-base text-iwb-green">
+        <EditLink href={editHref} />
         {item.title}
         {item.time && <span className="ml-2 font-sans text-sm text-iwb-charcoal/70">{clockRange(item.time)}</span>}
       </h3>

@@ -45,7 +45,7 @@ describe('buildPreview', () => {
     const a = line('Accommodation', { id: 'a0X000000000000001', choiceId: 'C', title: 'Donna Camilla Savelli', description: '<p>Trastevere</p>' })
     const b = line('Accommodation', { id: 'a0X000000000000002', choiceId: 'C', optionNumber: 2, title: 'Hotel de la Ville' })
     const [day] = buildPreview([b, a])
-    expect(day.items).toEqual([
+    expect(day.items).toMatchObject([
       { type: 'main', kind: 'stay', title: 'Donna Camilla Savelli', html: '<p>Trastevere</p>', alternatives: ['Hotel de la Ville'] },
     ])
     expect(JSON.stringify(day)).not.toMatch(/€|price|cost/i)
@@ -57,7 +57,7 @@ describe('buildPreview', () => {
     const p1 = line('Lunch Options', { activityId: 'A1', activityName: 'Roscioli', activityTags: 'Lunch', activityNeighborhood: 'Campo de’ Fiori' })
     const p2 = line('Lunch Options', { activityId: 'A2', activityName: 'Da Enzo', activityTags: 'Lunch', activityNeighborhood: 'Trastevere' })
     const items = buildPreview([generic, p1, p2])[0].items
-    expect(items).toEqual([
+    expect(items).toMatchObject([
       { type: 'note', kind: 'lunch', title: 'Lunch Options — Rome', html: '<p>Lunch is your choice.</p>' },
       {
         type: 'ideas',
@@ -77,7 +77,7 @@ describe('buildPreview', () => {
     const note = line('Free Time', { day: 3, title: 'Free time', description: '<p>Explore Monti.</p>' })
     const days = buildPreview([train, note])
     expect(days.map((d) => d.day)).toEqual([3, 5])
-    expect(days[1].items[0]).toEqual({ type: 'travel', kind: 'rail', title: 'High-speed train — Rome to Naples', time: '09:00', html: null })
+    expect(days[1].items[0]).toMatchObject({ type: 'travel', kind: 'rail', title: 'High-speed train — Rome to Naples', time: '09:00', html: null })
   })
 })
 

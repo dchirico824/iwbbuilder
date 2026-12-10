@@ -411,6 +411,7 @@ export const en = {
     emptyHint: 'Lay the days out on the Build tab, and the day-by-day itinerary appears here.',
     emptyOnlyRecommendations: 'This trip has only recommendations so far (below). The day-by-day itinerary appears once the days are built on the Build tab.',
     recommendationsTitle: 'Recommendations',
+    editInBuild: 'Edit in Build',
     recommendationsHint: 'Shown to the client in its own section, not on a day.',
     moreIdeas: 'More ideas',
     ideas: (kind: string, city: string | null) => {
