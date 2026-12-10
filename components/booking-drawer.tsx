@@ -61,7 +61,13 @@ export function BookingDrawer({ booking, onClose }: { booking: BookingDetail; on
 
   const facts: Array<[string, string | null]> = [
     [t.booking.stage, current.stage],
-    [t.booking.dueDate, pending ? t.booking.saving : (current.dueDate ?? t.booking.noDueDate)],
+    // At Book the date is the Book by date; the rule it came from shows beside it (read-only).
+    [
+      current.stage === 'Book' ? t.booking.bookBy : t.booking.dueDate,
+      pending
+        ? t.booking.saving
+        : (current.dueDate ?? t.booking.noDueDate) + (current.stage === 'Book' && current.bookByRule ? ` · ${current.bookByRule}` : ''),
+    ],
     [t.booking.supplier, current.supplierName],
     [t.booking.serviceDate, current.serviceDate],
     [w.city, current.whereToGoName],

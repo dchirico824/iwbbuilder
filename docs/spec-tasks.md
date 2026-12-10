@@ -27,7 +27,7 @@ Due = done by. One definitive date per stage, set by rule.
 | Stage | Set by | Rule | Field |
 |---|---|---|---|
 | Research | Trip builder | "Need back by" when flagged | `Booking_Action_By__c` |
-| Book | Flow | Hotels: at signing. Trains: when sales open (~90 days out). Restaurants: per-restaurant window. Others: lane default | `Booking_Action_By__c` |
+| Book | Flow (v3, Dec 10 2026) | Dec 8 book-by rules from `IWB_Book_By_Rule__mdt` (see "Booking work at signing" below): hotels, rental cars, flights, trains at signing; restaurants 45 days before (or the supplier's window); car services a week after signing (at signing if departing within 120 days); experiences 2 days after signing; ferries 45 days before. Never earlier than today | `Booking_Action_By__c` |
 | Confirm | Flow | Service date − supplier confirm lead (default 30). Override per booking | Supplier `Confirm_Lead_Days__c` + booking `Confirm_Lead_Days_Override__c` — **both added Dec 8 2026**. `sugati__S_Booking_Confirmation__c` turned out to be a channel picklist (Both/Email/SMS), not a lead time, so it was not reusable |
 | Pay Deposit | Flow | Supplier payment terms; skip if none | `sugati__S_Payment_Terms_in_Days__c` |
 | Complete Payment | Flow / manual | Supplier terms; some drivers paid after service | `sugati__SB_Supplier_Payment_Due_Date__c` |
@@ -102,7 +102,7 @@ Everything else (bookings, checklist) starts at **Contract Signed**.
 
 ## D. Assignment (replaces Marianne's manual assigning)
 
-Lane table: component type × region → primary booker + backups. Assign at Contract Signed with section A dates. Checklist by role (see `roles.md`).
+**Changed Dec 10 2026 (Peter): capacity round robin.** At Contract Signed the whole trip goes to ONE Italian team booker, the active one with the most room left in `IWB_Booker__mdt` (see "Booking work at signing"). The region lane table stays in place, unused, for when regions and lanes are set. Checklist by role (see `roles.md`).
 
 ## E. Completion checks
 
@@ -325,3 +325,63 @@ After the task app prototype (`lib/my-work.ts`, tested; `app/my-work/work-list.t
   city, contact), a TBD note (Supplier Required To Book), the research note, the booking path as a stepper
   (click a step to move there), the pause states as chips, the note, final details. The due date stays
   read-only: the Flow sets it.
+## Booking work at signing (built Dec 10 2026)
+
+Peter's Dec 8 book-by rules, plus capacity round robin (decision cards Dec 10: "Capacity round robin", "Approve, and block TBD").
+
+**Apex `IWBBookingWork`** (triggers `IWBBookingWorkTrigger` on Opportunity, `IWBBookingLineTrigger` on Supplier Booking), tests `IWBBookingWorkTest`. Apex rather than a flow so lines save one by one: a line that fails stays as it was and the trip owner gets a Task; the trip's own save never fails. `IWB_Assign_Bookings_At_Contract_Signed` is switched off (`flowDefinitions` activeVersionNumber 0), its file kept.
+
+| Line at Contract Signed | Result |
+|---|---|
+| Bookable record type (the same list as `IWB_New_Booking_Row_Starts_at_Research`), real supplier, stage Research or blank | **Book** + the trip's booker, in one save, so the booker is set when the due date is |
+| No supplier, or a "… TBD" placeholder supplier | Stays in **Research** (filtered out before saving). The app flags it "Can't book: supplier TBD" |
+| Own Arrangement (record type `Own Arrangement` or the checkbox) | **Final Details**, no booker |
+| Not bookable, already past Research, or Cancelled | Untouched |
+
+- **One booker per trip**: the active `IWB_Booker__mdt` row with the most room (Capacity − open bookings, Book through Final Details); a tie goes to whoever holds fewer bookings overall, then by name. (A "least recently assigned" tie-break would need a field to remember it; fewer bookings overall evens out the same way.) Nobody active → `Lane_Fallback_Booker`. Over capacity still assigns, and shows on My Work's "Booking team load" for liaison/owner roles.
+- **Lines added after signing** (created, or given a real supplier, on a trip at Contract Signed / Booked) go to Book with the trip's booker, in a queued job a moment later (in the line's own save the due-date flow did not recalculate the Book date; verified). Exceptions: `Needs_Research__c` stays in Research; Own Arrangement → Final Details.
+- **Validation** `Supplier_Required_To_Book` now also blocks a "… TBD" supplier (name contains TBD) from Research → Book by hand. Backup of the old rule in `data/backups/`.
+- **Rental Car → Car Hire**: the 4 lane rows and the confirm-lead row said "Rental Car"; the record type is "Car Hire". Values fixed (row names unchanged).
+- The Research ladder in `IWB_New_Booking_Row_Starts_at_Research` is left alone, so **the Book dates no longer match it** (Research still uses Accommodation 90, Rail/Flights 60, …).
+- `IWB_Setting.Experience_Book_By_Days` is no longer the source of the experience rule: the 2 days live in the Excursion and Tour rows below.
+
+### Book by — `IWB_Book_By_Rule__mdt`
+
+Date = anchor + Offset Days, never earlier than today. S = the trip's Booking Date (stamped at Contract Signed), D = the line's From Date. No row → the old lead-day ladder.
+
+| Component (record type) | Anchor | Offset | Instant if departing within | Label |
+|---|---|---|---|---|
+| Accommodation | Signing | 0 | — | Hotels: at signing |
+| Car Hire | Signing | 0 | — | Rental cars: at signing |
+| Int Flight, Dom Flights | Signing | 0 | — | Flights: at signing |
+| Rail | Signing | 0 | — | Trains: at signing (fast trains) — open question 1 |
+| Dinner Reservation, Lunch Reservation | Service | −45 (a numeric supplier `BE_Booking_Lead_Time__c` replaces it) | — | Restaurants: 45 days before |
+| Private Road Transfer, Transfer, Private Speed Boat Transfer, Private Transfer with Excursion | Signing | +7 | 120 days → at signing | Car services: a week after signing |
+| Excursion, Tour | Signing | +2 | — | Experiences: 2 days after signing — open question 2 |
+| Ferry | Service | −45 | — | Ferries: 45 days before (to confirm) — open question 4 |
+
+### Bookers — `IWB_Booker__mdt`
+
+| Booker | Username | Active | Capacity |
+|---|---|---|---|
+| Daniela Cerboncini | daniela@italywithbella.com | ✓ | 40 |
+| Giulia Blangiforti | giulia@italywithbella.com | ✓ | 40 |
+| Leonardo Giuzio | leonardo@italywithbella.com | ✓ | 40 |
+| Lorenzo Santamaria | lorenzo@italywithbella.com | ✓ | 40 |
+| Valentina Bramardi | valentina@italywithbella.com | ✓ | 40 |
+
+`Handles__c` (booking types) is empty and not used yet: for when lanes and types come in.
+
+### Verified
+
+`node scripts/verify-book-by.mjs` on two new TEST- trips (one departing in 200 days with a line of every type plus a TBD, an Own Arrangement and a City Info line; one departing in 60 days): **59/59** — stage, book-by date and single booker per line, the trip save with the TBD line, the validation, a line added after signing, and the booker's My Work.
+
+### Open questions
+
+| # | Question | Owner |
+|---|---|---|
+| 1 | Regional vs fast trains: split `Rail`, or add a field? | Peter + IWB |
+| 2 | Experiences "1–2 days": after signing or before service? | Italian team |
+| 3 | Car services "7 days after invoice": invoice sent or invoice paid (= signing)? | Derek |
+| 4 | Ferry book-by rule | Italian team |
+| 5 | Real lane list (still placeholders; every city's `IWB_Region__c` is blank) — round robin is used meanwhile | IWB / Marianne |

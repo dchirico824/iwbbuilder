@@ -100,7 +100,11 @@ const EVALUATORS: Record<string, Evaluator> = {
   Unassigned_Booking(trip, bookings, rule, now) {
     const since = businessDaysSinceSigned(trip, now)
     if (since === null || since < rule.thresholdDays) return []
-    return bookings.filter((b) => b.stage && !b.assigneeId).map((b) => b.id)
+    // Research (a TBD supplier, flagged on the Bookings tab) and Final Details (client-booked,
+    // Own Arrangement) have no booker by design since IWBBookingWork (Dec 10 2026).
+    return bookings
+      .filter((b) => b.stage && !b.assigneeId && b.stage !== 'Research' && b.stage !== 'Final Details')
+      .map((b) => b.id)
   },
 
   Flight_Not_Booked(trip, bookings, rule, now) {

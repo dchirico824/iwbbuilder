@@ -45,4 +45,20 @@ export interface BookingDetail extends BookingSummary {
   toDate: string | null
   assigneeId: string | null
   whereToGoName: string | null
+  /** The Book by rule's label (IWB_Book_By_Rule__mdt), e.g. "Hotels: at signing". */
+  bookByRule: string | null
+}
+
+/** Trip stages after signing (IWBBookingWork's SIGNED_STAGES). */
+export const SIGNED_TRIP_STAGES = ['Contract Signed', 'Booked'] as const
+
+/**
+ * A line the automation leaves in Research at signing: no supplier, or a "... TBD" placeholder
+ * supplier (the same test as IWBBookingWork.isTbd and the Supplier_Required_To_Book rule). Display
+ * only: Salesforce decides; the app shows why a line didn't move.
+ */
+export function cantBookYet(line: { stage: string | null; supplierId: string | null; supplierName: string | null }, tripStage: string | null): boolean {
+  if (!tripStage || !(SIGNED_TRIP_STAGES as readonly string[]).includes(tripStage)) return false
+  if (line.stage !== 'Research') return false
+  return !line.supplierId || (line.supplierName ?? '').toUpperCase().includes('TBD')
 }

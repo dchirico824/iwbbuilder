@@ -14,6 +14,7 @@
 import { soqlString, type SalesforceClient } from './client'
 import { assertNoDueDateWrite, assertNoPriceFields } from './guards'
 import type { BookingDetail, BookingStage, BookingSummary } from './booking-types'
+import { OPEN_BOOKING_STAGES, type BookerRow } from '../team-load'
 
 export const SUPPLIER_BOOKING = 'sugati__Supplier_Booking__c'
 
@@ -86,11 +87,18 @@ export async function getBookingDetail(
   const [row] = await client.soql<Record<string, unknown>>(
     `SELECT ${SUMMARY_FIELDS}, Booking_Note__c, Supplier_Contact_Details__c,
             Final_Details_Draft__c, sugati__SB_To_Date__c, Booking_Assignee__c,
-            sugati__SB_Where_to_go__r.Name
+            sugati__SB_Where_to_go__r.Name, RecordType.Name
      FROM ${SUPPLIER_BOOKING}
      WHERE Id = ${soqlString(bookingId)}`,
   )
   if (!row) return null
+  // The Book by rule behind the due date (IWB_Book_By_Rule__mdt), shown read-only in the drawer.
+  const recordType = (row['RecordType'] as { Name?: string } | null)?.Name ?? null
+  const [rule] = recordType
+    ? await client.soql<{ Rule_Label__c: string | null }>(
+        `SELECT Rule_Label__c FROM IWB_Book_By_Rule__mdt WHERE Component_Type__c = ${soqlString(recordType)} LIMIT 1`,
+      )
+    : []
   const whereToGo = row['sugati__SB_Where_to_go__r'] as { Name?: string } | null
   return {
     ...toSummary(row),
@@ -100,6 +108,7 @@ export async function getBookingDetail(
     toDate: (row.sugati__SB_To_Date__c as string) ?? null,
     assigneeId: (row.Booking_Assignee__c as string) ?? null,
     whereToGoName: whereToGo?.Name ?? null,
+    bookByRule: rule?.Rule_Label__c ?? null,
   }
 }
 
@@ -143,4 +152,38 @@ export async function setBookingNote(
   note: string,
 ): Promise<void> {
   await write(client, bookingId, { Booking_Note__c: note })
+}
+
+/** The booking pool's load for the liaison view (lib/team-load.ts). Read-only. */
+export async function loadTeamLoad(client: SalesforceClient): Promise<{ bookers: BookerRow[]; openByUser: Record<string, number>; fallback: { name: string; open: number } | null }> {
+  const rows = await client.soql<{ MasterLabel: string; Username__c: string | null; Active__c: boolean; Capacity__c: number | null }>(
+    `SELECT MasterLabel, Username__c, Active__c, Capacity__c FROM IWB_Booker__mdt`,
+  )
+  const [fallbackSetting] = await client.soql<{ Value__c: string | null }>(
+    `SELECT Value__c FROM IWB_Setting__mdt WHERE DeveloperName = 'Lane_Fallback_Booker'`,
+  )
+  const usernames = [...rows.map((row) => row.Username__c), fallbackSetting?.Value__c].filter(Boolean) as string[]
+  const users = usernames.length
+    ? await client.soql<{ Id: string; Name: string; Username: string }>(
+        `SELECT Id, Name, Username FROM User WHERE Username IN (${usernames.map(soqlString).join(',')})`,
+      )
+    : []
+  const byUsername = new Map(users.map((u) => [u.Username.toLowerCase(), u]))
+  const counts = await client.soql<{ a: string; n: number }>(
+    `SELECT Booking_Assignee__c a, COUNT(Id) n FROM ${SUPPLIER_BOOKING}
+     WHERE Booking_Assignee__c != null AND Booking_Stage__c IN (${OPEN_BOOKING_STAGES.map(soqlString).join(',')})
+     GROUP BY Booking_Assignee__c`,
+  )
+  const openByUser = Object.fromEntries(counts.map((row) => [row.a, row.n]))
+  const fallbackUser = fallbackSetting?.Value__c ? byUsername.get(fallbackSetting.Value__c.toLowerCase()) : undefined
+  return {
+    bookers: rows.map((row) => ({
+      name: row.MasterLabel,
+      userId: row.Username__c ? (byUsername.get(row.Username__c.toLowerCase())?.Id ?? null) : null,
+      active: Boolean(row.Active__c),
+      capacity: row.Capacity__c ?? 0,
+    })),
+    openByUser,
+    fallback: fallbackUser ? { name: fallbackUser.Name, open: openByUser[fallbackUser.Id] ?? 0 } : null,
+  }
 }

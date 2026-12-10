@@ -9,6 +9,7 @@ import { rollUpTravelerFlags } from '@/lib/traveler-flags'
 import { loadTravelerFlagConfig, loadTravelersForFlags } from '@/lib/salesforce/traveler-flags'
 import { TravelerFlagRow } from '@/components/traveler-flag-row'
 import { ResearchToggle } from './research-toggle'
+import { cantBookYet } from '@/lib/salesforce/booking-types'
 
 export const dynamic = 'force-dynamic'
 
@@ -22,6 +23,8 @@ interface Row {
   sugati__SB_Day__c: number | null
   Needs_Research__c: boolean
   Booking_Assignee__c: string | null
+  sugati__SB_Supplier__c: string | null
+  sugati__SB_Supplier__r: { Name?: string } | null
 }
 
 /**
@@ -39,7 +42,7 @@ export default async function TripBookingsPage({ params }: { params: Promise<{ i
     client.soql<Row>(
       `SELECT Id, Name, Task_Title__c, Booking_Stage__c, Booking_Action_By__c,
               sugati__SB_Component_Name__c, sugati__SB_Day__c, Needs_Research__c,
-              Booking_Assignee__c
+              Booking_Assignee__c, sugati__SB_Supplier__c, sugati__SB_Supplier__r.Name
        FROM sugati__Supplier_Booking__c
        WHERE sugati__SB_Opportunity__c = ${soqlString(id)}
          AND Booking_Stage__c != null
@@ -105,6 +108,12 @@ export default async function TripBookingsPage({ params }: { params: Promise<{ i
                   )}
                   {row.Task_Title__c ?? row.Name}
                   <span className="ml-2 text-iwb-charcoal/50">{row.sugati__SB_Component_Name__c}</span>
+                  {cantBookYet(
+                    { stage: row.Booking_Stage__c, supplierId: row.sugati__SB_Supplier__c, supplierName: row.sugati__SB_Supplier__r?.Name ?? null },
+                    trip?.stage ?? null,
+                  ) && (
+                    <span className="ml-2 rounded-full bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700">{t.bookings.cantBookTbd}</span>
+                  )}
                   <TravelerFlagRow flags={travelerFlags} className="ml-2 align-middle" />
                 </td>
                 <td className="py-2 pr-3 text-iwb-charcoal/80">{row.Booking_Stage__c}</td>

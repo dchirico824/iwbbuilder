@@ -269,7 +269,7 @@ describe.skipIf(!RUN)('salesforce integration', () => {
     expect(leads.get('Accommodation')).toBe(30)
     expect(leads.get('Private Road Transfer')).toBe(14)
     expect(leads.get('Excursion')).toBe(14)
-    expect(leads.get('Rental Car')).toBe(14)
+    expect(leads.get('Car Hire')).toBe(14)
     expect(leads.get('Dinner Reservation')).toBe(7)
     expect(leads.get('Rail')).toBe(7)
     expect(leads.get('Int Flight')).toBe(3)

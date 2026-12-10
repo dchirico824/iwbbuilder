@@ -29,7 +29,16 @@ export const en = {
     nights: (n: number) => `${n} nights`,
   },
   myWork: {
-    title: 'My Work',
+    teamTitle: 'Booking team load',
+    teamHint: 'Open bookings per booker against their capacity. New trips go to the active booker with the most room (set in Salesforce: IWB Bookers).',
+    teamBooker: 'Booker',
+    teamOpen: 'Open',
+    teamCapacity: 'Capacity',
+    teamRoom: (n: number) => `${n} free`,
+    teamOver: (n: number) => `Over capacity by ${n}`,
+    teamInactive: 'Not taking new trips',
+    teamNoUser: 'No active Salesforce user with this username',
+    teamFallback: (name: string, n: number) => `${name} (fallback) holds ${n} open booking${n === 1 ? '' : 's'}: trips that found no active booker.`,    title: 'My Work',
     empty: 'Nothing assigned to you right now.',
     researchTitle: 'Research',
     researchEmpty: 'No lines flagged for research.',
@@ -44,6 +53,7 @@ export const en = {
     noDate: 'No due date',
   },
   booking: {
+    bookBy: 'Book by',
     stage: 'Stage',
     dueDate: 'Due',
     noDueDate: 'No due date',
@@ -476,6 +486,7 @@ export const en = {
     },
   },
   bookings: {
+    cantBookTbd: 'Can’t book: supplier TBD',
     title: 'Bookings',
     empty: 'No bookings on this trip yet.',
     component: 'Component',

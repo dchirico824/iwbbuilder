@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomMetadata xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+    <label>Dom Flights</label>
+    <protected>false</protected>
+    <values>
+        <field>Component_Type__c</field>
+        <value xsi:type="xsd:string">Dom Flights</value>
+    </values>
+    <values>
+        <field>Anchor__c</field>
+        <value xsi:type="xsd:string">Signing</value>
+    </values>
+    <values>
+        <field>Offset_Days__c</field>
+        <value xsi:type="xsd:double">0</value>
+    </values>
+    <values>
+        <field>Instant_If_Departure_Within_Days__c</field>
+        <value xsi:nil="true"/>
+    </values>
+    <values>
+        <field>Use_Supplier_Lead_Time__c</field>
+        <value xsi:type="xsd:boolean">false</value>
+    </values>
+    <values>
+        <field>Rule_Label__c</field>
+        <value xsi:type="xsd:string">Flights: at signing</value>
+    </values>
+</CustomMetadata>

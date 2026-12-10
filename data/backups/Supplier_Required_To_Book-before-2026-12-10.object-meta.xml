@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomObject xmlns="http://soap.sforce.com/2006/04/metadata">
+    <validationRules>
+        <fullName>Supplier_Required_To_Book</fullName>
+        <active>true</active>
+        <description>Supplier TBD: a booking with no supplier cannot move from Research to Book. Client-booked (Own Arrangement) components are exempt. Decision Nov 25 2026 (Peter/Derek).</description>
+        <errorConditionFormula>AND(ISCHANGED(Booking_Stage__c), ISPICKVAL(PRIORVALUE(Booking_Stage__c), &quot;Research&quot;), ISPICKVAL(Booking_Stage__c, &quot;Book&quot;), ISBLANK(sugati__SB_Supplier__c), NOT(sugati__SB_Own_Arrangement__c))</errorConditionFormula>
+        <errorDisplayField>sugati__SB_Supplier__c</errorDisplayField>
+        <errorMessage>Pick a supplier before moving to Book. / Scegli un fornitore prima di passare a Prenota.</errorMessage>
+    </validationRules>
+</CustomObject>

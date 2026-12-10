@@ -34,7 +34,16 @@ export const it: Strings = {
     nights: (n: number) => `${n} notti`,
   },
   myWork: {
-    title: 'Il mio lavoro',
+    teamTitle: 'Carico del team prenotazioni',
+    teamHint: 'Prenotazioni aperte per persona rispetto alla capacità. I nuovi viaggi vanno alla persona attiva con più spazio (in Salesforce: IWB Bookers).',
+    teamBooker: 'Persona',
+    teamOpen: 'Aperte',
+    teamCapacity: 'Capacità',
+    teamRoom: (n: number) => `${n} libere`,
+    teamOver: (n: number) => `Oltre la capacità di ${n}`,
+    teamInactive: 'Non riceve nuovi viaggi',
+    teamNoUser: 'Nessun utente Salesforce attivo con questo username',
+    teamFallback: (name: string, n: number) => `${name} (riserva) ha ${n} prenotazion${n === 1 ? 'e aperta' : 'i aperte'}: viaggi senza una persona attiva.`,    title: 'Il mio lavoro',
     empty: 'Nessuna attività assegnata al momento.',
     researchTitle: 'Ricerca',
     researchEmpty: 'Nessuna riga segnalata per la ricerca.',
@@ -49,6 +58,7 @@ export const it: Strings = {
     noDate: 'Senza scadenza',
   },
   booking: {
+    bookBy: 'Prenotare entro',
     stage: 'Fase',
     dueDate: 'Scadenza',
     noDueDate: 'Nessuna scadenza',
@@ -480,6 +490,7 @@ export const it: Strings = {
     },
   },
   bookings: {
+    cantBookTbd: 'Non prenotabile: fornitore TBD',
     title: 'Prenotazioni',
     empty: 'Nessuna prenotazione su questo viaggio.',
     component: 'Componente',

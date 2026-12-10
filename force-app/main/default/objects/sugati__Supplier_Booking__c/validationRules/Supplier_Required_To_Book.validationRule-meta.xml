@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ValidationRule xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Supplier_Required_To_Book</fullName>
+    <active>true</active>
+    <description>No supplier, or a "... TBD" placeholder supplier: cannot move from Research to Book. Own Arrangement exempt. Nov 25 2026 (Peter/Derek); TBD placeholders added Dec 10 2026.</description>
+    <errorConditionFormula>AND(ISCHANGED(Booking_Stage__c), ISPICKVAL(PRIORVALUE(Booking_Stage__c), &quot;Research&quot;), ISPICKVAL(Booking_Stage__c, &quot;Book&quot;), OR(ISBLANK(sugati__SB_Supplier__c), CONTAINS(UPPER(sugati__SB_Supplier__r.Name), &quot;TBD&quot;)), NOT(sugati__SB_Own_Arrangement__c))</errorConditionFormula>
+    <errorDisplayField>sugati__SB_Supplier__c</errorDisplayField>
+    <errorMessage>Pick a real supplier before moving to Book. / Scegli un fornitore reale prima di passare a Prenota.</errorMessage>
+</ValidationRule>
