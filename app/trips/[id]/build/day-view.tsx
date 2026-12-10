@@ -786,7 +786,9 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
 
   // Title and client text: every row with one line to describe (a hotel or tour: its included
   // option). Rows of several places keep each place's own Sugati text.
-  const editsText = kind !== 'rail' && Boolean(first) && (!placeKind || (row?.lines.length ?? 0) === 1)
+  // Trains too (meeting notes, Dec 10): the itinerary shows their text, so Build must as well.
+  // Saved to this trip's line only.
+  const editsText = Boolean(first) && (!placeKind || (row?.lines.length ?? 0) === 1)
   const textChanged = editsText && first !== null && (title !== decodeEntities(first.title ?? '') || text !== stripHtml(first.description ?? null))
 
   function apply() {
