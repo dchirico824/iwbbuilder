@@ -661,7 +661,17 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
   const when: LineWhen = { fromDate: fromDate || null, fromTime: departure || null, toDate: toDate || null, toTime: toTime || null }
   const whenChanged =
     fromDate !== initialWhen.fromDate || departure !== initialWhen.fromTime || toDate !== initialWhen.toDate || toTime !== initialWhen.toTime
+  // A time box with hours/minutes but no AM/PM holds no value, so it would save blank. Chrome
+  // reports that as validity.badInput; block Apply and say so (testers lost 3-4 pm this way).
+  const [unfinishedTime, setUnfinishedTime] = useState<{ from: boolean; to: boolean }>({ from: false, to: false })
+  const checkTime = (which: 'from' | 'to') => (event: React.SyntheticEvent<HTMLInputElement>) => {
+    const bad = event.currentTarget.validity.badInput
+    setUnfinishedTime((current) => (current[which] === bad ? current : { ...current, [which]: bad }))
+  }
+  const timeUnfinished = unfinishedTime.from || unfinishedTime.to
   const whenProblem = checkWhen(when)
+  // Day (Position): saved with Apply, like everything else in the panel.
+  const [dayChoice, setDayChoice] = useState(panel.day)
 
   // Internal notes (Sugati's Notes): one per Sugati line, as in the planner.
   const [notes, setNotes] = useState<Record<string, string>>(() =>
@@ -761,14 +771,23 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
     onReorder(order)
   }
 
+  // Title and client text: every row with one line to describe (a hotel or tour: its included
+  // option). Rows of several places keep each place's own Sugati text.
+  const editsText = kind !== 'rail' && Boolean(first) && (!placeKind || (row?.lines.length ?? 0) === 1)
+  const textChanged = editsText && first !== null && (title !== (first.title ?? '') || text !== stripHtml(first.description ?? null))
+
   function apply() {
-    if (whenProblem || transportProblem) return
+    if (whenProblem || transportProblem || timeUnfinished) return
     // The When, the notes and the transport details (each one bulk update) are saved first, then
     // the section's own fields.
     const extras: Array<() => Promise<EditResult>> = []
     if (whenChanged && row) extras.push(() => saveWhen(tripId, row.lineIds, when))
     if (notesChanged) extras.push(() => saveNotes(tripId, notesToSave))
     if (transportChanged && row) extras.push(() => saveTransport(tripId, row.lineIds, transportChange))
+    // Only when the client text was edited: re-saving would turn its HTML into plain paragraphs.
+    if (textChanged && first) extras.push(() => saveText(tripId, first.id, title, text ? toHtml(text) : ''))
+    // Last: a new From date also moves the line's day, and an explicit day choice wins.
+    if (row && dayChoice !== panel.day) extras.push(() => moveRow(tripId, row.lineIds, dayChoice))
     const withWhen = (save?: () => Promise<EditResult>) => async (): Promise<EditResult> => {
       let last: EditResult | null = null
       for (const step of extras) {
@@ -792,9 +811,6 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
       )
     } else if (kind === 'rail' && first) {
       run(withWhen(() => saveRail(tripId, first.id, departure, travelClass, queue)), onClose)
-    } else if (first && !priced && (title !== (first.title ?? '') || text !== stripHtml(first.description ?? null))) {
-      // Only when the client text was edited: re-saving would turn its HTML into plain paragraphs.
-      run(withWhen(() => saveText(tripId, first.id, title, text ? toHtml(text) : '')), onClose)
     } else if (extras.length > 0) {
       run(withWhen(), onClose)
     } else {
@@ -848,6 +864,48 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
                 </li>
               ))}
             </ul>
+          </section>
+        )}
+        {priced && first && (
+          <section className="space-y-3 rounded-2xl border border-iwb-sand p-4" aria-label={p.thisItem[kind as 'stay'] ?? p.thisItem.stay}>
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-iwb-charcoal/70">{p.thisItem[kind as 'stay'] ?? p.thisItem.stay}</h3>
+            <div>
+              <p className="font-semibold text-iwb-green">{lineLabel(first)}</p>
+              {first.placeAddress && <p className="text-xs text-iwb-charcoal/80">{first.placeAddress}</p>}
+              {(first.supplierPhone || first.supplierEmail || first.supplierWebsite) && (
+                <p className="mt-1 flex flex-wrap gap-x-3 text-xs">
+                  {first.supplierPhone && (
+                    <a href={`tel:${first.supplierPhone}`} className="text-iwb-green underline underline-offset-2">
+                      {first.supplierPhone}
+                    </a>
+                  )}
+                  {first.supplierEmail && (
+                    <a href={`mailto:${first.supplierEmail}`} className="text-iwb-green underline underline-offset-2">
+                      {first.supplierEmail}
+                    </a>
+                  )}
+                  {first.supplierWebsite && /^https?:\/\//i.test(first.supplierWebsite) && (
+                    <a href={first.supplierWebsite} target="_blank" rel="noopener noreferrer" className="text-iwb-green underline underline-offset-2">
+                      {p.website}
+                    </a>
+                  )}
+                </p>
+              )}
+              {first.notes?.trim() && (
+                <p className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                  <span className="font-semibold">{p.internalNote}:</span> {first.notes}
+                </p>
+              )}
+            </div>
+            <label className="block">
+              <span className="text-xs text-iwb-charcoal/70">{p.title}</span>
+              <input value={title} onChange={(e) => setTitle(e.target.value)} className="mt-1 w-full rounded-full border border-iwb-sand px-4 py-1.5" />
+            </label>
+            <label className="block">
+              <span className="text-xs text-iwb-charcoal/70">{p.text}</span>
+              <textarea value={text} onChange={(e) => setText(e.target.value)} rows={5} className="mt-1 w-full rounded-2xl border border-iwb-sand px-4 py-2" />
+            </label>
+            <p className="text-xs text-iwb-charcoal/60">{p.includedTextHint}</p>
           </section>
         )}
         {priced && (
@@ -1007,7 +1065,7 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
           </section>
         )}
 
-        {!priced && !placeKind && kind !== 'rail' && first && (
+        {editsText && !priced && (
           <section className="space-y-3">
             <label className="block">
               <span className="text-xs text-iwb-charcoal/70">{p.title}</span>
@@ -1023,15 +1081,41 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
         {row && first && (
           <section>
             <h3 className="text-xs font-semibold uppercase tracking-wide text-iwb-charcoal/70">{p.when}</h3>
-            <div className="mt-2 grid grid-cols-[3rem_1fr_7rem] items-center gap-2">
+            <div className="mt-2 grid grid-cols-[3rem_1fr_9.5rem] items-center gap-2">
               <span className="text-xs text-iwb-charcoal/70">{p.from}</span>
               <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} aria-label={`${p.from} ${p.date}`} className="rounded-full border border-iwb-sand px-3 py-1.5" />
-              <input type="time" value={departure} onChange={(e) => setDeparture(e.target.value)} aria-label={`${p.from} ${p.time}`} className="rounded-full border border-iwb-sand px-3 py-1.5" />
+              <input
+                type="time"
+                value={departure}
+                onChange={(e) => {
+                  setDeparture(e.target.value)
+                  checkTime('from')(e)
+                }}
+                onBlur={checkTime('from')}
+                onKeyUp={checkTime('from')}
+                aria-label={`${p.from} ${p.time}`}
+                aria-invalid={unfinishedTime.from}
+                className={`w-full rounded-full border px-3 py-1.5 ${unfinishedTime.from ? 'border-red-500' : 'border-iwb-sand'}`}
+              />
               <span className="text-xs text-iwb-charcoal/70">{p.to}</span>
               <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} aria-label={`${p.to} ${p.date}`} className="rounded-full border border-iwb-sand px-3 py-1.5" />
-              <input type="time" value={toTime} onChange={(e) => setToTime(e.target.value)} aria-label={`${p.to} ${p.time}`} className="rounded-full border border-iwb-sand px-3 py-1.5" />
+              <input
+                type="time"
+                value={toTime}
+                onChange={(e) => {
+                  setToTime(e.target.value)
+                  checkTime('to')(e)
+                }}
+                onBlur={checkTime('to')}
+                onKeyUp={checkTime('to')}
+                aria-label={`${p.to} ${p.time}`}
+                aria-invalid={unfinishedTime.to}
+                className={`w-full rounded-full border px-3 py-1.5 ${unfinishedTime.to ? 'border-red-500' : 'border-iwb-sand'}`}
+              />
             </div>
-            {whenProblem ? (
+            {timeUnfinished ? (
+              <p role="alert" className="mt-2 text-xs text-red-700">{p.timeUnfinished}</p>
+            ) : whenProblem ? (
               <p role="alert" className="mt-2 text-xs text-red-700">{p.whenErrors[whenProblem]}</p>
             ) : (
               <p className="mt-2 text-xs text-iwb-charcoal/60">{p.whenHint}</p>
@@ -1192,10 +1276,10 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
             <h3 className="text-xs font-semibold uppercase tracking-wide text-iwb-charcoal/70">{p.position}</h3>
             <div className="mt-2 flex items-center gap-2">
               <select
-                value={panel.day}
+                value={dayChoice}
                 disabled={busy}
                 aria-label={p.day}
-                onChange={(event) => run(() => moveRow(tripId, row.lineIds, Number(event.target.value)), onClose)}
+                onChange={(event) => setDayChoice(Number(event.target.value))}
                 className="rounded-full border border-iwb-sand px-3 py-1.5"
               >
                 {Array.from({ length: maxDay }, (_, i) => i + 1).map((day) => (
@@ -1230,7 +1314,7 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
         <button type="button" className="iwb-button-secondary" onClick={onClose} disabled={busy}>
           {p.cancel}
         </button>
-        <button type="button" className="iwb-button" onClick={apply} disabled={busy || Boolean(whenProblem) || Boolean(transportProblem)}>
+        <button type="button" className="iwb-button" onClick={apply} disabled={busy || Boolean(whenProblem) || Boolean(transportProblem) || timeUnfinished}>
           {busy ? p.saving : p.apply}
         </button>
       </footer>

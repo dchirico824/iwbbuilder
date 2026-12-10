@@ -38,6 +38,12 @@ export interface DayLine extends LayoutLine {
   imageUrl?: string | null
   /** Google Maps link for the place (lib/line-media.ts). */
   mapUrl?: string | null
+  /** The activity's address, else the supplier's street and city. */
+  placeAddress?: string | null
+  /** Supplier contact (Sugati Supplier Phone / Email / Website), staff only. */
+  supplierPhone?: string | null
+  supplierEmail?: string | null
+  supplierWebsite?: string | null
 }
 
 export type RowKind = 'stay' | 'car' | 'tour' | 'lunch' | 'drinks' | 'gelato' | 'dinner' | 'rail' | 'travel' | 'note'

@@ -116,3 +116,14 @@ describe('recommendations (shown, but not day by day)', () => {
     expect(buildRecommendations(pool)).toHaveLength(1)
   })
 })
+describe('times in the preview', () => {
+  it('shows a free-time item from 3 to 4 pm, not only trains and transfers', () => {
+    const [day] = buildPreview([line('Free Time', { day: 11, title: 'Free afternoon', fromTime: '15:00', toTime: '16:00' })])
+    expect(day.items[0]).toMatchObject({ type: 'note', title: 'Free afternoon', time: '15:00–16:00' })
+  })
+
+  it('leaves the time off when there is none', () => {
+    const [day] = buildPreview([line('Free Time', { day: 2, title: 'Free day' })])
+    expect('time' in day.items[0]).toBe(false)
+  })
+})

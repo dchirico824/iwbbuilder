@@ -21,6 +21,7 @@ export const LINE_MEDIA_SOQL = `sugati__SB_What_to_do__r.sugati_journey__WH_Goog
        sugati__SB_What_to_do__r.Address__c,
        sugati__SB_Supplier__r.sugati__S_Latitude__c, sugati__SB_Supplier__r.sugati__S_Longitude__c,
        sugati__SB_Supplier__r.sugati__S_Street__c, sugati__SB_Supplier__r.sugati__S_City__c,
+       sugati__SB_Supplier__r.sugati__S_Phone__c, sugati__SB_Supplier__r.sugati__S_Email__c, sugati__SB_Supplier__r.sugati__S_Website__c,
        (SELECT sugati__SBI_Is_External_Image__c, sugati__SBI_External_Image_URL__c, sugati__S_SBI_Image_URL__c
         FROM sugati__SupplierBookingImages__r ORDER BY sugati__SBI_Order__c NULLS LAST LIMIT 1)`
 

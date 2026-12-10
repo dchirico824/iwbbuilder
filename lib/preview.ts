@@ -19,10 +19,10 @@ export interface PreviewPlace {
 }
 
 export type PreviewItem =
-  | { type: 'main'; kind: RowKind; title: string; html: string | null; alternatives: string[]; imageUrl?: string | null; mapUrl?: string | null }
+  | { type: 'main'; kind: RowKind; title: string; html: string | null; alternatives: string[]; imageUrl?: string | null; mapUrl?: string | null; time?: string | null }
   | { type: 'ideas'; kind: RowKind; city: string | null; places: PreviewPlace[] }
   | { type: 'travel'; kind: RowKind; title: string; time: string | null; html: string | null }
-  | { type: 'note'; kind: RowKind; title: string; html: string | null }
+  | { type: 'note'; kind: RowKind; title: string; html: string | null; time?: string | null }
 
 export interface PreviewDay {
   day: number
@@ -69,6 +69,20 @@ export function buildRecommendations(lines: readonly PreviewLine[]): Recommendat
 
 const textOf = (line: PreviewLine) => line.description || line.atAGlance || null
 
+/**
+ * A line's From–To time ("15:00–16:00"), or just its From time, or null. Shown on every item
+ * that has one, not only trains and transfers: a free afternoon from 3 to 4 pm is the point.
+ */
+export function timeRange(line: Pick<DayLine, 'fromTime' | 'toTime'>): string | null {
+  if (!line.fromTime) return null
+  return line.toTime && line.toTime !== line.fromTime ? `${line.fromTime}–${line.toTime}` : line.fromTime
+}
+
+const withTime = (line: Pick<DayLine, 'fromTime' | 'toTime'>) => {
+  const time = timeRange(line)
+  return time ? { time } : {}
+}
+
 export function buildPreview(lines: readonly PreviewLine[]): PreviewDay[] {
   const byDay = new Map<number, PreviewLine[]>()
   for (const line of lines) {
@@ -92,11 +106,12 @@ export function buildPreview(lines: readonly PreviewLine[]): PreviewDay[] {
             alternatives: row.alternatives.map(lineLabel),
             ...(included.imageUrl ? { imageUrl: included.imageUrl } : {}),
             ...(included.mapUrl ? { mapUrl: included.mapUrl } : {}),
+            ...withTime(included),
           })
         } else if (PLACE_KINDS.includes(row.kind)) {
           // Lines without a place (a template's generic "Lunch is your choice…") keep their text.
           for (const line of rowLines.filter((l) => !l.activityId || !l.activityTags)) {
-            items.push({ type: 'note', kind: row.kind, title: lineLabel(line), html: textOf(line) })
+            items.push({ type: 'note', kind: row.kind, title: lineLabel(line), html: textOf(line), ...withTime(line) })
           }
           const places = rowLines.filter((l) => l.activityId && l.activityTags)
           const byCity = new Map<string, PreviewLine[]>()
@@ -114,10 +129,10 @@ export function buildPreview(lines: readonly PreviewLine[]): PreviewDay[] {
           }
         } else if (row.kind === 'rail' || row.kind === 'travel') {
           const line = rowLines[0]
-          items.push({ type: 'travel', kind: row.kind, title: lineLabel(line), time: line.fromTime, html: textOf(line) })
+          items.push({ type: 'travel', kind: row.kind, title: lineLabel(line), time: timeRange(line), html: textOf(line) })
         } else {
           const line = rowLines[0]
-          items.push({ type: 'note', kind: row.kind, title: lineLabel(line), html: textOf(line) })
+          items.push({ type: 'note', kind: row.kind, title: lineLabel(line), html: textOf(line), ...withTime(line) })
         }
       }
       const date = dayLines.find((l) => l.fromDate)?.fromDate ?? null

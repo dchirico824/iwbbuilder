@@ -99,6 +99,16 @@ export default async function PreviewPage({ params }: { params: Promise<{ id: st
   )
 }
 
+/** "15:00–16:00" → "3:00–4:00 pm" (one am/pm when both share it), as the client reads times. */
+function clockRange(range: string): string {
+  const parts = range.split('–').map((hhmm) => {
+    const [h, m] = hhmm.split(':').map(Number)
+    return { text: `${h % 12 || 12}:${String(m).padStart(2, '0')}`, half: h < 12 ? 'am' : 'pm' }
+  })
+  if (parts.length === 2 && parts[0].half === parts[1].half) return `${parts[0].text}–${parts[1].text} ${parts[1].half}`
+  return parts.map((p) => `${p.text} ${p.half}`).join('–')
+}
+
 function formatDate(iso: string): string {
   return new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', {
     weekday: 'short',
@@ -139,7 +149,7 @@ function Item({ item }: { item: PreviewItem }) {
       )}
       <h3 className="font-display text-base text-iwb-green">
         {item.title}
-        {item.type === 'travel' && item.time && <span className="ml-2 font-sans text-sm text-iwb-charcoal/70">{item.time}</span>}
+        {item.time && <span className="ml-2 font-sans text-sm text-iwb-charcoal/70">{clockRange(item.time)}</span>}
       </h3>
       {/* Itinerary copy is HTML (the IWB team's, or the app's own escaped text), sanitised. */}
       {item.html && (

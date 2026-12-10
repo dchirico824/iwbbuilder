@@ -77,12 +77,18 @@ async function queryLines(client: SalesforceClient, tripId: string, extraWhere: 
   }))
 }
 
-function media(row: Record<string, unknown>): { imageUrl: string | null; mapUrl: string | null } {
+function media(row: Record<string, unknown>): Pick<DayLine, 'imageUrl' | 'mapUrl' | 'placeAddress' | 'supplierPhone' | 'supplierEmail' | 'supplierWebsite'> {
   const activity = (row.sugati__SB_What_to_do__r as Record<string, unknown> | null) ?? null
   const supplier = (row.sugati__SB_Supplier__r as Record<string, unknown> | null) ?? null
   const images = (row.sugati__SupplierBookingImages__r as { records?: LineImageRecord[] } | null)?.records ?? []
   const city = ((row.sugati__SB_Where_to_go__r as { Name?: string } | null)?.Name as string) ?? null
+  const text = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null)
+  const supplierAddress = [supplier?.sugati__S_Street__c, supplier?.sugati__S_City__c].map(text).filter(Boolean).join(', ')
   return {
+    placeAddress: text(activity?.Address__c) ?? (supplierAddress || null),
+    supplierPhone: text(supplier?.sugati__S_Phone__c),
+    supplierEmail: text(supplier?.sugati__S_Email__c),
+    supplierWebsite: text(supplier?.sugati__S_Website__c),
     imageUrl: lineImageUrl(images[0]),
     mapUrl: mapsUrl(
       activity && {
