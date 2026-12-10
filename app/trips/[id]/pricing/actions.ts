@@ -4,11 +4,11 @@ import { revalidatePath } from 'next/cache'
 
 import { getSession } from '@/lib/auth/session'
 import { CURRENCIES, type PriceEntry } from '@/lib/pricing'
-import { savePrices } from '@/lib/salesforce/pricing'
+import { loadTripPricing, savePrices } from '@/lib/salesforce/pricing'
 
 const SF_ID = /^[a-zA-Z0-9]{15}(?:[a-zA-Z0-9]{3})?$/
 
-export type SavePricesActionResult = { ok: true; saved: number } | { ok: false; confirm?: boolean; error: string }
+export type SavePricesActionResult = { ok: true; saved: number; amount: number | null } | { ok: false; confirm?: boolean; error: string }
 
 /** Save the edited prices of a trip (Pricing tab). Staff who can build and see pricing only. */
 export async function savePricesAction(tripId: string, entries: PriceEntry[], confirmed: boolean): Promise<SavePricesActionResult> {
@@ -30,8 +30,10 @@ export async function savePricesAction(tripId: string, entries: PriceEntry[], co
     })
     const result = await savePrices(session.sf, tripId, clean, Boolean(confirmed))
     if ('confirm' in result) return { ok: false, confirm: true, error: 'confirm' }
+    // Sugati's new trip price, for the confirmation.
+    const trip = await loadTripPricing(session.sf, tripId)
     revalidatePath(`/trips/${tripId}/pricing`)
-    return { ok: true, saved: result.saved }
+    return { ok: true, saved: result.saved, amount: trip?.amount ?? null }
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) }
   }

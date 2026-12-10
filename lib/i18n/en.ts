@@ -254,7 +254,16 @@ export const en = {
     toast: (before: number, after: number) => `Saved · Sugati lines ${before} → ${after}`,
     failed: 'Could not save. Nothing was changed.',
   },
-  workflow: {
+  working: {
+    working: 'Working…',
+    saving: 'Saving…',
+    savingPrices: 'Saving prices…',
+    sendingItinerary: 'Sending itinerary…',
+    updatingStage: 'Updating stage…',
+    buildingDays: 'Creating the trip’s lines…',
+    dismiss: 'Dismiss',
+    saved: 'Saved',
+  },  workflow: {
     steps: {
       build: 'Build',
       itinerarySent: 'Itinerary sent',
@@ -331,6 +340,11 @@ export const en = {
     confirmSigned: (stage: string) =>
       `This trip is at ${stage}. Changing prices changes the trip price, and Sugati moves the difference into the final payment. Save anyway?`,
     savedToast: (n: number) => `Saved ${n} price${n === 1 ? '' : 's'}. Sugati updated the totals.`,
+    savedToastPrice: (n: number, price: string) => `${n} price${n === 1 ? '' : 's'} saved · Trip price ${price}`,
+    unsavedChanges: 'Unsaved changes',
+    savedCheck: 'Saved ✓',
+    allSaved: 'All prices saved',
+    leaveWarning: 'You have unsaved prices.',
     errors: {
       badCost: 'Enter a cost of 0 or more.',
       badQuantity: 'Quantity must be more than 0.',

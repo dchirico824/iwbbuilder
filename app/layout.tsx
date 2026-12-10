@@ -4,6 +4,7 @@ import Link from 'next/link'
 
 import { auth, signOut } from '@/lib/auth/auth'
 import { strings } from '@/lib/i18n'
+import { WorkingProvider } from '@/components/working'
 
 import './globals.css'
 
@@ -60,7 +61,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en" className={`${cinzel.variable} ${lato.variable} ${ptSerif.variable}`}>
       <body className="bg-iwb-canvas font-sans text-iwb-charcoal antialiased">
         <TopNav />
-        {children}
+        <WorkingProvider>{children}</WorkingProvider>
       </body>
     </html>
   )

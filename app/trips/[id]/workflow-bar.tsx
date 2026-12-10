@@ -1,10 +1,11 @@
 'use client'
 
 import Link from 'next/link'
-import { useState, useTransition } from 'react'
+import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 
 import { strings } from '@/lib/i18n'
+import { useWorking } from '@/components/working'
 import { canApproveItinerary, emailBlocked, itineraryEmail, stepIndex, WORKFLOW_STEPS, workflowStep } from '@/lib/workflow'
 import type { TripWorkflow } from '@/lib/salesforce/workflow'
 import { approveItineraryAction, sendItineraryAction } from './workflow-actions'
@@ -16,9 +17,10 @@ import { approveItineraryAction, sendItineraryAction } from './workflow-actions'
 export function WorkflowBar({ workflow, senderName, canEdit }: { workflow: TripWorkflow; senderName: string; canEdit: boolean }) {
   const t = strings().workflow
   const router = useRouter()
-  const [busy, startTransition] = useTransition()
+  const working = useWorking()
+  const busy = working.busy
   const [panelOpen, setPanelOpen] = useState(false)
-  const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null)
+  const setMessage = (next: { text: string; error?: boolean }) => working.toast(next.text, next.error ? 'error' : 'success')
   const step = workflowStep(workflow.stage)
   const tripId = workflow.tripId
 
@@ -29,7 +31,7 @@ export function WorkflowBar({ workflow, senderName, canEdit }: { workflow: TripW
 
   function approve() {
     if (!window.confirm(t.confirmApproved)) return
-    startTransition(async () => {
+    void working.run(strings().working.updatingStage, async () => {
       const result = await approveItineraryAction(tripId)
       setMessage(result.ok ? { text: t.approved } : { text: result.error, error: true })
       if (result.ok) router.refresh()
@@ -87,7 +89,6 @@ export function WorkflowBar({ workflow, senderName, canEdit }: { workflow: TripW
               {t.openBookings}
             </Link>
           )}
-          {message && <span className={`text-xs ${message.error ? 'text-red-700' : 'text-iwb-green'}`}>{message.text}</span>}
         </div>
       )}
 
@@ -120,7 +121,8 @@ function SendItineraryPanel({
 }) {
   const t = strings().workflow
   const router = useRouter()
-  const [busy, startTransition] = useTransition()
+  const working = useWorking()
+  const busy = working.busy
   const draft = itineraryEmail({ clientFirstName: workflow.contact?.firstName ?? null, senderName, link: workflow.itineraryUrl })
   const [subject, setSubject] = useState(draft.subject)
   const [body, setBody] = useState(draft.body)
@@ -133,7 +135,7 @@ function SendItineraryPanel({
     if (!contact || !canSend) return
     // Never automatic: the user confirms the exact recipient.
     if (!window.confirm(t.confirmSend(contact.name, contact.email ?? ''))) return
-    startTransition(async () => {
+    void working.run(strings().working.sendingItinerary, async () => {
       const result = await sendItineraryAction(workflow.tripId, { subject, body, recipientId: contact.id })
       if (result.sent) {
         onSent()

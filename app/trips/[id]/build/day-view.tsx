@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState, useTransition } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 
 import {
@@ -30,6 +30,7 @@ import {
   type TransportPlace,
 } from '@/lib/line-transport'
 import { currentLocale, strings } from '@/lib/i18n'
+import { useWorking } from '@/components/working'
 import {
   addClientOption,
   addLine,
@@ -102,8 +103,12 @@ export function DayView({ tripId, lines, departureDate, glutenFree, cities, call
   const firstBusy = days.find((d) => d.day > 1 && d.lineCount > 0)?.day ?? 1
   const [selected, setSelected] = useState(firstBusy)
   const [panel, setPanel] = useState<Panel | null>(null)
-  const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null)
-  const [busy, startBusy] = useTransition()
+  // Saves show the shared working overlay and toasts (components/working.tsx).
+  const working = useWorking()
+  const busy = working.busy
+  const setToast = (toast: { text: string; error?: boolean } | null) => {
+    if (toast) working.toast(toast.text, toast.error ? 'error' : 'success')
+  }
 
   const summary = days.find((d) => d.day === selected) ?? days[0]
   const dayLines = lines.filter((line) => line.day === selected)
@@ -126,7 +131,7 @@ export function DayView({ tripId, lines, departureDate, glutenFree, cities, call
   /** Run an edit, refresh the page data, and show "Sugati lines before → after". */
   function run(action: () => Promise<EditResult>, after?: (result: EditResult & { ok: true }) => void) {
     const before = lines.length
-    startBusy(async () => {
+    void working.run(strings().working.saving, async () => {
       try {
         const result = await action()
         if (result.ok) {
@@ -431,19 +436,6 @@ export function DayView({ tripId, lines, departureDate, glutenFree, cities, call
         />
       )}
 
-      {toast && (
-        <div
-          role="status"
-          className={`fixed bottom-6 left-1/2 z-30 -translate-x-1/2 rounded-full px-5 py-2 text-sm shadow-lg ${
-            toast.error ? 'bg-red-700 text-white' : 'bg-iwb-green text-iwb-canvas'
-          }`}
-        >
-          {toast.text}
-          <button type="button" className="ml-3 opacity-70 hover:opacity-100" onClick={() => setToast(null)} aria-label="×">
-            ×
-          </button>
-        </div>
-      )}
     </div>
   )
 }

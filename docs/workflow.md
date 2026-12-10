@@ -41,3 +41,19 @@ Sugati's org setting `sugati__Sugati_Stage_Name_Mapping__c` maps its internal "Q
 Tested on `TEST- Build start step`: Sugati moves a trip **from Enquiry** to Quote Pending when it gets its first
 cost; at Itinerary Approved, neither a new cost nor an edit moves it. In this workflow pricing starts after
 approval, so nothing to change; Quote Pending reads as the Pricing step.
+
+## Save feedback (Dec 10 2026)
+
+Peter: "it was hard to tell if it committed … a nice buffering icon to indicate if the system is working".
+One pattern for every save, send and stage change (`components/working.tsx`, timing in `lib/working.ts`, tested):
+- While work runs: the page below the top bar dims and blurs with the brand spinner and what is happening
+  ("Saving prices…", "Sending itinerary…", "Updating stage…"). Shown only after 250 ms, then kept at least
+  400 ms; one action at a time (double clicks ignored); pulses instead of spinning with reduced motion.
+- Then a toast, bottom right: green ✓ (fades after 4 s), or red with the error (stays until dismissed).
+- Pricing: "● Unsaved changes · Save prices (n)" with an apricot ring while there are changes; after saving,
+  "✓ 1 price saved · Trip price $…" and the button turns back to full dark green "Saved ✓" / "All prices saved"
+  (before, a disabled button faded to 50 %, which read as "nothing happened"). Leaving the page with unsaved
+  prices asks first.
+- Used by: Pricing save; every Build tab edit (line panel Apply, add / remove / move / reorder lines, places);
+  Create lines from a template; Send itinerary; Client approved itinerary; Bookings drawer stage and note;
+  research toggle. Switching trip tabs shows the spinner while the tab loads.

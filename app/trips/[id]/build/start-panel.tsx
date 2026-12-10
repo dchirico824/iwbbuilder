@@ -14,6 +14,7 @@ import {
 } from '@/lib/build-layout'
 import type { StartLine } from '@/lib/salesforce/templates'
 import { strings } from '@/lib/i18n'
+import { useWorking } from '@/components/working'
 import { buildDays, loadStartTemplate } from './actions'
 
 interface Props {
@@ -36,7 +37,8 @@ export function StartPanel({ tripId, departureDate, templates, cities }: Props) 
   const [confirming, setConfirming] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [loading, startLoading] = useTransition()
-  const [building, startBuilding] = useTransition()
+  const working = useWorking()
+  const building = working.busy
 
   const segments = useMemo(() => (lines ? deriveSegments(lines) : []), [lines])
   const planned = useMemo(() => (lines ? layoutTrip(lines, plan, departureDate) : []), [lines, plan, departureDate])
@@ -76,7 +78,7 @@ export function StartPanel({ tripId, departureDate, templates, cities }: Props) 
 
   function create() {
     setError(null)
-    startBuilding(async () => {
+    void working.run(strings().working.buildingDays, async () => {
       try {
         const result = await buildDays(tripId, templateId, plan)
         setConfirming(false)

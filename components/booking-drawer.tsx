@@ -1,6 +1,8 @@
 'use client'
 
-import { useState, useTransition } from 'react'
+import { useState } from 'react'
+
+import { useWorking } from '@/components/working'
 
 import type { BookingDetail, BookingStage } from '@/lib/salesforce/booking-types'
 import { SIDE_STAGES, componentIcon, isTbdSupplier, stepper } from '@/lib/my-work'
@@ -24,17 +26,20 @@ export function BookingDrawer({ booking, onClose }: { booking: BookingDetail; on
   const [current, setCurrent] = useState(booking)
   const [note, setNote] = useState(booking.note ?? '')
   const [error, setError] = useState<string | null>(null)
-  const [pending, startTransition] = useTransition()
+  const working = useWorking()
+  const pending = working.busy
 
   function changeStage(stage: BookingStage) {
     if (stage === current.stage) return
     setError(null)
-    startTransition(async () => {
+    void working.run(t.working.updatingStage, async () => {
       try {
         const updated = await moveStage(current.id, stage)
         if (updated) setCurrent(updated)
+        working.toast(t.working.saved)
       } catch {
         setError(t.errors.saveFailed)
+        working.toast(t.errors.saveFailed, 'error')
       }
     })
   }
@@ -42,12 +47,14 @@ export function BookingDrawer({ booking, onClose }: { booking: BookingDetail; on
   function commitNote() {
     if (note === (current.note ?? '')) return
     setError(null)
-    startTransition(async () => {
+    void working.run(t.working.saving, async () => {
       try {
         await saveNote(current.id, note)
         setCurrent({ ...current, note })
+        working.toast(t.working.saved)
       } catch {
         setError(t.errors.saveFailed)
+        working.toast(t.errors.saveFailed, 'error')
       }
     })
   }

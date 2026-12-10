@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState, useTransition } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 
 import { lineLabel, type DayLine } from '@/lib/day-view'
@@ -18,6 +18,7 @@ import {
 } from '@/lib/pricing'
 import type { LineCost, LinePricingInfo, TripPricing } from '@/lib/salesforce/pricing'
 import { savePricesAction } from './actions'
+import { useLeaveWarning, useWorking } from '@/components/working'
 
 interface Props {
   tripId: string
@@ -42,8 +43,18 @@ const asCurrency = (value: string | null, fallback: Currency): Currency =>
 export function PricingView({ tripId, trip, days, costs, info, rates, canEdit }: Props) {
   const t = strings().pricing
   const router = useRouter()
-  const [busy, startTransition] = useTransition()
-  const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null)
+  const working = useWorking()
+  const busy = working.busy
+  // "Saved ✓" survives the remount that follows a save (the page re-reads Sugati's totals).
+  const savedKey = `iwb-prices-saved-${tripId}`
+  const [justSaved, setJustSaved] = useState(false)
+  useEffect(() => {
+    const at = Number(sessionStorage.getItem(savedKey) ?? 0)
+    if (Date.now() - at > 8000) return
+    setJustSaved(true)
+    const timer = setTimeout(() => setJustSaved(false), 4000)
+    return () => clearTimeout(timer)
+  }, [savedKey])
   const tripCurrency = asCurrency(trip.currency, 'USD')
   const money = useMemo(() => {
     const format = new Intl.NumberFormat(currentLocale() === 'it' ? 'it-IT' : 'en-US', { style: 'currency', currency: trip.currency })
@@ -130,24 +141,27 @@ export function PricingView({ tripId, trip, days, costs, info, rates, canEdit }:
     }),
   )
 
-  function save(confirmed = false) {
-    if (toSave.length === 0) {
-      setToast({ text: t.nothingToSave })
+  const dirty = toSave.length > 0
+  useLeaveWarning(dirty)
+
+  async function save(confirmed = false) {
+    if (!dirty) {
+      working.toast(t.nothingToSave)
       return
     }
-    startTransition(async () => {
-      const result = await savePricesAction(tripId, toSave, confirmed)
-      if (!result.ok && result.confirm) {
-        if (window.confirm(t.confirmSigned(trip.stage ?? ''))) save(true)
-        return
-      }
-      if (!result.ok) {
-        setToast({ text: result.error, error: true })
-        return
-      }
-      setToast({ text: t.savedToast(result.saved) })
-      router.refresh()
-    })
+    const result = await working.run(strings().working.savingPrices, () => savePricesAction(tripId, toSave, confirmed))
+    if (!result) return
+    if (!result.ok && result.confirm) {
+      if (window.confirm(t.confirmSigned(trip.stage ?? ''))) await save(true)
+      return
+    }
+    if (!result.ok) {
+      working.toast(result.error, 'error')
+      return
+    }
+    working.toast(result.amount === null ? t.savedToast(result.saved) : t.savedToastPrice(result.saved, money(result.amount)))
+    sessionStorage.setItem(savedKey, String(Date.now()))
+    router.refresh()
   }
 
   const set = (lineId: string, patch: Partial<Draft>) => setDrafts({ ...drafts, [lineId]: { ...drafts[lineId], ...patch } })
@@ -173,7 +187,8 @@ export function PricingView({ tripId, trip, days, costs, info, rates, canEdit }:
         {trip.marginWarning && <p className="mt-2 text-xs font-semibold text-red-700">{t.marginWarning}</p>}
         {toSave.length > 0 && (
           <p className="mt-3 rounded-xl bg-iwb-apricot/20 px-3 py-2 text-sm text-iwb-green">
-            {t.estimate}: {money(estimate.sell)} · {t.netCost} {money(estimate.net)}
+            <span className="mr-2 inline-block h-2 w-2 rounded-full bg-iwb-apricot" aria-hidden />
+            <strong>{t.unsavedChanges}</strong> · {t.estimate}: {money(estimate.sell)} · {t.netCost} {money(estimate.net)}
             {estimate.marginPct !== null && ` · ${t.margin} ${estimate.marginPct.toFixed(1)} %`}
           </p>
         )}
@@ -354,23 +369,23 @@ export function PricingView({ tripId, trip, days, costs, info, rates, canEdit }:
 
       {canEdit && (
         <div className="sticky bottom-4 flex justify-end">
-          <button type="button" className="iwb-button shadow-lg" onClick={() => save()} disabled={busy || toSave.length === 0 || problems.length > 0}>
-            {busy ? t.saving : `${t.save}${toSave.length ? ` (${toSave.length})` : ''}`}
-          </button>
-        </div>
-      )}
-
-      {toast && (
-        <div
-          role="status"
-          className={`fixed bottom-6 left-1/2 z-30 -translate-x-1/2 rounded-full px-5 py-2 text-sm shadow-lg ${
-            toast.error ? 'bg-red-700 text-white' : 'bg-iwb-green text-iwb-canvas'
-          }`}
-        >
-          {toast.text}
-          <button type="button" className="ml-3 opacity-70 hover:opacity-100" onClick={() => setToast(null)} aria-label="×">
-            ×
-          </button>
+          {dirty ? (
+            // Unsaved: apricot ring and dot, so it's obvious something still needs saving.
+            <button
+              type="button"
+              className="iwb-button gap-2 shadow-lg ring-2 ring-iwb-apricot ring-offset-2 ring-offset-iwb-canvas"
+              onClick={() => save()}
+              disabled={busy || problems.length > 0}
+            >
+              <span className="h-2 w-2 rounded-full bg-iwb-apricot" aria-hidden />
+              {busy ? t.saving : `${t.unsavedChanges} · ${t.save} (${toSave.length})`}
+            </button>
+          ) : (
+            // Saved: the same dark green, not faded, with a tick.
+            <span className="inline-flex items-center gap-2 rounded-full bg-iwb-green px-5 py-2 font-button text-sm text-iwb-canvas shadow-lg" role="status">
+              {justSaved ? t.savedCheck : `✓ ${t.allSaved}`}
+            </span>
+          )}
         </div>
       )}
     </main>

@@ -258,7 +258,16 @@ export const it: Strings = {
     toast: (before: number, after: number) => `Salvato · righe Sugati ${before} → ${after}`,
     failed: 'Salvataggio non riuscito. Nessuna modifica.',
   },
-  workflow: {
+  working: {
+    working: 'Un momento…',
+    saving: 'Salvataggio…',
+    savingPrices: 'Salvataggio prezzi…',
+    sendingItinerary: 'Invio itinerario…',
+    updatingStage: 'Aggiornamento fase…',
+    buildingDays: 'Creazione delle righe del viaggio…',
+    dismiss: 'Chiudi',
+    saved: 'Salvato',
+  },  workflow: {
     steps: {
       build: 'Costruzione',
       itinerarySent: 'Itinerario inviato',
@@ -335,6 +344,11 @@ export const it: Strings = {
     confirmSigned: (stage: string) =>
       `Questo viaggio è in ${stage}. Cambiare i prezzi cambia il prezzo del viaggio, e Sugati sposta la differenza sul pagamento finale. Salvare comunque?`,
     savedToast: (n: number) => `${n} prezz${n === 1 ? 'o salvato' : 'i salvati'}. Sugati ha aggiornato i totali.`,
+    savedToastPrice: (n: number, price: string) => `${n} prezz${n === 1 ? 'o salvato' : 'i salvati'} · Prezzo del viaggio ${price}`,
+    unsavedChanges: 'Modifiche non salvate',
+    savedCheck: 'Salvato ✓',
+    allSaved: 'Tutti i prezzi salvati',
+    leaveWarning: 'Ci sono prezzi non salvati.',
     errors: {
       badCost: 'Inserisci un costo di 0 o più.',
       badQuantity: 'La quantità deve essere maggiore di 0.',
