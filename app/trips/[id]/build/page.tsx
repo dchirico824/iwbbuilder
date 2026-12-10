@@ -1,3 +1,5 @@
+import { getEnv } from '@/lib/env'
+import { getSfSession } from '@/lib/salesforce/jwt'
 import { getSession } from '@/lib/auth/session'
 import { listCities } from '@/lib/salesforce/library'
 import { listLiveTemplates } from '@/lib/salesforce/templates'
@@ -64,6 +66,7 @@ export default async function BuildPage({
       departureDate={trip?.departureDate ?? null}
       glutenFree={hasGlutenFree(flags)}
       travelerFlags={flags}
+      salesforceUrl={(await getSfSession(getEnv(), session.salesforceUsername)).instanceUrl}
       initialDay={Number(dayParam) || undefined}
       initialLine={lineParam && /^[a-zA-Z0-9]{15,18}$/.test(lineParam) ? lineParam : undefined}
       cities={cities}

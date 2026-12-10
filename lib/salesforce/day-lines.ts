@@ -38,6 +38,7 @@ async function queryLines(client: SalesforceClient, tripId: string, extraWhere: 
        Needs_Research__c, Booking_Stage__c, sugati__SB_Notes__c, sugati__SB_Room_Type__c, sugati__SB_Selected_Room_Type__c,
        sugati__SB_Pickup_Point__c, sugati__SB_Phone_No__c, sugati__SB_What_to_do__r.Meeting_Point__c,
        sugati__SB_What_to_do__r.Guide_Partner_Contact__c, sugati__SB_What_to_do__r.Phone__c,
+       (SELECT Id FROM sugati__Supplier_Costs__r LIMIT 1),
        ${TRANSPORT_SOQL},
        ${LINE_MEDIA_SOQL}
      FROM sugati__Supplier_Booking__c
@@ -78,6 +79,7 @@ async function queryLines(client: SalesforceClient, tripId: string, extraWhere: 
     roomType: (row.sugati__SB_Room_Type__c as string) ?? null,
     roomTypeId: (row.sugati__SB_Selected_Room_Type__c as string) ?? null,
     pickupPoint: (row.sugati__SB_Pickup_Point__c as string) ?? null,
+    hasCost: ((row.sugati__Supplier_Costs__r as { totalSize?: number } | null)?.totalSize ?? 0) > 0,
     contactPhone: (row.sugati__SB_Phone_No__c as string) ?? null,
     placeMeetingPoint: ((row.sugati__SB_What_to_do__r as Record<string, unknown> | null)?.Meeting_Point__c as string) ?? null,
     placeGuideContact: ((row.sugati__SB_What_to_do__r as Record<string, unknown> | null)?.Guide_Partner_Contact__c as string) ?? null,

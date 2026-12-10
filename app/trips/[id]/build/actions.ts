@@ -35,6 +35,7 @@ import {
 import { soqlString, type SalesforceClient } from '@/lib/salesforce/client'
 import { loadTemplateForStart, type StartLine } from '@/lib/salesforce/templates'
 import { getTripHeader } from '@/lib/salesforce/trip'
+import { searchSuppliers, setLineSupplier, type SupplierOption } from '@/lib/salesforce/suppliers'
 import type { LineWhen } from '@/lib/line-times'
 import type { NoteChange } from '@/lib/line-notes'
 import type { TransportChange } from '@/lib/line-transport'
@@ -371,5 +372,19 @@ export async function saveTourContact(tripId: string, lineId: string, pickupPoin
   return attempt(tripId, async (client) => {
     ids([lineId])
     await setLineTourContact(client, tripId, lineId, { pickupPoint: String(pickupPoint), contactPhone: String(contactPhone) })
+  })
+}
+/** Suppliers for a row's kind, in the line's city unless "all cities", matching the search. */
+export async function suppliersFor(kind: RowKind, whereToGoId: string | null, text: string): Promise<SupplierOption[]> {
+  if (whereToGoId && !SF_ID.test(whereToGoId)) return []
+  const session = await builder()
+  return searchSuppliers(session.sf, { kind, whereToGoId, text: String(text).slice(0, 80) })
+}
+
+/** Switch a line's supplier; refused while the line has a Supplier Cost. */
+export async function changeSupplier(tripId: string, lineId: string, supplierId: string) {
+  return attempt(tripId, async (client) => {
+    ids([lineId, supplierId])
+    await setLineSupplier(client, tripId, lineId, supplierId)
   })
 }

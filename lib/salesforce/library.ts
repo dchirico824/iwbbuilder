@@ -9,9 +9,9 @@ import { soqlString, type SalesforceClient } from './client'
 import { mapsUrl } from '../line-media'
 
 /** Supplier record types that represent somewhere to sleep. */
-const STAY_RECORD_TYPES = ['Hotel', 'Accommodation', 'Lodging']
+export const STAY_RECORD_TYPES = ['Hotel', 'Accommodation', 'Lodging']
 /** Supplier record types that represent a private car service. */
-const TRANSFER_RECORD_TYPES = ['Transfer', 'Driver', 'Driver Guide', 'Transport', 'Taxi']
+export const TRANSFER_RECORD_TYPES = ['Transfer', 'Driver', 'Driver Guide', 'Transport', 'Taxi']
 
 export interface Stay {
   id: string

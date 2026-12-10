@@ -52,6 +52,8 @@ import {
   roomTypesFor,
   saveRoomType,
   saveTourContact,
+  suppliersFor,
+  changeSupplier,
   savePlaces,
   saveRail,
   saveText,
@@ -72,6 +74,8 @@ interface Props {
   glutenFree: boolean
   /** Traveller flags rolled up for the trip; each line shows those that apply to its record type. */
   travelerFlags?: RaisedTravelerFlag[]
+  /** Salesforce address, for "Open supplier". */
+  salesforceUrl?: string
   /** Open on this day (Preview → Build). */
   initialDay?: number
   /** Open this line's panel (Preview → Build). */
@@ -103,7 +107,7 @@ type Panel = { anchor: string; day: number; kind: RowKind; recordTypeName?: stri
 /** A stay's room type when none is set (meeting notes, Dec 10): clients may ask for another. */
 const DEFAULT_ROOM_TYPE = 'Standard'
 
-export function DayView({ tripId, lines, departureDate, glutenFree, travelerFlags = [], initialDay, initialLine, cities, callNotes, canClear = false }: Props) {
+export function DayView({ tripId, lines, departureDate, glutenFree, travelerFlags = [], salesforceUrl = '', initialDay, initialLine, cities, callNotes, canClear = false }: Props) {
   const t = strings().dayView
   const router = useRouter()
   const context = { glutenFree }
@@ -523,6 +527,7 @@ export function DayView({ tripId, lines, departureDate, glutenFree, travelerFlag
           cities={cities}
           glutenFree={glutenFree}
           travelerFlags={travelerFlags}
+          salesforceUrl={salesforceUrl}
           onReorder={reorder}
           callNotes={callNotes}
           busy={busy}
@@ -629,6 +634,7 @@ interface PanelProps {
   cities: Array<{ id: string; name: string }>
   glutenFree: boolean
   travelerFlags: RaisedTravelerFlag[]
+  salesforceUrl: string
   /** Optimistic reorder (DayView.reorder): Move up/down shows at once and saves in the background. */
   onReorder: (ordered: Row[]) => void
   callNotes: string
@@ -638,7 +644,7 @@ interface PanelProps {
   onClose: () => void
 }
 
-function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree, travelerFlags, onReorder, callNotes, busy, run, onAnchor, onClose }: PanelProps) {
+function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree, travelerFlags, salesforceUrl, onReorder, callNotes, busy, run, onAnchor, onClose }: PanelProps) {
   const t = strings().dayView
   const p = t.panel
   const kind = row?.kind ?? panel.kind
@@ -924,6 +930,14 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
             <div>
               <p className="font-semibold text-iwb-green">{lineLabel(first)}</p>
               {first.placeAddress && <p className="text-xs text-iwb-charcoal/80">{first.placeAddress}</p>}
+              <SupplierRow
+                tripId={tripId}
+                kind={kind}
+                line={first}
+                salesforceUrl={salesforceUrl}
+                busy={busy}
+                run={run}
+              />
               {(first.supplierPhone || first.supplierEmail || first.supplierWebsite) && (
                 <p className="mt-1 flex flex-wrap gap-x-3 text-xs">
                   {first.supplierPhone && (
@@ -1822,5 +1836,111 @@ function CityPicks({
         <p className="mt-2 text-xs text-iwb-charcoal/60">{t.picks.newRowHint}</p>
       )}
     </aside>
+  )
+}
+
+/**
+ * The line's supplier on the details card (meeting notes, Dec 10): a link to its Salesforce
+ * record, and "Change supplier" for services several suppliers can run (a Venice water taxi).
+ * Blocked while the line has a Supplier Cost, which was agreed with the current supplier.
+ */
+function SupplierRow({
+  tripId,
+  kind,
+  line,
+  salesforceUrl,
+  busy,
+  run,
+}: {
+  tripId: string
+  kind: RowKind
+  line: DayLine
+  salesforceUrl: string
+  busy: boolean
+  run: (action: () => Promise<EditResult>, after?: (result: EditResult & { ok: true }) => void) => void
+}) {
+  const t = strings().dayView.panel.supplier
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const [allCities, setAllCities] = useState(false)
+  const [options, setOptions] = useState<Array<{ id: string; name: string; type: string | null; city: string | null }> | null>(null)
+
+  useEffect(() => {
+    if (!open) return
+    let live = true
+    setOptions(null)
+    const timer = setTimeout(() => {
+      suppliersFor(kind, allCities ? null : line.whereToGoId, query).then((found) => live && setOptions(found))
+    }, 250)
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
+  }, [open, query, allCities, kind, line.whereToGoId])
+
+  return (
+    <div className="mt-2 rounded-xl border border-iwb-sand px-3 py-2 text-xs">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-iwb-charcoal/70">{t.label}:</span>
+        <span className="font-semibold text-iwb-green">{line.supplierName ?? t.none}</span>
+        {line.supplierId && salesforceUrl && (
+          <a href={`${salesforceUrl}/${line.supplierId}`} target="_blank" rel="noopener noreferrer" className="text-iwb-green underline">
+            {t.open} ↗
+          </a>
+        )}
+        <button
+          type="button"
+          disabled={busy || Boolean(line.hasCost)}
+          title={line.hasCost ? t.blocked : undefined}
+          onClick={() => setOpen((value) => !value)}
+          className="ml-auto rounded-full border border-iwb-sand px-2 py-0.5 hover:border-iwb-apricot disabled:opacity-50"
+        >
+          {open ? t.close : t.change}
+        </button>
+      </div>
+      {line.hasCost && <p className="mt-1 text-amber-800">{t.blocked}</p>}
+      {open && !line.hasCost && (
+        <div className="mt-2 space-y-2">
+          <div className="flex items-center gap-2">
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t.search}
+              className="min-w-0 flex-1 rounded-full border border-iwb-sand px-3 py-1"
+            />
+            <label className="flex items-center gap-1 whitespace-nowrap">
+              <input type="checkbox" checked={allCities} onChange={(e) => setAllCities(e.target.checked)} />
+              {t.allCities}
+            </label>
+          </div>
+          {options === null ? (
+            <p className="text-iwb-charcoal/60">{t.loading}</p>
+          ) : options.length === 0 ? (
+            <p className="text-iwb-charcoal/60">{t.noneFound}</p>
+          ) : (
+            <ul className="max-h-48 divide-y divide-iwb-sand overflow-y-auto">
+              {options.map((option) => (
+                <li key={option.id} className="flex items-center gap-2 py-1">
+                  <span className="min-w-0 flex-1 truncate">
+                    {option.name}
+                    <span className="text-iwb-charcoal/60"> · {[option.type, option.city].filter(Boolean).join(' · ')}</span>
+                  </span>
+                  <button
+                    type="button"
+                    disabled={busy || option.id === line.supplierId}
+                    className="rounded-full border border-iwb-green px-2 py-0.5 text-iwb-green disabled:opacity-40"
+                    onClick={() => run(() => changeSupplier(tripId, line.id, option.id), () => setOpen(false))}
+                  >
+                    {option.id === line.supplierId ? t.current : t.use}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="text-iwb-charcoal/60">{t.hint}</p>
+        </div>
+      )}
+    </div>
   )
 }

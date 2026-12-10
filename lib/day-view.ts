@@ -49,6 +49,8 @@ export interface DayLine extends LayoutLine {
   roomType?: string | null
   /** The matching Sugati room type (sugati__SB_Selected_Room_Type__c), when one was picked. */
   roomTypeId?: string | null
+  /** The line has a Supplier Cost (its supplier cannot be switched then). */
+  hasCost?: boolean
   /** This trip's meeting / pickup point (sugati__SB_Pickup_Point__c). */
   pickupPoint?: string | null
   /** This trip's contact phone or WhatsApp (sugati__SB_Phone_No__c). */
