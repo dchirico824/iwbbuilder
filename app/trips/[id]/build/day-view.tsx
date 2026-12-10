@@ -34,6 +34,7 @@ import {
 } from '@/lib/line-transport'
 import { currentLocale, strings } from '@/lib/i18n'
 import { decodeEntities, stripHtml, toHtml } from '@/lib/html-text'
+import { mapPrecision } from '@/lib/line-media'
 import { flagsForLine, type RaisedTravelerFlag } from '@/lib/traveler-flags'
 import { TravelerFlagRow } from '@/components/traveler-flag-row'
 import { useWorking } from '@/components/working'
@@ -853,15 +854,18 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
               <img src={first.imageUrl} alt={first.supplierName ?? first.activityName ?? ''} className="h-40 w-full rounded-2xl object-cover" />
             )}
             {first?.mapUrl && (
-              <a
-                href={first.mapUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-sm text-iwb-green underline underline-offset-2 hover:text-iwb-apricot"
-              >
-                <span aria-hidden>📍</span>
-                {p.openMap}
-              </a>
+              <span className="flex flex-wrap items-center gap-2">
+                <a
+                  href={first.mapUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-sm text-iwb-green underline underline-offset-2 hover:text-iwb-apricot"
+                >
+                  <span aria-hidden>📍</span>
+                  {p.openMap}
+                </a>
+                <MapPrecision url={first.mapUrl} />
+              </span>
             )}
           </section>
         )}
@@ -1451,8 +1455,24 @@ function IwbPick({ rank }: { rank: number }) {
   )
 }
 
-/** A small Google Maps link beside a place. */
+/** Exact (the place's own Maps link or coordinates) or Approximate (a name search). */
+function MapPrecision({ url }: { url: string }) {
+  const t = strings().dayView.panel
+  const exact = mapPrecision(url) === 'exact'
+  return (
+    <span
+      title={exact ? t.mapExactHint : t.mapApproximateHint}
+      className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${exact ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-800'}`}
+    >
+      {exact ? t.mapExact : t.mapApproximate}
+    </span>
+  )
+}
+
+/** A small Google Maps link beside a place; "≈" when it is only a name search. */
 function MapPin({ href, name }: { href: string; name: string }) {
+  const exact = mapPrecision(href) === 'exact'
+  const label = `${strings().dayView.picks.mapOf(name)} (${exact ? strings().dayView.panel.mapExact : strings().dayView.panel.mapApproximate})`
   return (
     <a
       href={href}
@@ -1460,11 +1480,11 @@ function MapPin({ href, name }: { href: string; name: string }) {
       rel="noopener noreferrer"
       draggable={false}
       onClick={(event) => event.stopPropagation()}
-      aria-label={strings().dayView.picks.mapOf(name)}
-      title={strings().dayView.picks.mapOf(name)}
+      aria-label={label}
+      title={label}
       className="shrink-0 text-xs hover:opacity-70"
     >
-      📍
+      📍{!exact && <span className="text-amber-700">≈</span>}
     </a>
   )
 }

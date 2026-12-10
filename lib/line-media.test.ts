@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { lineImageUrl, mapsUrl } from './line-media'
+import { lineImageUrl, mapPrecision, mapsUrl } from './line-media'
 
 describe('line photo', () => {
   it('proxies Salesforce Files and keeps https external images', () => {
@@ -29,5 +29,13 @@ describe('maps link', () => {
       'https://www.google.com/maps/search/?api=1&query=Hotel%20X%2C%20Via%20Roma%201%2C%20Rome',
     )
     expect(mapsUrl({ name: null })).toBeNull()
+  })
+})
+describe('map precision', () => {
+  it('calls own Maps URLs and coordinates exact, name searches approximate', () => {
+    expect(mapPrecision('https://maps.app.goo.gl/abc')).toBe('exact')
+    expect(mapPrecision(mapsUrl({ latitude: '41.9', longitude: '12.5' })!)).toBe('exact')
+    expect(mapPrecision(mapsUrl({ name: 'Da Enzo', city: 'Rome' })!)).toBe('approximate')
+    expect(mapPrecision('not a url')).toBe('approximate')
   })
 })

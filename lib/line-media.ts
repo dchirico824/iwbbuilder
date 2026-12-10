@@ -69,3 +69,17 @@ export function mapsUrl(...sources: ReadonlyArray<MapSource | null | undefined>)
   }
   return null
 }
+/**
+ * Exact or approximate (meeting notes, Dec 10): a link to the place's own Google Maps URL or to
+ * coordinates is exact; a search on the name and address is Google's best guess.
+ */
+export function mapPrecision(url: string): 'exact' | 'approximate' {
+  try {
+    const parsed = new URL(url)
+    if (!/(^|\.)google\.[a-z.]+$/.test(parsed.hostname) || !parsed.pathname.startsWith('/maps/search')) return 'exact'
+    const query = parsed.searchParams.get('query') ?? ''
+    return /^\s*-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?\s*$/.test(query) ? 'exact' : 'approximate'
+  } catch {
+    return 'approximate'
+  }
+}
