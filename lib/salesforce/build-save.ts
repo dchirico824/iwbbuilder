@@ -550,3 +550,16 @@ export async function setLineRoomType(
     sugati__SB_Selected_Room_Type__c: roomTypeId,
   })
 }
+/** A tour's meeting / pickup point and contact phone for this trip (meeting notes, Dec 10). */
+export async function setLineTourContact(
+  client: SalesforceClient,
+  tripId: string,
+  lineId: string,
+  change: { pickupPoint: string; contactPhone: string },
+): Promise<void> {
+  await ownedLines(client, tripId, [lineId])
+  await client.update(SUPPLIER_BOOKING, lineId, {
+    sugati__SB_Pickup_Point__c: change.pickupPoint.trim().slice(0, 255) || null,
+    sugati__SB_Phone_No__c: change.contactPhone.trim().slice(0, 40) || null,
+  })
+}

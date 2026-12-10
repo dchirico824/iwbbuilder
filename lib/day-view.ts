@@ -49,6 +49,14 @@ export interface DayLine extends LayoutLine {
   roomType?: string | null
   /** The matching Sugati room type (sugati__SB_Selected_Room_Type__c), when one was picked. */
   roomTypeId?: string | null
+  /** This trip's meeting / pickup point (sugati__SB_Pickup_Point__c). */
+  pickupPoint?: string | null
+  /** This trip's contact phone or WhatsApp (sugati__SB_Phone_No__c). */
+  contactPhone?: string | null
+  /** From the place (Activity): its usual meeting point, guide / partner contact and phone. */
+  placeMeetingPoint?: string | null
+  placeGuideContact?: string | null
+  placePhone?: string | null
 }
 
 export type RowKind = 'stay' | 'car' | 'tour' | 'lunch' | 'drinks' | 'gelato' | 'dinner' | 'rail' | 'travel' | 'note'

@@ -17,6 +17,7 @@ import {
   setLinesTransport,
   setLinesWhen,
   setLineRoomType,
+  setLineTourContact,
   setPlaces,
   updateLineText,
 } from '@/lib/salesforce/build-save'
@@ -363,5 +364,12 @@ export async function saveRoomType(tripId: string, lineId: string, roomType: str
     ids([lineId])
     if (roomTypeId) ids([roomTypeId])
     await setLineRoomType(client, tripId, lineId, String(roomType), roomTypeId)
+  })
+}
+/** Save a tour's meeting / pickup point and contact phone on this trip's line. */
+export async function saveTourContact(tripId: string, lineId: string, pickupPoint: string, contactPhone: string) {
+  return attempt(tripId, async (client) => {
+    ids([lineId])
+    await setLineTourContact(client, tripId, lineId, { pickupPoint: String(pickupPoint), contactPhone: String(contactPhone) })
   })
 }

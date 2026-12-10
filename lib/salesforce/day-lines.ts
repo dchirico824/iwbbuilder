@@ -36,6 +36,8 @@ async function queryLines(client: SalesforceClient, tripId: string, extraWhere: 
        sugati__S_SB_Supplier_Booking_Choice__c, sugati__S_SB_Option_Number__c,
        sugati__SB_Itinerary_Title__c, sugati__SB_Itinerary_Description__c, Booking_Note__c, sugati__S_SB_From_Time__c, sugati__S_SB_To_Time__c,
        Needs_Research__c, Booking_Stage__c, sugati__SB_Notes__c, sugati__SB_Room_Type__c, sugati__SB_Selected_Room_Type__c,
+       sugati__SB_Pickup_Point__c, sugati__SB_Phone_No__c, sugati__SB_What_to_do__r.Meeting_Point__c,
+       sugati__SB_What_to_do__r.Guide_Partner_Contact__c, sugati__SB_What_to_do__r.Phone__c,
        ${TRANSPORT_SOQL},
        ${LINE_MEDIA_SOQL}
      FROM sugati__Supplier_Booking__c
@@ -75,6 +77,11 @@ async function queryLines(client: SalesforceClient, tripId: string, extraWhere: 
     stage: (row.Booking_Stage__c as string) ?? null,
     roomType: (row.sugati__SB_Room_Type__c as string) ?? null,
     roomTypeId: (row.sugati__SB_Selected_Room_Type__c as string) ?? null,
+    pickupPoint: (row.sugati__SB_Pickup_Point__c as string) ?? null,
+    contactPhone: (row.sugati__SB_Phone_No__c as string) ?? null,
+    placeMeetingPoint: ((row.sugati__SB_What_to_do__r as Record<string, unknown> | null)?.Meeting_Point__c as string) ?? null,
+    placeGuideContact: ((row.sugati__SB_What_to_do__r as Record<string, unknown> | null)?.Guide_Partner_Contact__c as string) ?? null,
+    placePhone: ((row.sugati__SB_What_to_do__r as Record<string, unknown> | null)?.Phone__c as string) ?? null,
     ...media(row),
   }))
 }

@@ -34,7 +34,8 @@ import {
 } from '@/lib/line-transport'
 import { currentLocale, strings } from '@/lib/i18n'
 import { decodeEntities, stripHtml, toHtml } from '@/lib/html-text'
-import { mapPrecision } from '@/lib/line-media'
+import { mapPrecision, mapsUrl } from '@/lib/line-media'
+import { appendParagraph, tourContactText } from '@/lib/tour-contact'
 import { flagsForLine, type RaisedTravelerFlag } from '@/lib/traveler-flags'
 import { TravelerFlagRow } from '@/components/traveler-flag-row'
 import { useWorking } from '@/components/working'
@@ -50,6 +51,7 @@ import {
   reorderDayRows,
   roomTypesFor,
   saveRoomType,
+  saveTourContact,
   savePlaces,
   saveRail,
   saveText,
@@ -759,6 +761,14 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
     }
   }, [kind, first?.supplierId])
   const roomTypeChanged = kind === 'stay' && Boolean(first) && roomType.trim() !== initialRoomType
+  // Tours: this trip's meeting / pickup point and contact phone (line fields), and the helper that
+  // writes Meeting point / Guide / Suggested tip into the client text (lib/tour-contact.ts).
+  const [pickupPoint, setPickupPoint] = useState(first?.pickupPoint ?? '')
+  const [contactPhone, setContactPhone] = useState(first?.contactPhone ?? '')
+  const [guideName, setGuideName] = useState('')
+  const [tip, setTip] = useState('')
+  const tourContactChanged =
+    kind === 'tour' && Boolean(first) && (pickupPoint !== (first?.pickupPoint ?? '') || contactPhone !== (first?.contactPhone ?? ''))
 
   const callText = callNotes.toLowerCase()
   const fromCall = (place: LibraryPlace) => callText.length > 0 && callText.includes(place.name.toLowerCase())
@@ -820,6 +830,7 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
     if (transportChanged && row) extras.push(() => saveTransport(tripId, row.lineIds, transportChange))
     // Only when the client text was edited: re-saving would turn its HTML into plain paragraphs.
     if (textChanged && first) extras.push(() => saveText(tripId, first.id, title, text ? toHtml(text) : ''))
+    if (tourContactChanged && first) extras.push(() => saveTourContact(tripId, first.id, pickupPoint, contactPhone))
     if (roomTypeChanged && first) {
       const match = roomTypes.find((type) => type.name.toLowerCase() === roomType.trim().toLowerCase())
       extras.push(() => saveRoomType(tripId, first.id, roomType.trim() || DEFAULT_ROOM_TYPE, match?.id ?? null))
@@ -938,6 +949,88 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
                 </p>
               )}
             </div>
+            {kind === 'tour' && (
+              <div className="space-y-3 rounded-xl bg-iwb-canvas px-3 py-3">
+                {(first.placeMeetingPoint || first.placeGuideContact || first.placePhone) && (
+                  <div className="space-y-1 text-xs text-iwb-charcoal/80">
+                    <p className="font-semibold uppercase tracking-wide text-iwb-charcoal/60">{p.tour.fromLibrary}</p>
+                    {first.placeMeetingPoint && (
+                      <p>
+                        <span className="font-semibold">{p.tour.meetingPoint}:</span> {first.placeMeetingPoint}{' '}
+                        <a
+                          href={mapsUrl({ name: first.placeMeetingPoint, city: first.whereToGoName }) ?? '#'}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-iwb-green underline"
+                        >
+                          📍
+                        </a>
+                      </p>
+                    )}
+                    {first.placeGuideContact && (
+                      <p className="whitespace-pre-line">
+                        <span className="font-semibold">{p.tour.guide}:</span> {first.placeGuideContact}
+                      </p>
+                    )}
+                    {first.placePhone && (
+                      <p>
+                        <span className="font-semibold">{p.tour.phone}:</span> {first.placePhone}
+                      </p>
+                    )}
+                  </div>
+                )}
+                <label className="block">
+                  <span className="text-xs text-iwb-charcoal/70">{p.tour.pickup}</span>
+                  <input
+                    value={pickupPoint}
+                    onChange={(e) => setPickupPoint(e.target.value)}
+                    placeholder={first.placeMeetingPoint ?? ''}
+                    maxLength={255}
+                    className="mt-1 w-full rounded-full border border-iwb-sand bg-white px-4 py-1.5"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-xs text-iwb-charcoal/70">{p.tour.contactPhone}</span>
+                  <input
+                    value={contactPhone}
+                    onChange={(e) => setContactPhone(e.target.value)}
+                    placeholder={first.placePhone ?? '+39 …'}
+                    maxLength={40}
+                    className="mt-1 w-full rounded-full border border-iwb-sand bg-white px-4 py-1.5"
+                  />
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="block">
+                    <span className="text-xs text-iwb-charcoal/70">{p.tour.guideName}</span>
+                    <input value={guideName} onChange={(e) => setGuideName(e.target.value)} className="mt-1 w-full rounded-full border border-iwb-sand bg-white px-3 py-1.5" />
+                  </label>
+                  <label className="block">
+                    <span className="text-xs text-iwb-charcoal/70">{p.tour.tip}</span>
+                    <input value={tip} onChange={(e) => setTip(e.target.value)} placeholder="€10 per person" className="mt-1 w-full rounded-full border border-iwb-sand bg-white px-3 py-1.5" />
+                  </label>
+                </div>
+                <button
+                  type="button"
+                  className="iwb-button-secondary !px-3 !py-1 text-xs"
+                  onClick={() =>
+                    setText((current) =>
+                      appendParagraph(
+                        current,
+                        tourContactText({
+                          meetingPoint: pickupPoint || first.placeMeetingPoint || '',
+                          guide: guideName,
+                          phone: contactPhone || first.placePhone || '',
+                          tip,
+                        }),
+                      ),
+                    )
+                  }
+                >
+                  {p.tour.insert}
+                </button>
+                <p className="text-xs text-iwb-charcoal/60">{p.tour.insertHint}</p>
+              </div>
+            )}
             {kind === 'stay' && (
               <label className="block">
                 <span className="text-xs text-iwb-charcoal/70">{p.roomType}</span>
