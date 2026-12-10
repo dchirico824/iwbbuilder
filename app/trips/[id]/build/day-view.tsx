@@ -19,7 +19,8 @@ import {
   type RowKind,
 } from '@/lib/day-view'
 import type { LibraryPlace } from '@/lib/salesforce/day-lines'
-import { strings } from '@/lib/i18n'
+import { checkWhen, describeWhen, type LineWhen } from '@/lib/line-times'
+import { currentLocale, strings } from '@/lib/i18n'
 import {
   addClientOption,
   addLine,
@@ -32,6 +33,7 @@ import {
   savePlaces,
   saveRail,
   saveText,
+  saveWhen,
   setRowTime,
   type EditResult,
   type Slot,
@@ -334,6 +336,9 @@ export function DayView({ tripId, lines, departureDate, glutenFree, cities, call
                           ? row.label
                           : row.lines[0]?.whereToGoName ?? ''}
                     </span>
+                    {rowWhen(row, summary?.date ?? null) && (
+                      <span className="block text-xs font-semibold text-iwb-green/80">{rowWhen(row, summary?.date ?? null)}</span>
+                    )}
                   </span>
                   <StatusPill row={row} />
                   <span className="hidden shrink-0 text-xs text-iwb-charcoal/60 md:inline">{t.sugatiLines(row.lineIds.length)}</span>
@@ -417,6 +422,15 @@ export function DayView({ tripId, lines, departureDate, glutenFree, cities, call
       )}
     </div>
   )
+}
+
+/** The row's from/to time under its title (its included or first line), e.g. "09:30 → 11:00". */
+function rowWhen(row: Row, dayDate: string | null): string {
+  const line = row.included ?? row.lines[0]
+  if (!line) return ''
+  const locale = currentLocale() === 'it' ? 'it-IT' : 'en-GB'
+  const short = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString(locale, { day: 'numeric', month: 'short', timeZone: 'UTC' })
+  return describeWhen({ fromDate: line.fromDate, fromTime: line.fromTime, toDate: line.toDate, toTime: line.toTime }, dayDate, short)
 }
 
 function StatusPill({ row }: { row: Row }) {
@@ -538,9 +552,25 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
     () => new Map(existingPlaces.map((line) => [line.activityId!, line.activityName ?? lineLabel(line)])),
   )
 
+  // When: From/To date and time, as on Sugati's Trip Planning screen. A train's preferred
+  // departure is its From time, so the rail presets set the same value.
+  const initialWhen = {
+    fromDate: first?.fromDate ?? '',
+    fromTime: first?.fromTime ?? '',
+    toDate: first?.toDate ?? '',
+    toTime: first?.toTime ?? '',
+  }
+  const [fromDate, setFromDate] = useState(initialWhen.fromDate)
+  const [departure, setDeparture] = useState(initialWhen.fromTime)
+  const [toDate, setToDate] = useState(initialWhen.toDate)
+  const [toTime, setToTime] = useState(initialWhen.toTime)
+  const when: LineWhen = { fromDate: fromDate || null, fromTime: departure || null, toDate: toDate || null, toTime: toTime || null }
+  const whenChanged =
+    fromDate !== initialWhen.fromDate || departure !== initialWhen.fromTime || toDate !== initialWhen.toDate || toTime !== initialWhen.toTime
+  const whenProblem = checkWhen(when)
+
   // Rail
   const railNote = first?.bookingNote ?? ''
-  const [departure, setDeparture] = useState(first?.fromTime ?? '')
   const [travelClass, setTravelClass] = useState(/Class: (\w+)/.exec(railNote)?.[1] ?? '')
   const [queue, setQueue] = useState(first?.needsResearch ?? true)
 
@@ -585,21 +615,33 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
   }
 
   function apply() {
+    if (whenProblem) return
+    // The When is saved first (one bulk update for the row), then the section's own fields.
+    const withWhen = (save?: () => Promise<EditResult>) => async (): Promise<EditResult> => {
+      if (whenChanged && row) {
+        const result = await saveWhen(tripId, row.lineIds, when)
+        if (!result.ok || !save) return result
+      }
+      return save ? save() : { ok: false, error: 'nothing to save' }
+    }
     if (placeKind) {
       run(
-        () =>
+        withWhen(() =>
           savePlaces(
             tripId,
             { ...slot, whereToGoId: cityId || slot.whereToGoId },
             existingPlaces.map((line) => ({ lineId: line.id, activityId: line.activityId })),
             [...ticked.entries()].map(([activityId, name]) => ({ activityId, name })),
           ),
+        ),
         onClose,
       )
     } else if (kind === 'rail' && first) {
-      run(() => saveRail(tripId, first.id, departure, travelClass, queue), onClose)
+      run(withWhen(() => saveRail(tripId, first.id, departure, travelClass, queue)), onClose)
     } else if (first && !priced) {
-      run(() => saveText(tripId, first.id, title, text ? toHtml(text) : ''), onClose)
+      run(withWhen(() => saveText(tripId, first.id, title, text ? toHtml(text) : '')), onClose)
+    } else if (whenChanged) {
+      run(withWhen(), onClose)
     } else {
       onClose()
     }
@@ -738,13 +780,6 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
             <div>
               <span className="text-xs text-iwb-charcoal/70">{p.departure}</span>
               <div className="mt-1 flex flex-wrap items-center gap-2">
-                <input
-                  type="time"
-                  value={departure}
-                  onChange={(e) => setDeparture(e.target.value)}
-                  aria-label={p.departure}
-                  className="rounded-full border border-iwb-sand px-3 py-1.5"
-                />
                 {(
                   [
                     [p.morning, '09:00'],
@@ -795,6 +830,25 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
           </section>
         )}
 
+        {row && first && (
+          <section>
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-iwb-charcoal/70">{p.when}</h3>
+            <div className="mt-2 grid grid-cols-[3rem_1fr_7rem] items-center gap-2">
+              <span className="text-xs text-iwb-charcoal/70">{p.from}</span>
+              <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} aria-label={`${p.from} ${p.date}`} className="rounded-full border border-iwb-sand px-3 py-1.5" />
+              <input type="time" value={departure} onChange={(e) => setDeparture(e.target.value)} aria-label={`${p.from} ${p.time}`} className="rounded-full border border-iwb-sand px-3 py-1.5" />
+              <span className="text-xs text-iwb-charcoal/70">{p.to}</span>
+              <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} aria-label={`${p.to} ${p.date}`} className="rounded-full border border-iwb-sand px-3 py-1.5" />
+              <input type="time" value={toTime} onChange={(e) => setToTime(e.target.value)} aria-label={`${p.to} ${p.time}`} className="rounded-full border border-iwb-sand px-3 py-1.5" />
+            </div>
+            {whenProblem ? (
+              <p role="alert" className="mt-2 text-xs text-red-700">{p.whenErrors[whenProblem]}</p>
+            ) : (
+              <p className="mt-2 text-xs text-iwb-charcoal/60">{p.whenHint}</p>
+            )}
+          </section>
+        )}
+
         {row && (
           <section>
             <h3 className="text-xs font-semibold uppercase tracking-wide text-iwb-charcoal/70">{p.position}</h3>
@@ -838,7 +892,7 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
         <button type="button" className="iwb-button-secondary" onClick={onClose} disabled={busy}>
           {p.cancel}
         </button>
-        <button type="button" className="iwb-button" onClick={apply} disabled={busy}>
+        <button type="button" className="iwb-button" onClick={apply} disabled={busy || Boolean(whenProblem)}>
           {busy ? p.saving : p.apply}
         </button>
       </footer>

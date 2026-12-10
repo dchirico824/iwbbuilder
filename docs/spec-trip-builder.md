@@ -374,3 +374,22 @@ Now: day by day as before (`buildPreview`, hidden lines excluded), plus a **Reco
 (`buildRecommendations`) for lines with Show in Itinerary on and Hide In Itinerary Day By Day on, grouped by
 city, then by the place's first tag ("Milan → Museum"). An empty trip, or one with only recommendations, gets
 a clear message saying why and what to do. Venice template: 15 days, 98 day items, 228 places in 61 groups.
+## A line's "When": From/To date and time (Dec 9 2026)
+
+Peter: "how do I know or input the date and time (if applicable) of to/from (which is on the Sugati Trip
+Planning ui)". The line panel has a **When** section: From date + time, To date + time. Code: `lib/line-times.ts`
+(tested), `setLinesWhen` in `build-save.ts`, `saveWhen` action.
+
+| | Field |
+|---|---|
+| From / To date | `sugati__SB_From_Date__c`, `sugati__SB_To_Date__c` (Date) |
+| From / To time | `sugati__S_SB_From_Time__c`, `sugati__S_SB_To_Time__c` (Time, read by the planner; wall-clock "HH:mm", never shifted by a time zone) and the text `sugati__SB_From_Time__c`, `sugati__SB_To_Time__c`, kept in step |
+
+- Times are optional; To may not be before From; a time needs its date. Errors show in the panel and Apply waits.
+- Applies to every line of the row (a slot's options share it), in one bulk update.
+- **Day and From date stay in step.** Changing the From date moves the line to that day (day = From date − departure
+  + 1); moving it with the Day select shifts its dates by the same number of days (existing `moveLines`). Without a
+  departure date on the trip, the day is left alone.
+- Rows show the time under the title ("09:30 → 11:00"; a date only where it differs from the day, e.g. a stay's
+  "→ 5 Oct"); within a day, rows with times sort by From time (decision #12).
+- A train's preferred departure is its From time; the Morning / Midday / Afternoon presets set it.

@@ -10,6 +10,7 @@ import {
   moveLines,
   removeLines,
   setLinePlace,
+  setLinesWhen,
   setPlaces,
   updateLineText,
   reorderDay,
@@ -436,5 +437,41 @@ describe('createPlannedLines never half-builds', () => {
     await expect(createPlannedLines(client, '006TRIP', planned)).rejects.toThrow('Too many subrequests — nothing was created')
     expect(created).toHaveLength(200) // the first batch of 200
     expect(deleted).toEqual(created) // ...removed again
+  })
+})
+describe('setLinesWhen', () => {
+  const owned = (ids: string[]) =>
+    ids.map((Id) => ({ Id, sugati__SB_Order__c: 5, sugati__SB_Day__c: 2, sugati__SB_From_Date__c: '2027-10-02', sugati__SB_To_Date__c: '2027-10-02' }))
+
+  it('writes the dates, both time fields and the matching day to every line of the row', async () => {
+    const { client, writes } = fakeClient([owned(['L1', 'L2'])])
+    const result = await setLinesWhen(
+      client,
+      '006TRIP',
+      ['L1', 'L2'],
+      { fromDate: '2027-10-03', fromTime: '09:30', toDate: '2027-10-03', toTime: '11:00' },
+      '2027-10-01',
+    )
+    expect(result).toEqual({ day: 3 })
+    expect(writes.map((w) => w.id)).toEqual(['L1', 'L2'])
+    expect(writes[0].fields).toEqual({
+      sugati__SB_From_Date__c: '2027-10-03',
+      sugati__SB_To_Date__c: '2027-10-03',
+      sugati__S_SB_From_Time__c: '09:30:00.000Z',
+      sugati__S_SB_To_Time__c: '11:00:00.000Z',
+      sugati__SB_From_Time__c: '09:30',
+      sugati__SB_To_Time__c: '11:00',
+      sugati__SB_Day__c: 3,
+    })
+  })
+
+  it('clears times, leaves the day alone without a departure date, and refuses To before From', async () => {
+    const { client, writes } = fakeClient([owned(['L1'])])
+    await setLinesWhen(client, '006TRIP', ['L1'], { fromDate: '2027-10-03', fromTime: null, toDate: null, toTime: null }, null)
+    expect(writes[0].fields).not.toHaveProperty('sugati__SB_Day__c')
+    expect(writes[0].fields.sugati__S_SB_From_Time__c).toBeNull()
+    await expect(
+      setLinesWhen(client, '006TRIP', ['L1'], { fromDate: '2027-10-03', fromTime: '10:00', toDate: '2027-10-03', toTime: '09:00' }, null),
+    ).rejects.toThrow('toBeforeFrom')
   })
 })

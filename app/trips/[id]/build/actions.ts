@@ -13,6 +13,7 @@ import {
   reorderRows,
   setLinePlace,
   setLinesTime,
+  setLinesWhen,
   setPlaces,
   updateLineText,
 } from '@/lib/salesforce/build-save'
@@ -21,6 +22,7 @@ import { countLines, loadLibrary, recordTypeId, tbdSupplierId, type LibraryPlace
 import { soqlString, type SalesforceClient } from '@/lib/salesforce/client'
 import { loadTemplateForStart, type StartLine } from '@/lib/salesforce/templates'
 import { getTripHeader } from '@/lib/salesforce/trip'
+import type { LineWhen } from '@/lib/line-times'
 
 const SF_ID = /^[a-zA-Z0-9]{15,18}$/
 
@@ -280,5 +282,12 @@ export async function clearTestTrip(tripId: string) {
       `SELECT Id FROM sugati__Supplier_Booking__c WHERE sugati__SB_Opportunity__c = ${soqlString(tripId)}`,
     )
     if (lines.length > 0) await client.deleteMany(lines.map((line) => line.Id))
+  })
+}
+/** The "When" of a row: From/To date and time on every line of it; Day follows From Date. */
+export async function saveWhen(tripId: string, lineIds: string[], when: LineWhen) {
+  return attempt(tripId, async (client) => {
+    const trip = await getTripHeader(client, tripId)
+    await setLinesWhen(client, tripId, ids(lineIds), when, trip?.departureDate ?? null)
   })
 }

@@ -24,6 +24,7 @@ import {
 } from './stamping'
 import type { StartLine } from './templates'
 import { groupOptions, type PlannedLine } from '../build-layout'
+import { checkWhen, dayForDate, toSalesforceTime, type LineWhen } from '../line-times'
 
 export {
   FORBIDDEN_OBJECTS,
@@ -460,4 +461,35 @@ export async function setLinesTime(client: SalesforceClient, tripId: string, lin
     client,
     rows.map((row) => ({ id: row.Id, fields: { sugati__S_SB_From_Time__c: `${time}:00.000Z`, sugati__SB_From_Time__c: time } })),
   )
+}
+
+/**
+ * Set a row's From/To date and time (the Trip Planning screen's "when"). Applies to every
+ * line of the row — a slot's options share it. The line's Day follows its From Date when the
+ * trip has a departure date, so Day and date never disagree (decision #12 orders a day by
+ * From date/time). One ownership read and one bulk update, whatever the number of lines.
+ */
+export async function setLinesWhen(
+  client: SalesforceClient,
+  tripId: string,
+  lineIds: readonly string[],
+  when: LineWhen,
+  departureDate: string | null,
+): Promise<{ day: number | null }> {
+  const problem = checkWhen(when)
+  if (problem) throw new Error(`Invalid date/time: ${problem}`)
+  const rows = await ownedLines(client, tripId, lineIds)
+  const day = dayForDate(departureDate, when.fromDate)
+  const fields: Record<string, unknown> = {
+    sugati__SB_From_Date__c: when.fromDate,
+    sugati__SB_To_Date__c: when.toDate,
+    sugati__S_SB_From_Time__c: toSalesforceTime(when.fromTime),
+    sugati__S_SB_To_Time__c: toSalesforceTime(when.toTime),
+    // Sugati also keeps the times as "HH:mm" text; keep the two in step.
+    sugati__SB_From_Time__c: when.fromTime,
+    sugati__SB_To_Time__c: when.toTime,
+  }
+  if (day !== null && day >= 1) fields.sugati__SB_Day__c = day
+  await updateLines(client, rows.map((row) => ({ id: row.Id, fields: { ...fields } })))
+  return { day: day !== null && day >= 1 ? day : null }
 }
