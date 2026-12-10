@@ -447,7 +447,7 @@ export const it: Strings = {
   newTrip: {
     button: '+ Nuovo viaggio',
     title: 'Nuovo viaggio',
-    hint: 'Per un cliente che non è arrivato dal modulo del sito. Il viaggio parte da Enquiry e si apre in Build.',
+    hint: 'Per un cliente che non è arrivato dal modulo del sito. Il viaggio parte da Presentation Scheduled, come quelli dal sito, e si apre in Build.',
     clientTitle: 'Cliente',
     searchLabel: 'Cerca un cliente esistente',
     searchPlaceholder: 'Nome o email…',

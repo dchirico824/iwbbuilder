@@ -7,7 +7,9 @@
  * (IWB_Default_Deposit_Amount, 500) and works out Pax from Adult/Child; no email, task, client
  * group or background job is created. Sugati's Account/Contact triggers are before-insert only.
  *
- * Stage: Enquiry, Sugati's first stage. Sugati moves Enquiry to Quote Pending on the first cost.
+ * Stage: Presentation Scheduled, where website trips start (Peter, Dec 10 2026; IWB_WebsiteInquiry and
+ * the Calendly flow use it too). Nothing fires on that stage by itself: the flows that name it are
+ * buttons or the website/Calendly path.
  */
 
 import { soqlString, type SalesforceClient } from './client'
@@ -87,7 +89,7 @@ export async function createTrip(client: SalesforceClient, input: NewTripInput, 
   const tripId = await client.create('Opportunity', {
     Name: input.name.trim(),
     RecordTypeId: recordType?.Id,
-    StageName: 'Enquiry',
+    StageName: 'Presentation Scheduled',
     CloseDate: closeDateFor(today),
     AccountId: accountId,
     OwnerId: input.ownerId,

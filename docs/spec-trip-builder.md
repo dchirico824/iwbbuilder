@@ -459,7 +459,7 @@ Peter lifted the hold on this (Lead auto-convert stays parked). "+ New trip" on 
   - **Cities:** stored as "Rome; Florence", the way the web form stores them.
   - **Owner:** the signed-in user by default.
 - **Created as:**
-  - **Opportunity:** FIT Booking, stage **Enquiry** (Sugati's first stage; Sugati moves it to Quote Pending on the first cost), Close Date 90 days out like the web form's trips, Booking Contact = the client.
+  - **Opportunity:** FIT Booking, stage **Presentation Scheduled**, where website trips start (Peter chose this Dec 10; at first it was Enquiry). Nothing fires on that stage by itself, Close Date 90 days out like the web form's trips, Booking Contact = the client.
   - **Group Member:** the client as lead traveller, so the Travelers tab and traveller flags work at once.
   - Then Build opens on the new trip.
 - **What fires (checked on TEST- trips, Dec 10):**

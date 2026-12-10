@@ -443,7 +443,7 @@ export const en = {
   newTrip: {
     button: '+ New trip',
     title: 'New trip',
-    hint: 'For a client who did not come through the website form. The trip starts at Enquiry and opens in Build.',
+    hint: 'For a client who did not come through the website form. The trip starts at Presentation Scheduled, like website trips, and opens in Build.',
     clientTitle: 'Client',
     searchLabel: 'Find an existing client',
     searchPlaceholder: 'Name or email…',
