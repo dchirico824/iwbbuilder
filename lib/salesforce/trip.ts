@@ -8,6 +8,7 @@
  */
 
 import { soqlString, type SalesforceClient } from './client'
+import { completionFields } from '../checklist'
 import type { FlaggableBooking, FlaggableTrip } from '../deadline-alerts'
 
 export interface TripHeader extends FlaggableTrip {
@@ -211,4 +212,23 @@ export async function listTrips(client: SalesforceClient, query = ''): Promise<T
     stage: (row.StageName as string) ?? null,
     departureDate: (row.sugati__O_Departure_Date__c as string) ?? null,
   }))
+}
+
+/**
+ * Tick or untick one of the trip's checklist items: Complete, Completed By (the user), Completed
+ * Date, and Sugati's Task Status. The item must be on this trip.
+ */
+export async function setChecklistComplete(
+  client: SalesforceClient,
+  tripId: string,
+  itemId: string,
+  complete: boolean,
+  userId: string,
+  today: string,
+): Promise<void> {
+  const [item] = await client.soql<{ Id: string }>(
+    `SELECT Id FROM sugati__Checklist_Item__c WHERE Id = ${soqlString(itemId)} AND sugati__CLI_Opportunity__c = ${soqlString(tripId)}`,
+  )
+  if (!item) throw new Error('That checklist item is not on this trip')
+  await client.update('sugati__Checklist_Item__c', itemId, completionFields(complete, userId, today))
 }
