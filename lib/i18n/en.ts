@@ -11,8 +11,9 @@ export const en = {
     name: 'IWB Team',
   },
   nav: {
-    myWork: 'My Work',
-    trips: 'Trips',
+    myWork: 'My tasks',
+    trips: 'My trips',
+    allTrips: 'All trips',
     signOut: 'Sign out',
   },
   trips: {
@@ -38,7 +39,8 @@ export const en = {
     teamOver: (n: number) => `Over capacity by ${n}`,
     teamInactive: 'Not taking new trips',
     teamNoUser: 'No active Salesforce user with this username',
-    teamFallback: (name: string, n: number) => `${name} (fallback) holds ${n} open booking${n === 1 ? '' : 's'}: trips that found no active booker.`,    title: 'My Work',
+    teamFallback: (name: string, n: number) => `${name} (fallback) holds ${n} open booking${n === 1 ? '' : 's'}: trips that found no active booker.`,
+    title: 'My tasks',
     empty: 'Nothing assigned to you right now.',
     researchTitle: 'Research',
     researchEmpty: 'No lines flagged for research.',

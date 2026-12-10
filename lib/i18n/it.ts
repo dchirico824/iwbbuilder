@@ -16,8 +16,9 @@ export const it: Strings = {
     name: 'IWB Team',
   },
   nav: {
-    myWork: 'Il mio lavoro',
-    trips: 'Viaggi',
+    myWork: 'Le mie attività',
+    trips: 'I miei viaggi',
+    allTrips: 'Tutti i viaggi',
     signOut: 'Esci',
   },
   trips: {
@@ -43,7 +44,8 @@ export const it: Strings = {
     teamOver: (n: number) => `Oltre la capacità di ${n}`,
     teamInactive: 'Non riceve nuovi viaggi',
     teamNoUser: 'Nessun utente Salesforce attivo con questo username',
-    teamFallback: (name: string, n: number) => `${name} (riserva) ha ${n} prenotazion${n === 1 ? 'e aperta' : 'i aperte'}: viaggi senza una persona attiva.`,    title: 'Il mio lavoro',
+    teamFallback: (name: string, n: number) => `${name} (riserva) ha ${n} prenotazion${n === 1 ? 'e aperta' : 'i aperte'}: viaggi senza una persona attiva.`,
+    title: 'Le mie attività',
     empty: 'Nessuna attività assegnata al momento.',
     researchTitle: 'Ricerca',
     researchEmpty: 'Nessuna riga segnalata per la ricerca.',

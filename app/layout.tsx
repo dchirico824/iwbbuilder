@@ -32,11 +32,16 @@ async function TopNav() {
       <Link href="/" className="font-display text-base tracking-wide text-iwb-apricot">
         {t.app.name}
       </Link>
-      <Link href={'/my-work' as never} className="text-iwb-canvas/80 hover:text-white">
-        {t.nav.myWork}
-      </Link>
+      {/* Names say what is behind each (testers, Dec 10): trips you own, every team trip, and your
+          booking tasks. The logo goes to My trips. */}
       <Link href="/" className="text-iwb-canvas/80 hover:text-white">
         {t.nav.trips}
+      </Link>
+      <Link href={'/?scope=all' as never} className="text-iwb-canvas/80 hover:text-white">
+        {t.nav.allTrips}
+      </Link>
+      <Link href={'/my-work' as never} className="text-iwb-canvas/80 hover:text-white">
+        {t.nav.myWork}
       </Link>
       <span className="ml-auto text-iwb-canvas/70">{session.user.name ?? session.user.email}</span>
       <form
