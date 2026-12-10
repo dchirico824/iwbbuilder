@@ -173,6 +173,8 @@ export const en = {
     previous: 'Previous day',
     dragHint: 'Drag onto a day, or above or below a line',
     orderSaved: 'Order saved',
+    undo: 'Undo',
+    moveUndone: 'Move undone',
     clearTrip: (n: number) => `Test trip: remove all ${n} lines and start again from a template`,
     clearConfirm: (n: number) => `Remove all ${n} lines from this TEST- trip? They go to the Salesforce recycle bin, and the Start panel shows again.`,
     next: 'Next day',

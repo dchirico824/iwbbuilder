@@ -12,17 +12,23 @@ import { WorkingController, type WorkingState } from '@/lib/working'
  */
 
 type ToastKind = 'success' | 'error'
+/** A button on a toast, e.g. Undo after a move. */
+export interface ToastAction {
+  label: string
+  onClick: () => void
+}
 interface Toast {
   id: number
   text: string
   kind: ToastKind
+  action?: ToastAction
 }
 
 interface WorkingApi {
   /** Run `work` behind the overlay. Undefined when other work is still running (double click). */
   run<T>(label: string, work: () => Promise<T>): Promise<T | undefined>
   busy: boolean
-  toast(text: string, kind?: ToastKind): void
+  toast(text: string, kind?: ToastKind, action?: ToastAction): void
 }
 
 const WorkingContext = createContext<WorkingApi | null>(null)
@@ -42,11 +48,11 @@ export function WorkingProvider({ children }: { children: React.ReactNode }) {
 
   const dismiss = useCallback((id: number) => setToasts((all) => all.filter((toast) => toast.id !== id)), [])
   const toast = useCallback(
-    (text: string, kind: ToastKind = 'success') => {
+    (text: string, kind: ToastKind = 'success', action?: ToastAction) => {
       const id = nextId.current++
-      setToasts((all) => [...all.slice(-3), { id, text, kind }])
-      // Success fades on its own; an error stays until dismissed.
-      if (kind === 'success') setTimeout(() => dismiss(id), 4000)
+      setToasts((all) => [...all.slice(-3), { id, text, kind, action }])
+      // Success fades on its own (longer when it offers an action); an error stays until dismissed.
+      if (kind === 'success') setTimeout(() => dismiss(id), action ? 10000 : 4000)
     },
     [dismiss],
   )
@@ -78,6 +84,18 @@ export function WorkingProvider({ children }: { children: React.ReactNode }) {
           >
             <span aria-hidden>{item.kind === 'error' ? '!' : '✓'}</span>
             <span className="flex-1">{item.text}</span>
+            {item.action && (
+              <button
+                type="button"
+                className="font-semibold underline underline-offset-2 hover:no-underline"
+                onClick={() => {
+                  dismiss(item.id)
+                  item.action!.onClick()
+                }}
+              >
+                {item.action.label}
+              </button>
+            )}
             <button type="button" className="opacity-70 hover:opacity-100" onClick={() => dismiss(item.id)} aria-label={strings().working.dismiss}>
               ×
             </button>

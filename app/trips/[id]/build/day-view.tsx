@@ -164,7 +164,12 @@ export function DayView({ tripId, lines, departureDate, glutenFree, travelerFlag
    * Reorder a day's rows optimistically: the list changes at once, the save runs in the
    * background (no overlay), a toast confirms, and a failure puts the old order back.
    */
-  function reorder(ordered: Row[], then?: () => Promise<EditResult>) {
+  function reorder(
+    ordered: Row[],
+    then?: () => Promise<EditResult>,
+    // What Undo puts back: by default the order on screen now. null = this is the undo itself.
+    undo: { ordered: Row[]; then?: () => Promise<EditResult> } | null = { ordered: rows },
+  ) {
     const day = selected
     setPending({ day, keys: ordered.map((r) => r.key) })
     const started = performance.now()
@@ -174,7 +179,8 @@ export function DayView({ tripId, lines, departureDate, glutenFree, travelerFlag
         if (result.ok && then) result = await then()
         console.info(`[build] order saved in ${Math.round(performance.now() - started)} ms`)
         if (result.ok) {
-          working.toast(t.orderSaved)
+          if (undo) working.toast(t.orderSaved, 'success', { label: t.undo, onClick: () => reorder(undo.ordered, undo.then, null) })
+          else working.toast(t.moveUndone)
           router.refresh()
         } else {
           setPending(null)
@@ -288,7 +294,13 @@ export function DayView({ tripId, lines, departureDate, glutenFree, travelerFlag
     const index = ordered.indexOf(moved)
     // A timed row (train, transfer with a time) gets a time that fits its new neighbours.
     const time = rowTime(moved) ? timeBetween(ordered.slice(0, index).map(rowTime).filter(Boolean).pop() ?? null, ordered.slice(index + 1).map(rowTime).find(Boolean) ?? null) : null
-    reorder(ordered, time && time !== rowTime(moved) ? () => setRowTime(tripId, moved.lineIds, time) : undefined)
+    const oldTime = rowTime(moved)
+    const timeChanges = Boolean(time && time !== oldTime)
+    reorder(ordered, timeChanges ? () => setRowTime(tripId, moved.lineIds, time!) : undefined, {
+      ordered: rows,
+      // Undo also puts the old time back when the move changed it.
+      then: timeChanges && oldTime ? () => setRowTime(tripId, moved.lineIds, oldTime) : undefined,
+    })
   }
 
   const panelRow = panel

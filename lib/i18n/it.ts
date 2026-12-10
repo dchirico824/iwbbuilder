@@ -177,6 +177,8 @@ export const it: Strings = {
     previous: 'Giorno precedente',
     dragHint: 'Trascina su un giorno, o sopra o sotto una riga',
     orderSaved: 'Ordine salvato',
+    undo: 'Annulla',
+    moveUndone: 'Spostamento annullato',
     clearTrip: (n: number) => `Viaggio di prova: rimuovi tutte le ${n} righe e ricomincia da un template`,
     clearConfirm: (n: number) => `Rimuovere tutte le ${n} righe da questo viaggio TEST-? Vanno nel cestino di Salesforce e il pannello di avvio ricompare.`,
     next: 'Giorno successivo',
