@@ -23,6 +23,8 @@ export interface SalesforceClient {
   deleteMany(ids: readonly string[]): Promise<void>
   /** Update records, all or none per call of up to 200 (one subrequest per 200, not per record). */
   updateMany(sobject: string, records: ReadonlyArray<{ id: string; fields: Record<string, unknown> }>): Promise<void>
+  /** Run a standard invocable action (e.g. emailSimple) as the user; throws if it fails. */
+  action?(name: string, inputs: Record<string, unknown>): Promise<void>
 }
 
 export class SalesforceError extends Error {
@@ -91,6 +93,18 @@ export function createClient(username?: string): SalesforceClient {
         path = page.nextRecordsUrl
       }
       return records
+    },
+
+    async action(name, inputs) {
+      const results = (await call('POST', `${api}/actions/standard/${encodeURIComponent(name)}`, { inputs: [inputs] })) as Array<{
+        isSuccess: boolean
+        errors: Array<{ message: string; statusCode?: string }> | null
+      }>
+      const failed = results?.find((result) => !result.isSuccess)
+      if (failed) {
+        const error = failed.errors?.[0]
+        throw new SalesforceError(`Action ${name} failed: ${error?.message ?? 'unknown error'}`, 400, error?.statusCode)
+      }
     },
 
     async create(sobject, fields) {

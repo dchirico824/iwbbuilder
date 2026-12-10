@@ -1,0 +1,89 @@
+import { describe, expect, it } from 'vitest'
+
+import type { SalesforceClient } from './client'
+import { approveItinerary, sendItinerary } from './workflow'
+
+type Call = { kind: string; name: string; id?: string; fields: Record<string, unknown> }
+
+function fakeClient(trip: Record<string, unknown> | null) {
+  const calls: Call[] = []
+  const client: SalesforceClient = {
+    async soql<T>(): Promise<T[]> {
+      return (trip ? [trip] : []) as T[]
+    },
+    async create() {
+      return 'x'
+    },
+    async update(sobject, id, fields) {
+      calls.push({ kind: 'update', name: sobject, id, fields })
+    },
+    async createMany() {
+      return []
+    },
+    async updateMany() {},
+    async deleteMany() {},
+    async action(name, inputs) {
+      calls.push({ kind: 'action', name, fields: inputs })
+    },
+  }
+  return { client, calls }
+}
+
+const trip = (extra: Record<string, unknown> = {}) => ({
+  Name: 'TEST- Trip',
+  StageName: 'Enquiry',
+  Link_to_Digital_Itinerary__c: null,
+  sugati_journey__Itinerary_Configuration__c: 'IC1',
+  sugati_journey__Itinerary_Configuration__r: { sugati_journey__Show_Pricing__c: true },
+  sugati__O_Booking_Contact__c: 'C1',
+  sugati__O_Booking_Contact__r: { Name: 'Christy Duffy', FirstName: 'Christy', Email: 'peter+livetest@example.com' },
+  ...extra,
+})
+const email = { subject: 'Your Italy itinerary is ready', body: 'Ciao Christy', recipientId: 'C1' }
+
+describe('sendItinerary', () => {
+  it('hides the price, sends as the user to the Booking Contact (logged), then moves to Itinerary Sent', async () => {
+    const { client, calls } = fakeClient(trip())
+    expect(await sendItinerary(client, '006T', email)).toEqual({ sent: true, stage: 'Itinerary Sent' })
+    expect(calls.map((c) => `${c.kind}:${c.name}`)).toEqual([
+      'update:sugati_journey__Itinerary_Configuration__c',
+      'action:emailSimple',
+      'update:Opportunity',
+    ])
+    expect(calls[0].fields).toEqual({ sugati_journey__Show_Pricing__c: false })
+    expect(calls[1].fields).toMatchObject({ recipientId: 'C1', relatedRecordId: '006T', logEmailOnSend: true, senderType: 'CurrentUser' })
+    expect(calls[2].fields).toEqual({ StageName: 'Itinerary Sent' })
+  })
+
+  it('a resend later on keeps the stage and an already hidden price', async () => {
+    const { client, calls } = fakeClient(
+      trip({ StageName: 'Itinerary Approved', sugati_journey__Itinerary_Configuration__r: { sugati_journey__Show_Pricing__c: false } }),
+    )
+    expect(await sendItinerary(client, '006T', email)).toEqual({ sent: true, stage: 'Itinerary Approved' })
+    expect(calls.map((c) => c.name)).toEqual(['emailSimple'])
+  })
+
+  it('sends nothing without a contact, outside test mode, to a changed recipient, or before the itinerary exists', async () => {
+    for (const [extra, reason] of [
+      [{ sugati__O_Booking_Contact__c: null, sugati__O_Booking_Contact__r: null }, 'noContact'],
+      [{ sugati__O_Booking_Contact__r: { Name: 'Real Client', Email: 'client@example.com' } }, 'testMode'],
+      [{ sugati__O_Booking_Contact__c: 'C2' }, 'recipientChanged'],
+      [{ sugati_journey__Itinerary_Configuration__c: null, sugati_journey__Itinerary_Configuration__r: null }, 'noConfig'],
+    ] as const) {
+      const { client, calls } = fakeClient(trip(extra))
+      expect(await sendItinerary(client, '006T', email)).toEqual({ sent: false, reason })
+      expect(calls).toEqual([])
+    }
+  })
+})
+
+describe('approveItinerary', () => {
+  it('moves Itinerary Sent to Itinerary Approved, and nothing else', async () => {
+    const sent = fakeClient(trip({ StageName: 'Itinerary Sent' }))
+    expect(await approveItinerary(sent.client, '006T')).toBe(true)
+    expect(sent.calls[0].fields).toEqual({ StageName: 'Itinerary Approved' })
+    const early = fakeClient(trip())
+    expect(await approveItinerary(early.client, '006T')).toBe(false)
+    expect(early.calls).toEqual([])
+  })
+})

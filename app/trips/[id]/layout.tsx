@@ -9,6 +9,8 @@ import { rollUpTravelerFlags } from '@/lib/traveler-flags'
 import { loadTravelerFlagConfig, loadTravelersForFlags } from '@/lib/salesforce/traveler-flags'
 import { TravelerFlagRow } from '@/components/traveler-flag-row'
 import { strings } from '@/lib/i18n'
+import { loadWorkflow } from '@/lib/salesforce/workflow'
+import { WorkflowBar } from './workflow-bar'
 
 export const dynamic = 'force-dynamic'
 
@@ -35,11 +37,12 @@ export default async function TripLayout({
   const trip = await getTripHeader(client, id)
   if (!trip) notFound()
 
-  const [bookings, config, flagConfig, people] = await Promise.all([
+  const [bookings, config, flagConfig, people, workflow] = await Promise.all([
     getFlaggableBookings(client, id),
     loadConfig(client),
     loadTravelerFlagConfig(client),
     loadTravelersForFlags(client, id),
+    loadWorkflow(client, id),
   ])
   const flags = evaluateDeadlineAlerts(trip, bookings, config.deadlineAlerts)
   const travelerFlags = rollUpTravelerFlags(people.travelers, people.trip, flagConfig)
@@ -67,6 +70,8 @@ export default async function TripLayout({
           {trip.pax !== null && ` · ${t.trip.pax(trip.pax)}`}
           {trip.reference && ` · ${t.trip.reference} ${trip.reference}`}
         </p>
+
+        {workflow && <WorkflowBar workflow={workflow} senderName={session.name} canEdit={session.can.build} />}
 
         {flags.length > 0 && (
           <ul className="mt-3 flex flex-wrap gap-2">

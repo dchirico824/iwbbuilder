@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation'
 import { getSession } from '@/lib/auth/session'
 import { strings } from '@/lib/i18n'
 import { pricingDays } from '@/lib/pricing'
+import { reached } from '@/lib/workflow'
 import { loadDayLines } from '@/lib/salesforce/day-lines'
 import { loadLineCosts, loadLinePricingInfo, loadRates, loadTripPricing } from '@/lib/salesforce/pricing'
 import { PricingView } from './pricing-view'
@@ -29,17 +30,28 @@ export default async function PricingPage({ params }: { params: Promise<{ id: st
   }
   const rates = await loadRates(client, trip.currency)
 
+  // Peter's workflow: pricing starts once the client has approved the itinerary. A gentle notice
+  // before that; the tab stays usable.
+  const beforeApproval = !reached(trip.stage, 'itineraryApproved')
+
   return (
-    <PricingView
-      // Fresh drafts whenever Sugati's figures change (after a save).
-      key={costs.map((cost) => `${cost.id}:${cost.sell}`).join('|') + `|${trip.amount}`}
-      tripId={id}
-      trip={trip}
-      days={days}
-      costs={costs}
-      info={info}
-      rates={rates}
-      canEdit={session.can.build}
-    />
+    <>
+      {beforeApproval && (
+        <p className="mx-auto mt-6 max-w-6xl rounded-xl bg-iwb-apricot/20 px-4 py-2 text-sm text-iwb-green">
+          {strings().workflow.pricingBeforeApproval}
+        </p>
+      )}
+      <PricingView
+        // Fresh drafts whenever Sugati's figures change (after a save).
+        key={costs.map((cost) => `${cost.id}:${cost.sell}`).join('|') + `|${trip.amount}`}
+        tripId={id}
+        trip={trip}
+        days={days}
+        costs={costs}
+        info={info}
+        rates={rates}
+        canEdit={session.can.build}
+      />
+    </>
   )
 }

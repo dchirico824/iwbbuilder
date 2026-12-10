@@ -1,0 +1,45 @@
+'use server'
+
+import { revalidatePath } from 'next/cache'
+
+import { getSession } from '@/lib/auth/session'
+import { approveItinerary, sendItinerary, type SendItineraryResult } from '@/lib/salesforce/workflow'
+
+const SF_ID = /^[a-zA-Z0-9]{15}(?:[a-zA-Z0-9]{3})?$/
+
+export type WorkflowActionResult = { ok: true } | { ok: false; error: string }
+
+/** Send itinerary (trip builders only). Never automatic: the panel shows the recipient and asks first. */
+export async function sendItineraryAction(
+  tripId: string,
+  email: { subject: string; body: string; recipientId: string },
+): Promise<SendItineraryResult | { sent: false; reason: 'error'; detail: string }> {
+  try {
+    const session = await getSession()
+    if (!session.can.build) return { sent: false, reason: 'error', detail: 'Not allowed to send itineraries' }
+    if (!SF_ID.test(tripId) || !SF_ID.test(email.recipientId)) return { sent: false, reason: 'error', detail: 'invalid' }
+    const result = await sendItinerary(session.sf, tripId, {
+      subject: String(email.subject).slice(0, 250),
+      body: String(email.body).slice(0, 30000),
+      recipientId: email.recipientId,
+    })
+    if (result.sent) revalidatePath(`/trips/${tripId}`, 'layout')
+    return result
+  } catch (error) {
+    return { sent: false, reason: 'error', detail: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+/** The client approved the itinerary (Itinerary Sent → Itinerary Approved). */
+export async function approveItineraryAction(tripId: string): Promise<WorkflowActionResult> {
+  try {
+    const session = await getSession()
+    if (!session.can.build) return { ok: false, error: 'Not allowed' }
+    if (!SF_ID.test(tripId)) return { ok: false, error: 'invalid' }
+    if (!(await approveItinerary(session.sf, tripId))) return { ok: false, error: 'The trip is not at Itinerary Sent.' }
+    revalidatePath(`/trips/${tripId}`, 'layout')
+    return { ok: true }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) }
+  }
+}

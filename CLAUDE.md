@@ -46,6 +46,7 @@ One web app for Italy With Bella staff: the **task app** (Italian team booking q
 | `docs/build-plan.md` | Phases 0–5, "done when" for each — **start here** |
 | `docs/spec-tasks.md` | Task app: stages, due-date rules, assignment, gaps from the 12/1 meeting |
 | `docs/spec-trip-builder.md` | Trip Builder design + decisions |
+| `docs/workflow.md` | Trip workflow (Build → Itinerary → Pricing → Contract → Booking) and Send itinerary |
 | `docs/pricing.md` | Pricing tab: how costs, markup, exchange rates and Sugati's totals fit |
 | `docs/roles.md` | Roles → views → what each role sees |
 | `docs/salesforce-auth.md` | External Client App + JWT setup |

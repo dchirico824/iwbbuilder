@@ -1,0 +1,43 @@
+# Trip workflow and Send itinerary
+
+Peter (Dec 10 2026): "the trip builders will build the trip > send Itinerary > once the itinerary is approved
+they will move to pricing > then pricing is sent and when the customer approves the pricing/invoice and signs
+the contract it moves to the checklist items and booking tasks".
+
+Every trip tab shows the steps, with the current one from StageName (`lib/workflow.ts`, tested) and its button:
+
+| Step | StageName | Button |
+|---|---|---|
+| Build | Enquiry, Presentation Scheduled, Qualified…, Decision maker…, In Progress | Send itinerary |
+| Itinerary sent | Itinerary Sent | Client approved itinerary (→ Itinerary Approved); Resend itinerary |
+| Itinerary approved | Itinerary Approved | Go to Pricing |
+| Pricing | Quote Pending | Send pricing (coming next) |
+| Pricing sent | Pricing Sent, Quoted to Client | (contract and payment go out from Salesforce: Send Contract & Payment) |
+| Contract signed / Booking | Contract Signed / Booked, Tour | Open Bookings |
+
+Other stages (Deferred, lost, gone cold, Template) show no steps. Pricing shows a gentle notice before the
+itinerary is approved, and stays usable.
+
+## Send itinerary
+
+`lib/salesforce/workflow.ts` `sendItinerary`, from the bar on any tab:
+- **Recipient**: the trip's Booking Contact (`sugati__O_Booking_Contact__c`), as the org's email buttons use;
+  shown in the panel, and confirmed in a dialog before sending; the server checks it is still the same contact.
+- **Sent the way the org's flows send** (`IWB_Send_Planning_Fee_Email`, `IWB_Send_Contract_And_Payment`): the
+  standard Send Email action (`emailSimple`), **as the signed-in user** (from their Salesforce email), to the
+  contact, related to the trip, `logEmailOnSend` so it is an activity on the trip. Subject and message are
+  prefilled in IWB's voice with the digital itinerary link, and editable.
+- **Test mode**, the same rule as those flows: in production only addresses containing `+livetest` are sent
+  to (`CLIENT_EMAIL_TEST_MODE` in `lib/workflow.ts`; turn off together with the flows at go-live).
+- **Price hidden**: the digital itinerary's settings (`sugati_journey__Itinerary_Configuration__c`, one per
+  trip, linked from the Opportunity) get `Show_Pricing__c = false` before sending. The site creates that record
+  the first time the link is opened (as the Digital Itinerary Site Guest User, with IWB's defaults, pricing
+  already off), so the panel asks to open the itinerary once if the trip has none; the app doesn't create it.
+- Then the trip moves to **Itinerary Sent** (never backwards).
+
+## Quote Pending
+
+Sugati's org setting `sugati__Sugati_Stage_Name_Mapping__c` maps its internal "Quote pending" to our stage.
+Tested on `TEST- Build start step`: Sugati moves a trip **from Enquiry** to Quote Pending when it gets its first
+cost; at Itinerary Approved, neither a new cost nor an edit moves it. In this workflow pricing starts after
+approval, so nothing to change; Quote Pending reads as the Pricing step.
