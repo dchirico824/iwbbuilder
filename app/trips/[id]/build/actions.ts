@@ -12,6 +12,7 @@ import {
   removeLines,
   reorderRows,
   setLinePlace,
+  setLinesNotes,
   setLinesTime,
   setLinesWhen,
   setPlaces,
@@ -23,6 +24,7 @@ import { soqlString, type SalesforceClient } from '@/lib/salesforce/client'
 import { loadTemplateForStart, type StartLine } from '@/lib/salesforce/templates'
 import { getTripHeader } from '@/lib/salesforce/trip'
 import type { LineWhen } from '@/lib/line-times'
+import type { NoteChange } from '@/lib/line-notes'
 
 const SF_ID = /^[a-zA-Z0-9]{15,18}$/
 
@@ -289,5 +291,20 @@ export async function saveWhen(tripId: string, lineIds: string[], when: LineWhen
   return attempt(tripId, async (client) => {
     const trip = await getTripHeader(client, tripId)
     await setLinesWhen(client, tripId, ids(lineIds), when, trip?.departureDate ?? null)
+  })
+}
+
+/** Internal notes (Sugati's Notes), per line: only the lines whose note changed. */
+export async function saveNotes(tripId: string, changes: NoteChange[]) {
+  return attempt(tripId, async (client) => {
+    const valid = ids(changes.map((change) => change.lineId))
+    await setLinesNotes(
+      client,
+      tripId,
+      changes.filter((change) => valid.includes(change.lineId)).map((change) => ({
+        lineId: change.lineId,
+        notes: typeof change.notes === 'string' ? change.notes : null,
+      })),
+    )
   })
 }

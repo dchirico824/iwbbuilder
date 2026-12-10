@@ -19,11 +19,9 @@ export async function loadDayLines(client: SalesforceClient, tripId: string): Pr
  * still the client's (Journey lists them under Recommendations), so they come too, flagged.
  */
 export async function loadPreviewLines(client: SalesforceClient, tripId: string): Promise<PreviewLine[]> {
-  return queryLines(
-    client,
-    tripId,
-    'AND sugati__SB_Show_in_Itinerary__c = true',
-  )
+  const lines = await queryLines(client, tripId, 'AND sugati__SB_Show_in_Itinerary__c = true')
+  // Internal notes are for staff: they never reach what the client sees.
+  return lines.map((line) => ({ ...line, notes: null }))
 }
 
 async function queryLines(client: SalesforceClient, tripId: string, extraWhere: string): Promise<PreviewLine[]> {
@@ -35,7 +33,7 @@ async function queryLines(client: SalesforceClient, tripId: string, extraWhere: 
        sugati__SB_Night__c, sugati__SB_From_Date__c, sugati__SB_To_Date__c,
        sugati__S_SB_Supplier_Booking_Choice__c, sugati__S_SB_Option_Number__c,
        sugati__SB_Itinerary_Title__c, sugati__SB_Itinerary_Description__c, Booking_Note__c, sugati__S_SB_From_Time__c, sugati__S_SB_To_Time__c,
-       Needs_Research__c, Booking_Stage__c
+       Needs_Research__c, Booking_Stage__c, sugati__SB_Notes__c
      FROM sugati__Supplier_Booking__c
      WHERE sugati__SB_Opportunity__c = ${soqlString(tripId)} ${extraWhere}
      ORDER BY sugati__SB_Day__c NULLS FIRST, sugati__SB_Order__c NULLS FIRST, Id`,
@@ -67,6 +65,7 @@ async function queryLines(client: SalesforceClient, tripId: string, extraWhere: 
     bookingNote: (row.Booking_Note__c as string) ?? null,
     fromTime: fromSalesforceTime(row.sugati__S_SB_From_Time__c),
     toTime: fromSalesforceTime(row.sugati__S_SB_To_Time__c),
+    notes: (row.sugati__SB_Notes__c as string) ?? null,
     needsResearch: Boolean(row.Needs_Research__c),
     stage: (row.Booking_Stage__c as string) ?? null,
   }))

@@ -173,6 +173,7 @@ export const it: Strings = {
       note: 'Nota',
     },
     alternatives: 'Alternative',
+    internalNote: 'Interna',
     remove: 'Rimuovi',
     removeRow: 'Rimuovi questa riga dal giorno',
     confirmRemove: (n: number) => `Rimuovere ${n} rig${n === 1 ? 'a' : 'he'} Sugati da questo giorno?`,
@@ -213,6 +214,9 @@ export const it: Strings = {
       date: 'data',
       time: 'ora',
       whenHint: 'Orari locali della destinazione. Cambiando la data di inizio la riga passa a quel giorno.',
+      notes: 'Note interne',
+      notesFor: 'Nota per quale riga (● ha una nota)',
+      notesHint: 'Le Note di Sugati, solo per il team. Il cliente non le vede mai.',
       whenErrors: {
         badDate: 'La data non è valida.',
         badTime: 'L’orario non è valido.',

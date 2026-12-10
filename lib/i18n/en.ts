@@ -169,6 +169,7 @@ export const en = {
       note: 'Note',
     },
     alternatives: 'Alternatives',
+    internalNote: 'Internal',
     remove: 'Remove',
     removeRow: 'Remove this line from the day',
     confirmRemove: (n: number) => `Remove ${n} Sugati line${n === 1 ? '' : 's'} from this day?`,
@@ -209,6 +210,9 @@ export const en = {
       date: 'date',
       time: 'time',
       whenHint: 'Local times at the destination. Changing the From date moves the line to that day.',
+      notes: 'Internal notes',
+      notesFor: 'Note for which line (● has a note)',
+      notesHint: 'Sugati’s Notes, for the team only. Never shown to the client.',
       whenErrors: {
         badDate: 'That date is not valid.',
         badTime: 'That time is not valid.',

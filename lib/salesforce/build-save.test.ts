@@ -10,6 +10,7 @@ import {
   moveLines,
   removeLines,
   setLinePlace,
+  setLinesNotes,
   setLinesWhen,
   setPlaces,
   updateLineText,
@@ -473,5 +474,27 @@ describe('setLinesWhen', () => {
     await expect(
       setLinesWhen(client, '006TRIP', ['L1'], { fromDate: '2027-10-03', fromTime: '10:00', toDate: '2027-10-03', toTime: '09:00' }, null),
     ).rejects.toThrow('toBeforeFrom')
+  })
+})
+describe('setLinesNotes', () => {
+  it("writes only Sugati's Notes field, line by line, in one bulk update", async () => {
+    const { client, writes } = fakeClient([[{ Id: 'L1' }, { Id: 'L2' }]])
+    const saved = await setLinesNotes(client, '006TRIP', [
+      { lineId: 'L1', notes: 'Driver meets at arrivals' },
+      { lineId: 'L2', notes: null },
+    ])
+    expect(saved).toBe(2)
+    expect(writes.map((w) => ({ id: w.id, fields: w.fields }))).toEqual([
+      { id: 'L1', fields: { sugati__SB_Notes__c: 'Driver meets at arrivals' } },
+      { id: 'L2', fields: { sugati__SB_Notes__c: null } },
+    ])
+  })
+
+  it('does nothing without changes and refuses lines from another trip', async () => {
+    const none = fakeClient([])
+    expect(await setLinesNotes(none.client, '006TRIP', [])).toBe(0)
+    expect(none.writes).toEqual([])
+    const other = fakeClient([[]])
+    await expect(setLinesNotes(other.client, '006TRIP', [{ lineId: 'X', notes: 'x' }])).rejects.toThrow('not on this trip')
   })
 })

@@ -31,6 +31,7 @@ function line(type: string, extra: Partial<PreviewLine> = {}): PreviewLine {
     bookingNote: null,
     fromTime: null,
     toTime: null,
+    notes: null,
     needsResearch: false,
     stage: null,
     ...extra,

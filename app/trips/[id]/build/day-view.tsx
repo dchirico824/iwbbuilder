@@ -20,6 +20,7 @@ import {
 } from '@/lib/day-view'
 import type { LibraryPlace } from '@/lib/salesforce/day-lines'
 import { checkWhen, describeWhen, type LineWhen } from '@/lib/line-times'
+import { noteChanges, rowNote } from '@/lib/line-notes'
 import { currentLocale, strings } from '@/lib/i18n'
 import {
   addClientOption,
@@ -33,6 +34,7 @@ import {
   savePlaces,
   saveRail,
   saveText,
+  saveNotes,
   saveWhen,
   setRowTime,
   type EditResult,
@@ -339,6 +341,14 @@ export function DayView({ tripId, lines, departureDate, glutenFree, cities, call
                     {rowWhen(row, summary?.date ?? null) && (
                       <span className="block text-xs font-semibold text-iwb-green/80">{rowWhen(row, summary?.date ?? null)}</span>
                     )}
+                    {rowNote(row.lines) && (
+                      <span className="block truncate text-xs italic text-iwb-charcoal/60" title={rowNote(row.lines) ?? undefined}>
+                        <span className="not-italic" aria-hidden>
+                          🔒{' '}
+                        </span>
+                        {t.internalNote}: {rowNote(row.lines)}
+                      </span>
+                    )}
                   </span>
                   <StatusPill row={row} />
                   <span className="hidden shrink-0 text-xs text-iwb-charcoal/60 md:inline">{t.sugatiLines(row.lineIds.length)}</span>
@@ -569,6 +579,15 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
     fromDate !== initialWhen.fromDate || departure !== initialWhen.fromTime || toDate !== initialWhen.toDate || toTime !== initialWhen.toTime
   const whenProblem = checkWhen(when)
 
+  // Internal notes (Sugati's Notes): one per Sugati line, as in the planner.
+  const [notes, setNotes] = useState<Record<string, string>>(() =>
+    Object.fromEntries((row?.lines ?? []).map((line) => [line.id, line.notes ?? ''])),
+  )
+  // The line whose note is open: the first that has one, else the row's included/first line.
+  const [noteLine, setNoteLine] = useState(() => (row?.lines.find((line) => line.notes?.trim()) ?? row?.lines[0])?.id ?? '')
+  const notesToSave = noteChanges(row?.lines ?? [], notes)
+  const notesChanged = notesToSave.length > 0
+
   // Rail
   const railNote = first?.bookingNote ?? ''
   const [travelClass, setTravelClass] = useState(/Class: (\w+)/.exec(railNote)?.[1] ?? '')
@@ -601,7 +620,14 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
       return /gluten|celiac|coeliac/i.test(`${place?.tags.join(' ') ?? ''} ${place?.name ?? ticked.get(id)}`)
     })
 
-  const lineCount = placeKind ? (row?.lines.length ?? 0) - existingPlaces.length + ticked.size : row?.lineIds.length ?? 0
+  // As setPlaces works: unticked places' lines go, new places get a line; a place on the day
+  // twice keeps both lines.
+  const existingIds = new Set(existingPlaces.map((line) => line.activityId!))
+  const lineCount = placeKind
+    ? (row?.lines.length ?? 0) -
+      existingPlaces.filter((line) => !ticked.has(line.activityId!)).length +
+      [...ticked.keys()].filter((id) => !existingIds.has(id)).length
+    : row?.lineIds.length ?? 0
   const delta = lineCount - (row?.lineIds.length ?? 0)
   const rowIndex = row ? rows.findIndex((r) => r.key === row.key) : -1
 
@@ -616,10 +642,14 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
 
   function apply() {
     if (whenProblem) return
-    // The When is saved first (one bulk update for the row), then the section's own fields.
+    // The When (one bulk update for the row) and the notes are saved first, then the section's own fields.
     const withWhen = (save?: () => Promise<EditResult>) => async (): Promise<EditResult> => {
       if (whenChanged && row) {
         const result = await saveWhen(tripId, row.lineIds, when)
+        if (!result.ok || (!save && !notesChanged)) return result
+      }
+      if (notesChanged) {
+        const result = await saveNotes(tripId, notesToSave)
         if (!result.ok || !save) return result
       }
       return save ? save() : { ok: false, error: 'nothing to save' }
@@ -640,7 +670,7 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
       run(withWhen(() => saveRail(tripId, first.id, departure, travelClass, queue)), onClose)
     } else if (first && !priced) {
       run(withWhen(() => saveText(tripId, first.id, title, text ? toHtml(text) : '')), onClose)
-    } else if (whenChanged) {
+    } else if (whenChanged || notesChanged) {
       run(withWhen(), onClose)
     } else {
       onClose()
@@ -846,6 +876,40 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
             ) : (
               <p className="mt-2 text-xs text-iwb-charcoal/60">{p.whenHint}</p>
             )}
+          </section>
+        )}
+
+        {row && row.lines.length > 0 && (
+          <section>
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-iwb-charcoal/70">
+              <span aria-hidden>🔒 </span>
+              {p.notes}
+            </h3>
+            {row.lines.length > 1 && (
+              // A row can hold many lines (a day's places, a stay's options): pick the line, one box.
+              <select
+                value={noteLine}
+                onChange={(e) => setNoteLine(e.target.value)}
+                aria-label={p.notesFor}
+                className="mt-2 w-full rounded-full border border-iwb-sand px-3 py-1.5 text-xs"
+              >
+                {row.lines.map((line) => (
+                  <option key={line.id} value={line.id}>
+                    {(notes[line.id] ?? '').trim() ? '● ' : ''}
+                    {lineLabel(line)}
+                  </option>
+                ))}
+              </select>
+            )}
+            <textarea
+              key={noteLine}
+              value={notes[noteLine] ?? ''}
+              onChange={(e) => setNotes({ ...notes, [noteLine]: e.target.value })}
+              rows={3}
+              aria-label={p.notes}
+              className="mt-2 w-full rounded-2xl border border-dashed border-iwb-sand bg-iwb-canvas/40 px-4 py-2"
+            />
+            <p className="mt-1 text-xs text-iwb-charcoal/60">{p.notesHint}</p>
           </section>
         )}
 

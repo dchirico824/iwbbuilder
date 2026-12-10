@@ -25,6 +25,7 @@ import {
 import type { StartLine } from './templates'
 import { groupOptions, type PlannedLine } from '../build-layout'
 import { checkWhen, dayForDate, toSalesforceTime, type LineWhen } from '../line-times'
+import { NOTES_MAX, type NoteChange } from '../line-notes'
 
 export {
   FORBIDDEN_OBJECTS,
@@ -245,6 +246,24 @@ export class BuildFailedError extends Error {
 }
 
 /** Write one field set to many lines in bulk: one call per 200 lines, never one per line. */
+/**
+ * Internal notes (sugati__SB_Notes__c), one per line as in Sugati's planner: only the lines whose
+ * note changed, in one bulk update. Staff only; the client never sees them.
+ */
+export async function setLinesNotes(client: SalesforceClient, tripId: string, changes: readonly NoteChange[]): Promise<number> {
+  if (changes.length === 0) return 0
+  for (const change of changes) {
+    if ((change.notes ?? '').length > NOTES_MAX) throw new Error('Note is too long')
+  }
+  const rows = await ownedLines(client, tripId, changes.map((change) => change.lineId))
+  const owned = new Set(rows.map((row) => row.Id))
+  await updateLines(
+    client,
+    changes.filter((change) => owned.has(change.lineId)).map((change) => ({ id: change.lineId, fields: { sugati__SB_Notes__c: change.notes } })),
+  )
+  return changes.length
+}
+
 async function updateLines(client: SalesforceClient, updates: ReadonlyArray<{ id: string; fields: Record<string, unknown> }>) {
   updates.forEach((update) => assertNoPriceFields(update.fields))
   if (updates.length > 0) await client.updateMany(SUPPLIER_BOOKING, updates)

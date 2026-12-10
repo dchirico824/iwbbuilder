@@ -27,6 +27,8 @@ export interface DayLine extends LayoutLine {
   fromTime: string | null
   /** To time "HH:MM" (sugati__S_SB_To_Time__c). */
   toTime: string | null
+  /** Internal notes (sugati__SB_Notes__c): staff only, never shown to the client. */
+  notes: string | null
   needsResearch: boolean
   stage: string | null
 }

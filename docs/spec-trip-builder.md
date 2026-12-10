@@ -393,3 +393,17 @@ Planning ui)". The line panel has a **When** section: From date + time, To date 
 - Rows show the time under the title ("09:30 → 11:00"; a date only where it differs from the day, e.g. a stay's
   "→ 5 Oct"); within a day, rows with times sort by From time (decision #12).
 - A train's preferred departure is its From time; the Morning / Midday / Afternoon presets set it.
+## Internal notes on a line (Dec 10 2026)
+
+From the Trip Planner review (Peter chose "Notes + Transport details"). Sugati's planner shows **Notes**
+(`sugati__SB_Notes__c`, long text) as a main-table column and on every type's detail tab; real trips use it on
+15% of lines. The line panel has an **Internal notes** box (🔒), saved with Apply; the row shows the first
+note on one line, "🔒 Internal: …". Code: `lib/line-notes.ts` (tested), `setLinesNotes` in `build-save.ts`,
+`saveNotes` action.
+
+- **Per Sugati line**, as in the planner: a row with several lines (a stay's options, a day's places, up to
+  hundreds on a Recommendation row) gets a line picker above one box; ● marks lines that have a note. Only
+  changed notes are written, in one bulk update.
+- **Never client-facing**: `loadPreviewLines` blanks `notes`, and Preview renders no notes. (In `next dev`,
+  React's debug data embeds raw Salesforce responses in every page; production builds don't.)
+- Not the client text (`SB_Itinerary_Description__c`) and not the booking team's `Booking_Note__c`.
