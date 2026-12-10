@@ -10,6 +10,7 @@
  * - rail and other travel, and notes: one row per line.
  */
 
+import { decodeEntities } from './html-text'
 import { deriveSegments, type LayoutLine } from './build-layout'
 import type { LineTransport } from './line-transport'
 
@@ -182,7 +183,8 @@ export function rowTime(row: Row): string | null {
 }
 
 export function lineLabel(line: DayLine): string {
-  return line.title || line.activityName || line.supplierName || line.recordTypeName
+  // Titles can hold HTML codes from imports ("Rome&#39;s"): show the characters.
+  return decodeEntities(line.title || line.activityName || line.supplierName || line.recordTypeName)
 }
 
 /** The rows of one day, in itinerary order. */

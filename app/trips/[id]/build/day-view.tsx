@@ -33,6 +33,7 @@ import {
   type TransportPlace,
 } from '@/lib/line-transport'
 import { currentLocale, strings } from '@/lib/i18n'
+import { decodeEntities, stripHtml, toHtml } from '@/lib/html-text'
 import { flagsForLine, type RaisedTravelerFlag } from '@/lib/traveler-flags'
 import { TravelerFlagRow } from '@/components/traveler-flag-row'
 import { useWorking } from '@/components/working'
@@ -92,19 +93,7 @@ const TILE_COLOURS: Record<RowKind, string> = {
 
 type Panel = { anchor: string; day: number; kind: RowKind; recordTypeName?: string }
 
-const stripHtml = (html: string | null) =>
-  (html ?? '')
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/p>\s*<p>/gi, '\n\n')
-    .replace(/<[^>]+>/g, '')
-    .replace(/&amp;/g, '&')
-    .replace(/&nbsp;/g, ' ')
-    .trim()
-const toHtml = (text: string) =>
-  text
-    .split(/\n{2,}/)
-    .map((para) => `<p>${para.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br>')}</p>`)
-    .join('')
+// Client text: HTML in Salesforce, plain text in the box (lib/html-text.ts, tested).
 
 export function DayView({ tripId, lines, departureDate, glutenFree, travelerFlags = [], initialDay, initialLine, cities, callNotes, canClear = false }: Props) {
   const t = strings().dayView
@@ -749,7 +738,7 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
   const [queue, setQueue] = useState(first?.needsResearch ?? true)
 
   // Notes
-  const [title, setTitle] = useState(first?.title ?? '')
+  const [title, setTitle] = useState(decodeEntities(first?.title ?? ''))
   const [text, setText] = useState(stripHtml(first?.description ?? null))
 
   const callText = callNotes.toLowerCase()
@@ -798,7 +787,7 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
   // Title and client text: every row with one line to describe (a hotel or tour: its included
   // option). Rows of several places keep each place's own Sugati text.
   const editsText = kind !== 'rail' && Boolean(first) && (!placeKind || (row?.lines.length ?? 0) === 1)
-  const textChanged = editsText && first !== null && (title !== (first.title ?? '') || text !== stripHtml(first.description ?? null))
+  const textChanged = editsText && first !== null && (title !== decodeEntities(first.title ?? '') || text !== stripHtml(first.description ?? null))
 
   function apply() {
     if (whenProblem || transportProblem || timeUnfinished) return
