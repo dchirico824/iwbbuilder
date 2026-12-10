@@ -57,3 +57,17 @@ One pattern for every save, send and stage change (`components/working.tsx`, tim
 - Used by: Pricing save; every Build tab edit (line panel Apply, add / remove / move / reorder lines, places);
   Create lines from a template; Send itinerary; Client approved itinerary; Bookings drawer stage and note;
   research toggle. Switching trip tabs shows the spinner while the tab loads.
+## Send pricing (Dec 10 2026)
+
+Peter: "from this page when I added pricing how would I send the itinerary". `sendPricing` in
+`lib/salesforce/workflow.ts`, same pattern as Send itinerary (Booking Contact, confirm, Send Email action as the user,
+logged, +livetest test mode):
+- **Where**: a "Send pricing" button on the Pricing tab (by the totals; "Save prices first" while there are unsaved
+  changes; asks first when lines are still unpriced), and in the workflow bar from Itinerary Sent through Pricing
+  Sent ("Resend pricing"). Before the client approved the itinerary it asks first.
+- **Price on the itinerary, client-safe**: `Show_Pricing__c = true` and `Show_Alternative_Options__c = false`. Checked
+  on the live site: with pricing on, the client sees only the trip price (IWB's `Pricing_Display_Mode__c`: per
+  person on 138 trips, "summary" shows "Total Price"); the Alternative Options section is the one that prices each
+  option, so it is switched off (#16). No line costs or margins are shown. The display mode is left as IWB set it;
+  per person shows $0 when the trip has no travellers (`sugati__O_Pax__c`), and the panel warns about that.
+- Refuses without a Sugati trip price (Amount). Then the trip moves to **Pricing Sent** (never backwards).

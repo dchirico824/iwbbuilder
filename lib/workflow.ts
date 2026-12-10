@@ -91,3 +91,47 @@ export function itineraryEmail(input: { clientFirstName: string | null; senderNa
     ].join('\n'),
   }
 }
+
+/** Send pricing is offered from Itinerary Sent on (with a confirm before approval), and resent after. */
+export function canSendPricing(stage: string | null): boolean {
+  const current = workflowStep(stage)
+  return current !== null && stepIndex(current) >= stepIndex('itinerarySent') && stepIndex(current) <= stepIndex('pricingSent')
+}
+
+/** Pricing before the client approved the itinerary: allowed, but asked first. */
+export const pricingBeforeApproval = (stage: string | null) => workflowStep(stage) === 'itinerarySent'
+
+/** The stage Send pricing moves to, unless the trip is already further along. */
+export function stageAfterSendingPricing(stage: string | null): string | null {
+  const current = workflowStep(stage)
+  if (current === null) return null
+  return stepIndex(current) < stepIndex('pricingSent') ? 'Pricing Sent' : null
+}
+
+/** The prefilled pricing email (editable before sending). */
+export function pricingEmail(input: { clientFirstName: string | null; senderName: string; link: string; price: string | null; approved?: boolean }): {
+  subject: string
+  body: string
+} {
+  const greeting = input.clientFirstName ? `Ciao ${input.clientFirstName},` : 'Ciao,'
+  const sender = input.senderName.split(/\s+/)[0] || input.senderName
+  return {
+    subject: 'Your Italy trip pricing',
+    body: [
+      greeting,
+      '',
+      input.approved === false
+        ? 'Your trip pricing is ready! You’ll find it in the Pricing section of your itinerary:'
+        : 'Thank you for approving your itinerary! Your trip pricing is ready, and you’ll find it in the Pricing section of your itinerary:',
+      '',
+      input.link,
+      '',
+      ...(input.price ? [`Your trip total: ${input.price}`, ''] : []),
+      'Have a look, and let us know if you have any questions. When you’re ready, we’ll send over your contract and payment details to secure your trip.',
+      '',
+      'A presto,',
+      sender,
+      'Italy With Bella',
+    ].join('\n'),
+  }
+}

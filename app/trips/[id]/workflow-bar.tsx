@@ -1,14 +1,29 @@
 'use client'
 
 import Link from 'next/link'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 
-import { strings } from '@/lib/i18n'
+import { currentLocale, strings } from '@/lib/i18n'
 import { useWorking } from '@/components/working'
-import { canApproveItinerary, emailBlocked, itineraryEmail, stepIndex, WORKFLOW_STEPS, workflowStep } from '@/lib/workflow'
+import {
+  canApproveItinerary,
+  canSendPricing,
+  emailBlocked,
+  itineraryEmail,
+  pricingBeforeApproval,
+  pricingEmail,
+  stepIndex,
+  WORKFLOW_STEPS,
+  workflowStep,
+} from '@/lib/workflow'
 import type { TripWorkflow } from '@/lib/salesforce/workflow'
-import { approveItineraryAction, sendItineraryAction } from './workflow-actions'
+import { approveItineraryAction, sendItineraryAction, sendPricingAction } from './workflow-actions'
+
+/** The Pricing tab's "Send pricing" button opens the bar's panel through this event. */
+export const SEND_PRICING_EVENT = 'iwb:send-pricing'
+
+type PanelMode = 'itinerary' | 'pricing'
 
 /**
  * Peter's workflow on every trip tab: Build → Itinerary sent → Itinerary approved → Pricing →
@@ -19,10 +34,23 @@ export function WorkflowBar({ workflow, senderName, canEdit }: { workflow: TripW
   const router = useRouter()
   const working = useWorking()
   const busy = working.busy
-  const [panelOpen, setPanelOpen] = useState(false)
+  const [panel, setPanel] = useState<PanelMode | null>(null)
   const setMessage = (next: { text: string; error?: boolean }) => working.toast(next.text, next.error ? 'error' : 'success')
   const step = workflowStep(workflow.stage)
   const tripId = workflow.tripId
+
+  /** Pricing before the client approved the itinerary is allowed, after a confirm. */
+  function openPricing() {
+    if (pricingBeforeApproval(workflow.stage) && !window.confirm(t.confirmBeforeApproval)) return
+    setPanel('pricing')
+  }
+
+  useEffect(() => {
+    if (!canEdit || !canSendPricing(workflow.stage)) return
+    const open = () => openPricing()
+    window.addEventListener(SEND_PRICING_EVENT, open)
+    return () => window.removeEventListener(SEND_PRICING_EVENT, open)
+  })
 
   if (step === null) {
     return <p className="mt-3 text-xs text-iwb-charcoal/60">{t.offPath(workflow.stage ?? '—')}</p>
@@ -64,7 +92,7 @@ export function WorkflowBar({ workflow, senderName, canEdit }: { workflow: TripW
       {canEdit && (
         <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
           {(step === 'build' || step === 'itinerarySent') && (
-            <button type="button" className={step === 'build' ? 'iwb-button !py-1.5' : 'iwb-button-secondary !py-1.5'} onClick={() => setPanelOpen(true)} disabled={busy}>
+            <button type="button" className={step === 'build' ? 'iwb-button !py-1.5' : 'iwb-button-secondary !py-1.5'} onClick={() => setPanel('itinerary')} disabled={busy}>
               {step === 'build' ? t.sendItinerary : t.resendItinerary}
             </button>
           )}
@@ -74,13 +102,18 @@ export function WorkflowBar({ workflow, senderName, canEdit }: { workflow: TripW
             </button>
           )}
           {step === 'itineraryApproved' && (
-            <Link href={`/trips/${tripId}/pricing` as never} className="iwb-button !py-1.5">
+            <Link href={`/trips/${tripId}/pricing` as never} className="iwb-button-secondary !py-1.5">
               {t.goToPricing}
             </Link>
           )}
-          {step === 'pricing' && (
-            <button type="button" className="iwb-button-secondary !py-1.5" disabled title={t.comingNext}>
-              {t.sendPricing} · {t.comingNext}
+          {canSendPricing(workflow.stage) && (
+            <button
+              type="button"
+              className={step === 'itineraryApproved' || step === 'pricing' ? 'iwb-button !py-1.5' : 'iwb-button-secondary !py-1.5'}
+              onClick={openPricing}
+              disabled={busy}
+            >
+              {step === 'pricingSent' ? t.resendPricing : t.sendPricing}
             </button>
           )}
           {step === 'pricingSent' && <span className="text-xs text-iwb-charcoal/70">{t.contractInSalesforce}</span>}
@@ -92,14 +125,15 @@ export function WorkflowBar({ workflow, senderName, canEdit }: { workflow: TripW
         </div>
       )}
 
-      {panelOpen && (
-        <SendItineraryPanel
+      {panel && (
+        <SendPanel
+          mode={panel}
           workflow={workflow}
           senderName={senderName}
-          onClose={() => setPanelOpen(false)}
+          onClose={() => setPanel(null)}
           onSent={() => {
-            setPanelOpen(false)
-            setMessage({ text: t.sent })
+            setMessage({ text: panel === 'pricing' ? t.pricingSent : t.sent })
+            setPanel(null)
             router.refresh()
           }}
         />
@@ -108,12 +142,14 @@ export function WorkflowBar({ workflow, senderName, canEdit }: { workflow: TripW
   )
 }
 
-function SendItineraryPanel({
+function SendPanel({
+  mode,
   workflow,
   senderName,
   onClose,
   onSent,
 }: {
+  mode: PanelMode
   workflow: TripWorkflow
   senderName: string
   onClose: () => void
@@ -123,20 +159,37 @@ function SendItineraryPanel({
   const router = useRouter()
   const working = useWorking()
   const busy = working.busy
-  const draft = itineraryEmail({ clientFirstName: workflow.contact?.firstName ?? null, senderName, link: workflow.itineraryUrl })
+  const pricing = mode === 'pricing'
+  const price =
+    workflow.amount === null
+      ? null
+      : new Intl.NumberFormat(currentLocale() === 'it' ? 'it-IT' : 'en-US', { style: 'currency', currency: workflow.currency }).format(workflow.amount)
+  const draft = pricing
+    ? pricingEmail({
+        clientFirstName: workflow.contact?.firstName ?? null,
+        senderName,
+        link: workflow.itineraryUrl,
+        price,
+        approved: !pricingBeforeApproval(workflow.stage),
+      })
+    : itineraryEmail({ clientFirstName: workflow.contact?.firstName ?? null, senderName, link: workflow.itineraryUrl })
   const [subject, setSubject] = useState(draft.subject)
   const [body, setBody] = useState(draft.body)
   const [error, setError] = useState<string | null>(null)
   const contact = workflow.contact
   const blocked = contact ? emailBlocked(contact.email) : 'noContact'
-  const canSend = !blocked && Boolean(workflow.configId) && subject.trim() !== '' && body.trim() !== ''
+  const noPrice = pricing && !workflow.amount
+  const perPersonNoPax = pricing && workflow.pricingMode !== 'summary' && !workflow.pax
+  const canSend = !blocked && !noPrice && Boolean(workflow.configId) && subject.trim() !== '' && body.trim() !== ''
 
   function send() {
     if (!contact || !canSend) return
     // Never automatic: the user confirms the exact recipient.
-    if (!window.confirm(t.confirmSend(contact.name, contact.email ?? ''))) return
-    void working.run(strings().working.sendingItinerary, async () => {
-      const result = await sendItineraryAction(workflow.tripId, { subject, body, recipientId: contact.id })
+    const question = pricing ? t.confirmSendPricing(contact.name, contact.email ?? '') : t.confirmSend(contact.name, contact.email ?? '')
+    if (!window.confirm(question)) return
+    void working.run(pricing ? strings().working.sendingPricing : strings().working.sendingItinerary, async () => {
+      const email = { subject, body, recipientId: contact.id }
+      const result = pricing ? await sendPricingAction(workflow.tripId, email) : await sendItineraryAction(workflow.tripId, email)
       if (result.sent) {
         onSent()
         return
@@ -147,9 +200,12 @@ function SendItineraryPanel({
   }
 
   return (
-    <aside className="fixed inset-y-0 right-0 z-30 flex w-full max-w-lg flex-col border-l border-iwb-sand bg-white shadow-xl" aria-label={t.panelTitle}>
+    <aside
+      className="fixed inset-y-0 right-0 z-30 flex w-full max-w-lg flex-col border-l border-iwb-sand bg-white shadow-xl"
+      aria-label={pricing ? t.pricingPanelTitle : t.panelTitle}
+    >
       <header className="flex items-center gap-3 border-b border-iwb-sand px-5 py-4">
-        <h2 className="flex-1 font-display text-lg text-iwb-green">{t.panelTitle}</h2>
+        <h2 className="flex-1 font-display text-lg text-iwb-green">{pricing ? t.pricingPanelTitle : t.panelTitle}</h2>
         <button type="button" onClick={onClose} className="text-xl text-iwb-charcoal/60" aria-label={t.cancel}>
           ×
         </button>
@@ -158,6 +214,12 @@ function SendItineraryPanel({
         <a href={workflow.itineraryUrl} target="_blank" rel="noreferrer" className="iwb-button-secondary inline-block">
           {t.openItinerary} ↗
         </a>
+        {pricing && (
+          <p className="text-base">
+            <span className="text-xs text-iwb-charcoal/70">{t.tripPrice} </span>
+            <strong className="font-display text-iwb-green">{price ?? '—'}</strong>
+          </p>
+        )}
         {!workflow.configId ? (
           <p className="rounded-xl bg-iwb-apricot/20 px-3 py-2 text-xs text-iwb-green">
             {t.noConfig}{' '}
@@ -165,15 +227,17 @@ function SendItineraryPanel({
               {t.checkAgain}
             </button>
           </p>
+        ) : pricing ? (
+          <p className="text-xs text-iwb-charcoal/70">{t.priceWillShow(workflow.pricingMode === 'summary' ? t.modeSummary : t.modePerPerson)}</p>
         ) : (
           <p className="text-xs text-iwb-charcoal/70">{workflow.showPricing === false ? t.priceHidden : t.priceWillHide}</p>
         )}
+        {noPrice && <p className="text-xs text-red-700">{t.noPrice}</p>}
+        {perPersonNoPax && !noPrice && <p className="rounded-xl bg-iwb-apricot/20 px-3 py-2 text-xs text-iwb-green">{t.noPax}</p>}
 
         <div>
           <span className="text-xs text-iwb-charcoal/70">{t.to}</span>
-          <p className="font-semibold text-iwb-green">
-            {contact ? `${contact.name} <${contact.email ?? '—'}>` : '—'}
-          </p>
+          <p className="font-semibold text-iwb-green">{contact ? `${contact.name} <${contact.email ?? '—'}>` : '—'}</p>
           {blocked && <p className="mt-1 text-xs text-red-700">{t[blocked]}</p>}
         </div>
         <label className="block">

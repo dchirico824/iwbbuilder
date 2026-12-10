@@ -69,3 +69,28 @@ describe('digitalItineraryUrl / itineraryEmail', () => {
     expect(itineraryEmail({ clientFirstName: null, senderName: 'X', link: 'l' }).body.startsWith('Ciao,')).toBe(true)
   })
 })
+
+describe('send pricing', () => {
+  it('is offered from Itinerary Sent through Pricing Sent, asking first before approval', async () => {
+    const { canSendPricing, pricingBeforeApproval } = await import('./workflow')
+    expect(canSendPricing('Enquiry')).toBe(false)
+    expect(canSendPricing('Itinerary Sent')).toBe(true)
+    expect(canSendPricing('Quote Pending')).toBe(true)
+    expect(canSendPricing('Pricing Sent')).toBe(true)
+    expect(canSendPricing('Contract Signed')).toBe(false)
+    expect(pricingBeforeApproval('Itinerary Sent')).toBe(true)
+    expect(pricingBeforeApproval('Itinerary Approved')).toBe(false)
+  })
+
+  it('moves to Pricing Sent, never backwards, and writes the total into the email', async () => {
+    const { stageAfterSendingPricing, pricingEmail } = await import('./workflow')
+    expect(stageAfterSendingPricing('Quote Pending')).toBe('Pricing Sent')
+    expect(stageAfterSendingPricing('Itinerary Sent')).toBe('Pricing Sent')
+    expect(stageAfterSendingPricing('Pricing Sent')).toBeNull()
+    const email = pricingEmail({ clientFirstName: 'Christy', senderName: 'Bella Rossi', link: 'https://link', price: '$2,018.52' })
+    expect(email.subject).toBe('Your Italy trip pricing')
+    expect(email.body).toContain('Your trip total: $2,018.52')
+    expect(email.body).toContain('https://link')
+    expect(pricingEmail({ clientFirstName: null, senderName: 'X', link: 'l', price: null }).body).not.toContain('trip total')
+  })
+})

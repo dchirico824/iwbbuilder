@@ -18,6 +18,8 @@ import {
 } from '@/lib/pricing'
 import type { LineCost, LinePricingInfo, TripPricing } from '@/lib/salesforce/pricing'
 import { savePricesAction } from './actions'
+import { SEND_PRICING_EVENT } from '../workflow-bar'
+import { canSendPricing } from '@/lib/workflow'
 import { useLeaveWarning, useWorking } from '@/components/working'
 
 interface Props {
@@ -42,6 +44,7 @@ const asCurrency = (value: string | null, fallback: Currency): Currency =>
 
 export function PricingView({ tripId, trip, days, costs, info, rates, canEdit }: Props) {
   const t = strings().pricing
+  const w = strings().workflow
   const router = useRouter()
   const working = useWorking()
   const busy = working.busy
@@ -183,6 +186,21 @@ export function PricingView({ tripId, trip, days, costs, info, rates, canEdit }:
           <Figure label={t.netCost} value={money(trip.netCost)} />
           <Figure label={t.margin} value={trip.liveMargin === null ? '—' : `${trip.liveMargin.toFixed(1)} %`} />
           <p className="ml-auto text-xs text-iwb-charcoal/60">{t.sugatiTotals}</p>
+          {canEdit && canSendPricing(trip.stage) && (
+            <button
+              type="button"
+              className="iwb-button"
+              disabled={busy || dirty}
+              title={dirty ? w.saveFirst : undefined}
+              onClick={() => {
+                if (unpriced > 0 && !window.confirm(w.unpricedConfirm(unpriced))) return
+                // The workflow bar owns the send panel (and asks first if the itinerary isn't approved).
+                window.dispatchEvent(new Event(SEND_PRICING_EVENT))
+              }}
+            >
+              {dirty ? w.saveFirst : trip.stage === 'Pricing Sent' ? w.resendPricing : w.sendPricingFromPricing}
+            </button>
+          )}
         </div>
         {trip.marginWarning && <p className="mt-2 text-xs font-semibold text-red-700">{t.marginWarning}</p>}
         {toSave.length > 0 && (
