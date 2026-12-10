@@ -308,6 +308,22 @@ which would have put a knife-and-fork icon on the card reading "None: Bake". `no
 about stairs, walking pace and long transfer days; flagging everyone over 60 would make the
 icon meaningless. Change it in `lib/traveler-flags.ts` — it is one constant.
 
+### Where icons show, and editing (Dec 10 2026)
+
+- **Which lines a flag affects** is config: `Applies_To__c` on `IWB_Traveler_Flag__mdt`, Supplier
+  Booking record type names separated by semicolons. Dietary → restaurants, lunch/dinner options,
+  aperitivo, breakfast, excursions, tours. Mobility → accommodation, excursions, tours, transfers,
+  rail, ferry. Kids and Older → accommodation, excursions, tours. Blank (Nervous, First time,
+  Celebration, VIP) = trip-level only.
+- **Shown:** trip header (icon + label chips, detail on hover/focus, "Edit flags" link); homepage
+  cards (all flags); Build line rows and the line panel ("Travellers: for this line" with
+  details); Bookings tab rows, My Work rows and the booking drawer (only the flags for that line).
+- **Edited on the Travelers tab:** trip-level flags with a detail, saved to the trip's
+  `IWB_Traveler_Flags__c` and the new **`IWB_Traveler_Flag_Notes__c`** (long text, one
+  "Label: detail" line per flag, e.g. "Dietary: gluten free"; Peter approved this field Dec 10);
+  and each traveller's dietary and mobility answers, written to the Sugati Group Member fields
+  the post-signing form uses. Who can edit: `can.build` or `can.editChecklist`.
+
 ### Still to settle with Derek
 
 The flag list, icons and the age threshold are all placeholders. The post-signing form does

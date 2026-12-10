@@ -526,6 +526,23 @@ export const en = {
   travelerFlags: {
     label: 'Traveler flags',
     none: 'No traveler flags.',
+    forThisLine: 'Travellers: for this line',
+    edit: 'Edit flags',
+    tripTitle: 'Traveller flags for the whole trip',
+    tripHint: 'Tick what the team should know, and add a detail such as "gluten free". Each traveller’s own answers are below and show alongside these.',
+    detail: 'Detail',
+    detailPlaceholder: 'Detail, e.g. gluten free',
+    save: 'Save flags',
+    saving: 'Saving flags…',
+    saved: 'Flags saved',
+    unsaved: 'Unsaved changes',
+    needs: 'Dietary · mobility',
+    otherNotes: 'Other notes',
+    dietary: 'Dietary',
+    mobility: 'Mobility',
+    saveTraveler: 'Save',
+    savedTraveler: 'Traveller saved',
+    failed: 'Could not save:',
     // Keyed by IWB_Traveler_Flag__mdt.Translation_Key__c. A key missing here falls back to
     // the Label__c on the config row, so a newly added flag is never blank.
     names: {

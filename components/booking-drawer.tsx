@@ -1,4 +1,6 @@
 'use client'
+import type { RaisedTravelerFlag } from '@/lib/traveler-flags'
+import { TravelerFlagRow } from '@/components/traveler-flag-row'
 
 import { useState } from 'react'
 
@@ -20,7 +22,16 @@ import { moveStage, saveNote } from '@/app/my-work/actions'
  * action returns rather than updating optimistically — the booker sees the rule's answer,
  * not the app's guess.
  */
-export function BookingDrawer({ booking, onClose }: { booking: BookingDetail; onClose: () => void }) {
+export function BookingDrawer({
+  booking,
+  onClose,
+  flags = [],
+}: {
+  booking: BookingDetail
+  onClose: () => void
+  /** Traveller flags that matter for this line (already filtered by its type). */
+  flags?: readonly RaisedTravelerFlag[]
+}) {
   const t = strings()
   const w = t.work
   const [current, setCurrent] = useState(booking)
@@ -83,6 +94,7 @@ export function BookingDrawer({ booking, onClose }: { booking: BookingDetail; on
         <span className="flex items-center gap-2">
           <ComponentIconTile kind={componentIcon(current.componentType)} label={current.componentType} large />
           <span className="rounded bg-iwb-sand px-1.5 text-[11px] font-semibold text-iwb-green">{current.componentType}</span>
+          <TravelerFlagRow flags={flags} labels />
         </span>
         <button
           type="button"

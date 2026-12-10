@@ -160,3 +160,31 @@ describe('roll-up across a party', () => {
     expect(rollUpTravelerFlags([person({ name: 'Plain' })], {}, CONFIG)).toEqual([])
   })
 })
+
+describe('trip-level flag notes and per-line flags', () => {
+  it('a notes line raises its flag with the detail, by key or English label', async () => {
+    const { parseFlagNotes } = await import('./traveler-flags')
+    const notes = parseFlagNotes('Dietary: gluten free\nmobility / accessibility: wheelchair\nRandom line\nDietary: none', CONFIG)
+    expect(notes.get('Dietary')).toEqual(['gluten free'])
+    expect(notes.has('Mobility') || CONFIG.every((c) => c.label.toLowerCase() !== 'mobility / accessibility')).toBe(true)
+    const flags = rollUpTravelerFlags([], { notes: 'Dietary: gluten free', manualFlags: 'Dietary;Nervous' }, CONFIG)
+    expect(flags.find((f) => f.key === 'Dietary')?.details).toEqual(['gluten free'])
+    expect(flags.find((f) => f.key === 'Nervous')?.details).toEqual(['Whole party'])
+  })
+
+  it('writes the notes back, one Label: detail line per flag', async () => {
+    const { formatFlagNotes, parseFlagNotes } = await import('./traveler-flags')
+    const text = formatFlagNotes({ Dietary: ' gluten free ', Nervous: '' }, CONFIG)
+    expect(parseFlagNotes(text, CONFIG).get('Dietary')).toEqual(['gluten free'])
+    expect(text.split('\n')).toHaveLength(1)
+  })
+
+  it('shows only the flags that matter for a line', async () => {
+    const { flagsForLine } = await import('./traveler-flags')
+    const withScope = CONFIG.map((c) => ({ ...c, appliesTo: c.key === 'Dietary' ? ['Dinner Reservation'] : [] }))
+    const flags = rollUpTravelerFlags([person({ dietaryRequirements: 'Coeliac', mobilityRequirements: 'Wheelchair' })], {}, withScope)
+    expect(flagsForLine(flags, 'Dinner Reservation').map((f) => f.key)).toEqual(['Dietary'])
+    expect(flagsForLine(flags, 'Accommodation')).toEqual([])
+    expect(flagsForLine(flags, null)).toEqual([])
+  })
+})

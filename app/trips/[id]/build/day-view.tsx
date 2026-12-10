@@ -30,6 +30,8 @@ import {
   type TransportPlace,
 } from '@/lib/line-transport'
 import { currentLocale, strings } from '@/lib/i18n'
+import { flagsForLine, type RaisedTravelerFlag } from '@/lib/traveler-flags'
+import { TravelerFlagRow } from '@/components/traveler-flag-row'
 import { useWorking } from '@/components/working'
 import {
   addClientOption,
@@ -58,6 +60,8 @@ interface Props {
   lines: DayLine[]
   departureDate: string | null
   glutenFree: boolean
+  /** Traveller flags rolled up for the trip; each line shows those that apply to its record type. */
+  travelerFlags?: RaisedTravelerFlag[]
   cities: Array<{ id: string; name: string }>
   /** Enquiry call notes, for the library's "From the call" filter. */
   callNotes: string
@@ -94,7 +98,7 @@ const toHtml = (text: string) =>
     .map((para) => `<p>${para.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br>')}</p>`)
     .join('')
 
-export function DayView({ tripId, lines, departureDate, glutenFree, cities, callNotes, canClear = false }: Props) {
+export function DayView({ tripId, lines, departureDate, glutenFree, travelerFlags = [], cities, callNotes, canClear = false }: Props) {
   const t = strings().dayView
   const router = useRouter()
   const context = { glutenFree }
@@ -344,8 +348,11 @@ export function DayView({ tripId, lines, departureDate, glutenFree, cities, call
                     {t.tiles[row.kind]}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-semibold text-iwb-green">
-                      {row.included ? lineLabel(row.included) : PLACE_KINDS.includes(row.kind) ? row.recordTypeName : row.label}
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span className="truncate text-sm font-semibold text-iwb-green">
+                        {row.included ? lineLabel(row.included) : PLACE_KINDS.includes(row.kind) ? row.recordTypeName : row.label}
+                      </span>
+                      <TravelerFlagRow flags={flagsForLine(travelerFlags, row.recordTypeName)} />
                     </span>
                     <span className="block truncate text-xs text-iwb-charcoal/70">
                       {row.alternatives.length > 0
@@ -428,6 +435,7 @@ export function DayView({ tripId, lines, departureDate, glutenFree, cities, call
           maxDay={maxDay}
           cities={cities}
           glutenFree={glutenFree}
+          travelerFlags={travelerFlags}
           callNotes={callNotes}
           busy={busy}
           run={run}
@@ -532,6 +540,7 @@ interface PanelProps {
   maxDay: number
   cities: Array<{ id: string; name: string }>
   glutenFree: boolean
+  travelerFlags: RaisedTravelerFlag[]
   callNotes: string
   busy: boolean
   run: (action: () => Promise<EditResult>, after?: (result: EditResult & { ok: true }) => void) => void
@@ -539,7 +548,7 @@ interface PanelProps {
   onClose: () => void
 }
 
-function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree, callNotes, busy, run, onAnchor, onClose }: PanelProps) {
+function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree, travelerFlags, callNotes, busy, run, onAnchor, onClose }: PanelProps) {
   const t = strings().dayView
   const p = t.panel
   const kind = row?.kind ?? panel.kind
@@ -737,6 +746,22 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
       </header>
 
       <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4 text-sm">
+        {flagsForLine(travelerFlags, row?.recordTypeName ?? panel.recordTypeName).length > 0 && (
+          <section aria-label={strings().travelerFlags.label}>
+            <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-iwb-charcoal/70">{strings().travelerFlags.forThisLine}</h3>
+            <ul className="space-y-1">
+              {flagsForLine(travelerFlags, row?.recordTypeName ?? panel.recordTypeName).map((flag) => (
+                <li key={flag.key} className="flex gap-2">
+                  <span aria-hidden>{flag.config.icon}</span>
+                  <span>
+                    <span className="font-semibold text-iwb-green">{strings().travelerFlags.names[flag.config.translationKey] ?? flag.config.label}</span>
+                    <span className="text-iwb-charcoal/80"> · {flag.details.join(' · ')}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         {priced && (
           <section>
             <h3 className="text-xs font-semibold uppercase tracking-wide text-iwb-charcoal/70">{p.choices}</h3>

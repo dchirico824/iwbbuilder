@@ -61,7 +61,8 @@ export default async function TripLayout({
       <header className="border-b border-iwb-sand bg-white px-8 pt-6">
         <div className="flex items-center gap-2">
           <h1 className="font-display text-2xl text-iwb-green">{trip.name}</h1>
-          <TravelerFlagRow flags={travelerFlags} />
+          <TravelerFlagRow flags={travelerFlags} labels />
+          <Link href={`/trips/${id}/travelers`} className="text-xs text-iwb-green underline underline-offset-2 hover:text-iwb-apricot">{t.travelerFlags.edit}</Link>
         </div>
         <p className="mt-1 text-sm text-iwb-charcoal/80">
           {trip.stage}

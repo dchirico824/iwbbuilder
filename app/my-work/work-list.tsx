@@ -6,7 +6,7 @@ import type { BookingDetail, BookingSummary } from '@/lib/salesforce/booking-typ
 import { groupByBucket } from '@/lib/work-buckets'
 import { STATUS_CLASS, statusColour } from '@/lib/status-colour'
 import { WORK_FILTERS, componentIcon, isTbdSupplier, matchesFilter, stageNumber, workStats, type WorkFilter } from '@/lib/my-work'
-import type { RaisedTravelerFlag } from '@/lib/traveler-flags'
+import { flagsForLine, type RaisedTravelerFlag } from '@/lib/traveler-flags'
 import { TravelerFlagRow } from '@/components/traveler-flag-row'
 import { ComponentIconTile } from '@/components/component-icon'
 import { strings } from '@/lib/i18n'
@@ -124,7 +124,7 @@ export function WorkList({
                           {isTbdSupplier(booking.supplierName) && (
                             <span className="rounded-full bg-red-50 px-2 font-semibold text-red-700">TBD</span>
                           )}
-                          <TravelerFlagRow flags={booking.tripId ? (flagsByTrip[booking.tripId] ?? []) : []} />
+                          <TravelerFlagRow flags={booking.tripId ? flagsForLine(flagsByTrip[booking.tripId] ?? [], booking.componentType) : []} />
                         </span>
                       </span>
                       {booking.dueDate && (
@@ -148,7 +148,7 @@ export function WorkList({
         )}
       </div>
 
-      {openId && details[openId] && <BookingDrawer key={openId} booking={details[openId]} onClose={() => setOpenId(null)} />}
+      {openId && details[openId] && <BookingDrawer key={openId} booking={details[openId]} onClose={() => setOpenId(null)} flags={details[openId].tripId ? flagsForLine(flagsByTrip[details[openId].tripId!] ?? [], details[openId].componentType) : []} />}
     </div>
   )
 }

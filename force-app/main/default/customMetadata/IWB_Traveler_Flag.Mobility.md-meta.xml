@@ -26,4 +26,8 @@
         <field>Active__c</field>
         <value xsi:type="xsd:boolean">true</value>
     </values>
+    <values>
+        <field>Applies_To__c</field>
+        <value xsi:type="xsd:string">Accommodation; Excursion; Tour; Private Road Transfer; Transfer; Private Speed Boat Transfer; Private Transfer with Excursion; Rail; Ferry</value>
+    </values>
 </CustomMetadata>

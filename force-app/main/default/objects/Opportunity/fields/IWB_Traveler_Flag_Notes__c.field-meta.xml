@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>IWB_Traveler_Flag_Notes__c</fullName>
+    <label>Traveler Flag Notes</label>
+    <description>Trip-level details for traveller flags, one per line, e.g. "Dietary: gluten free". For details known before travellers are entered; per-traveller answers from the post-signing form still apply. Added Dec 10 2026 (Peter, decision card).</description>
+    <inlineHelpText>One per line: Flag: detail, e.g. Dietary: gluten free</inlineHelpText>
+    <length>2000</length>
+    <trackHistory>false</trackHistory>
+    <type>LongTextArea</type>
+    <visibleLines>4</visibleLines>
+</CustomField>

@@ -26,4 +26,8 @@
         <field>Active__c</field>
         <value xsi:type="xsd:boolean">true</value>
     </values>
+    <values>
+        <field>Applies_To__c</field>
+        <value xsi:type="xsd:string">Dinner Reservation; Lunch Reservation; Lunch Options; Walk In Dinner Options; Aperitivo Time; Breakfast (your choice); Excursion; Tour</value>
+    </values>
 </CustomMetadata>

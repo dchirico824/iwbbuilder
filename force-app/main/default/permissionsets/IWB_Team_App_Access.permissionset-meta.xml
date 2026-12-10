@@ -32,6 +32,11 @@
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>
+        <field>Opportunity.IWB_Traveler_Flag_Notes__c</field>
+        <editable>true</editable>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
         <field>Opportunity.IWB_Traveler_Flags__c</field>
         <editable>true</editable>
         <readable>true</readable>

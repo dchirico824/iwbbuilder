@@ -59,6 +59,7 @@ export default async function BuildPage({
       lines={lines}
       departureDate={trip?.departureDate ?? null}
       glutenFree={hasGlutenFree(flags)}
+      travelerFlags={flags}
       cities={cities}
       callNotes={[enquiry.enquiryNote, enquiry.description].filter(Boolean).join('\n')}
       canClear={session.can.build && Boolean(trip?.name.startsWith('TEST-'))}

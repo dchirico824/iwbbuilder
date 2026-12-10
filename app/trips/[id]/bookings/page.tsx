@@ -5,7 +5,7 @@ import { getFlaggableBookings, getTripHeader } from '@/lib/salesforce/trip'
 import { evaluateDeadlineAlerts } from '@/lib/deadline-alerts'
 import { STATUS_CLASS, statusColour } from '@/lib/status-colour'
 import { strings } from '@/lib/i18n'
-import { rollUpTravelerFlags } from '@/lib/traveler-flags'
+import { flagsForLine, rollUpTravelerFlags } from '@/lib/traveler-flags'
 import { loadTravelerFlagConfig, loadTravelersForFlags } from '@/lib/salesforce/traveler-flags'
 import { TravelerFlagRow } from '@/components/traveler-flag-row'
 import { ResearchToggle } from './research-toggle'
@@ -60,8 +60,7 @@ export default async function TripBookingsPage({ params }: { params: Promise<{ i
     loadTravelersForFlags(client, id),
   ])
 
-  // Traveller flags belong to the party, not the line, so the same strip appears on every
-  // row - a booker working one booking still needs to know about the wheelchair.
+  // Traveller flags are rolled up for the party; each row shows only those that apply to its\n  // type (Applies_To__c on IWB_Traveler_Flag__mdt): dietary on restaurants, mobility on hotels.\n  // Trip-wide ones (Nervous, VIP...) are in the trip header.
   const travelerFlags = rollUpTravelerFlags(people.travelers, people.trip, flagConfig)
 
   const flags = trip ? evaluateDeadlineAlerts(trip, flaggable, config.deadlineAlerts) : []
@@ -114,7 +113,7 @@ export default async function TripBookingsPage({ params }: { params: Promise<{ i
                   ) && (
                     <span className="ml-2 rounded-full bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700">{t.bookings.cantBookTbd}</span>
                   )}
-                  <TravelerFlagRow flags={travelerFlags} className="ml-2 align-middle" />
+                  <TravelerFlagRow flags={flagsForLine(travelerFlags, row.sugati__SB_Component_Name__c)} className="ml-2 align-middle" />
                 </td>
                 <td className="py-2 pr-3 text-iwb-charcoal/80">{row.Booking_Stage__c}</td>
                 <td className={`py-2 pr-3 ${STATUS_CLASS[statusColour(row.Booking_Action_By__c, config.statusAmberDays)]}`}>

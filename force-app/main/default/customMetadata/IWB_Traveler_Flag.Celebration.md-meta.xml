@@ -26,4 +26,8 @@
         <field>Active__c</field>
         <value xsi:type="xsd:boolean">true</value>
     </values>
+    <values>
+        <field>Applies_To__c</field>
+        <value xsi:nil="true"/>
+    </values>
 </CustomMetadata>

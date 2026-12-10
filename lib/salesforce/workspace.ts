@@ -1,3 +1,5 @@
+import { rollUpTravelerFlags, type RaisedTravelerFlag } from '../traveler-flags'
+import { loadTravelerFlagConfig, loadTravelersForFlagsMany } from './traveler-flags'
 /**
  * My Workspace data: the signed-in designer's trips with what the homepage shows. Built for
  * the Workers subrequest budget: one query for the trips (with their stay cities as a
@@ -27,6 +29,8 @@ export interface WorkspaceTrip {
   context: string[]
   image: WorkspaceImage
   priority: Prioritised
+  /** Traveller flags rolled up for the trip (icons on the card). */
+  travelerFlags: RaisedTravelerFlag[]
 }
 
 export interface Workspace {
@@ -87,13 +91,15 @@ export async function loadWorkspace(client: SalesforceClient, userId: string, no
   rows = rows.filter((row) => journeyStage(row.StageName as string) !== null)
   if (rows.length === 0) return { trips: [], fallback }
 
-  const [bookingRows, config] = await Promise.all([
+  const [bookingRows, config, flagConfig, flagPeople] = await Promise.all([
     client.soql<Record<string, unknown>>(
       `SELECT ${FLAGGABLE_BOOKING_FIELDS}, sugati__SB_Opportunity__c FROM sugati__Supplier_Booking__c
        WHERE sugati__SB_Opportunity__c IN (${rows.map((row) => soqlString(row.Id as string)).join(',')})
          AND Booking_Stage__c != null`,
     ),
     loadConfig(client),
+    loadTravelerFlagConfig(client),
+    loadTravelersForFlagsMany(client, rows.map((row) => row.Id as string)),
   ])
   const bookingsByTrip = new Map<string, FlaggableBooking[]>()
   for (const row of bookingRows) {
@@ -128,6 +134,7 @@ export async function loadWorkspace(client: SalesforceClient, userId: string, no
       destinations,
       context: [occasion && occasion !== 'None' ? occasion : null, pax ? `pax:${pax}` : null].filter(Boolean) as string[],
       image: imageFor(destinations),
+      travelerFlags: flagPeople[id] ? rollUpTravelerFlags(flagPeople[id].travelers, flagPeople[id].trip, flagConfig) : [],
       priority: prioritise({ id, name: row.Name as string, stageName, stageChangedAt: (row.LastStageChangeDate as string) ?? null, departureDate, alerts }, now),
     }
   })

@@ -24,6 +24,8 @@ export interface TravelerFlagConfig {
   translationKey: string
   sortOrder: number
   active: boolean
+  /** Supplier Booking record type names this flag matters for (Applies_To__c). Empty = trip-level only. */
+  appliesTo?: string[]
 }
 
 /** One traveller, in the shape the derivation needs. */
@@ -53,6 +55,8 @@ export interface FlaggableTripContext {
   specialOccasion?: string | null
   /** `Opportunity.IWB_Traveler_Flags__c` — applies to the whole party */
   manualFlags?: string | null
+  /** `Opportunity.IWB_Traveler_Flag_Notes__c` — trip-level details, one per line: "Dietary: gluten free" */
+  notes?: string | null
 }
 
 /** A flag that fired, with who it is about and why. */
@@ -165,8 +169,11 @@ export function rollUpTravelerFlags(
     } else raised.set(key, [detail])
   }
 
-  // Trip-level manual flags apply to the party, so they carry no name.
-  for (const key of splitMulti(trip.manualFlags)) add(key, 'Whole party')
+  // Trip-level details (Traveler Flag Notes): each line raises its flag with the detail.
+  const notes = parseFlagNotes(trip.notes, active)
+  for (const [key, details] of notes) for (const detail of details) add(key, detail)
+  // Trip-level manual flags apply to the party; with no note they carry no name.
+  for (const key of splitMulti(trip.manualFlags)) if (!notes.has(key)) add(key, 'Whole party')
 
   for (const traveler of travelers) {
     const who = traveler.name || 'Traveller'
@@ -181,4 +188,49 @@ export function rollUpTravelerFlags(
     .filter((c) => raised.has(c.key))
     .sort((a, b) => a.sortOrder - b.sortOrder)
     .map((config) => ({ key: config.key, config, details: raised.get(config.key)! }))
+}
+
+/** Applies_To__c ("Dinner Reservation; Lunch Reservation") → record type names. */
+export function parseAppliesTo(value: unknown): string[] {
+  return typeof value === 'string' ? value.split(/[;,]/).map((v) => v.trim()).filter(Boolean) : []
+}
+
+/**
+ * The flags that matter for one line, by its record type: a coeliac on a restaurant booking,
+ * a wheelchair on a hotel or a transfer. Trip-level flags (no Applies To) stay in the header.
+ */
+export function flagsForLine(flags: readonly RaisedTravelerFlag[], recordTypeName: string | null | undefined): RaisedTravelerFlag[] {
+  if (!recordTypeName) return []
+  return flags.filter((flag) => (flag.config.appliesTo ?? []).includes(recordTypeName))
+}
+/**
+ * Traveler Flag Notes → details per flag. A line "Dietary: gluten free" belongs to the flag whose
+ * key or English label is before the colon (case does not matter); other lines are ignored.
+ */
+export function parseFlagNotes(notes: string | null | undefined, config: readonly TravelerFlagConfig[]): Map<string, string[]> {
+  const result = new Map<string, string[]>()
+  if (!notes) return result
+  const byName = new Map<string, string>()
+  for (const flag of config) {
+    byName.set(flag.key.toLowerCase(), flag.key)
+    byName.set(flag.label.toLowerCase(), flag.key)
+  }
+  for (const line of notes.split(/\r?\n/)) {
+    const at = line.indexOf(':')
+    if (at < 1) continue
+    const key = byName.get(line.slice(0, at).trim().toLowerCase())
+    const detail = line.slice(at + 1).trim()
+    if (!key || !hasText(detail)) continue
+    result.set(key, [...(result.get(key) ?? []), summarise(detail)])
+  }
+  return result
+}
+
+/** The notes text for some trip-level details, one "Label: detail" line each, in config order. */
+export function formatFlagNotes(details: Readonly<Record<string, string>>, config: readonly TravelerFlagConfig[]): string {
+  return [...config]
+    .sort((a, b) => a.sortOrder - b.sortOrder)
+    .filter((flag) => (details[flag.key] ?? '').trim())
+    .map((flag) => `${flag.label}: ${details[flag.key].trim().replace(/\s*\n\s*/g, ' ')}`)
+    .join('\n')
 }

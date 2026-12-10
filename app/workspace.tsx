@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import type { WorkspaceImage, WorkspaceTrip } from '@/lib/salesforce/workspace'
 import type { NextAction, WorkGroup } from '@/lib/workspace/priority'
 import { currentLocale, strings } from '@/lib/i18n'
+import { TravelerFlagRow } from '@/components/traveler-flag-row'
 
 /**
  * My Workspace (Dec 9 2026), after Peter's Italy With Bella prototype: three views of the
@@ -348,7 +349,7 @@ function FocusView({ trips, fallback, onOpen }: { trips: WorkspaceTrip[]; fallba
                       {index + 1}
                     </div>
                     <div className="min-w-0">
-                      <strong className="text-[15px] font-bold text-iwb-green">{trip.name}</strong>
+                      <strong className="text-[15px] font-bold text-iwb-green">{trip.name}</strong> <TravelerFlagRow flags={trip.travelerFlags} className="align-middle" />
                       <div className="text-xs leading-normal text-[#6c6860]">
                         {trip.deferred ? t.deferred : t.stages[trip.stage]} · {formatDeparture(trip.departureDate)}
                       </div>
@@ -384,7 +385,7 @@ function FocusView({ trips, fallback, onOpen }: { trips: WorkspaceTrip[]; fallba
             className="grid w-full grid-cols-[1fr_auto] gap-2 border-b border-iwb-sand px-5 py-3 text-left last:border-b-0 hover:bg-[#f4e8d9] focus-ring"
           >
             <div className="min-w-0">
-              <span className="block truncate text-[15px] font-bold text-iwb-green">{trip.name}</span>
+              <span className="flex min-w-0 items-center gap-2"><span className="truncate text-[15px] font-bold text-iwb-green">{trip.name}</span><TravelerFlagRow flags={trip.travelerFlags} /></span>
               <StageLabel trip={trip} className="mt-1 block" />
               <Progress trip={trip} />
             </div>
@@ -428,7 +429,7 @@ function JourneyView({ trips, onOpen }: { trips: WorkspaceTrip[]; onOpen: (id: s
             <div className="flex items-center gap-[11px] max-[800px]:col-span-2">
               <Photo image={trip.image} className="h-[49px] w-[54px] shrink-0 overflow-hidden rounded max-[1100px]:hidden" />
               <div className="min-w-0">
-                <div className="text-[15px] font-bold text-iwb-green">{trip.name}</div>
+                <div className="flex items-center gap-2 text-[15px] font-bold text-iwb-green">{trip.name}<TravelerFlagRow flags={trip.travelerFlags} /></div>
                 <div className="text-xs text-[#6c6860]">{destinationsText(trip)}</div>
               </div>
             </div>
@@ -483,7 +484,7 @@ function PortfolioView({
                 <StageLabel trip={trip} className="absolute bottom-2.5 left-2.5 rounded-[3px] bg-iwb-cream px-2 py-1.5 font-sans" />
               </Photo>
               <div className="flex flex-1 flex-col p-4">
-                <h3 className="font-button text-lg font-bold text-iwb-green">{trip.name}</h3>
+                <h3 className="flex items-center gap-2 font-button text-lg font-bold text-iwb-green">{trip.name}<TravelerFlagRow flags={trip.travelerFlags} /></h3>
                 <p className="my-1.5 text-xs leading-snug text-[#6c6860]">{destinationsText(trip)}</p>
                 <p className="my-1.5 leading-snug">{[formatDeparture(trip.departureDate), ...contextText(trip)].join(' · ')}</p>
                 <Progress trip={trip} />
