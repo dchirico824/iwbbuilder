@@ -25,3 +25,6 @@ Thumbs.db
 
 # typescript incremental build cache
 *.tsbuildinfo
+
+# Apex coverage reports from sf deploy --coverage-formatters
+coverage/
