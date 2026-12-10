@@ -193,6 +193,10 @@ export interface LibraryPlace {
   field: 'supplier' | 'activity'
   /** For experiences: the activity's supplier, written alongside. */
   supplierId: string | null
+  /** Google Maps link for places and experiences. */
+  mapUrl?: string | null
+  /** Position in IWB's curated city list (IWB_City_Bundle_Item__mdt), 1 = first; null = not on it. */
+  iwbPick?: number | null
 }
 
 /** Library filter per place kind (Labels_Tags__c), per docs/spec-trip-builder.md. */
@@ -225,7 +229,42 @@ export function dedupeByName(places: LibraryPlace[]): LibraryPlace[] {
 }
 
 export async function loadLibrary(client: SalesforceClient, whereToGoId: string, kind: RowKind): Promise<LibraryPlace[]> {
-  return dedupeByName(await loadLibraryRaw(client, whereToGoId, kind))
+  const places = dedupeByName(await loadLibraryRaw(client, whereToGoId, kind))
+  if (kind === 'stay' || kind === 'car') return places
+  return rankByIwbPicks(places, await loadIwbPicks(client, whereToGoId))
+}
+
+/**
+ * IWB's curated recommendations for a city, in their list order: the same list
+ * "+ Add all {city} recommendations" adds (IWB_City_Bundle_Item__mdt). Sugati has no priority
+ * field on places, so this list is the IWB priority.
+ */
+async function loadIwbPicks(client: SalesforceClient, whereToGoId: string): Promise<Map<string, number>> {
+  const rows = await client.soql<{ Activity_Id__c: string | null; Item_Name__c: string | null }>(
+    `SELECT Activity_Id__c, Item_Name__c FROM IWB_City_Bundle_Item__mdt
+     WHERE City_Id__c IN (${soqlString(whereToGoId)}, ${soqlString(whereToGoId.slice(0, 15))})
+     ORDER BY DeveloperName`,
+  )
+  // Keyed by record Id (15 characters) and by place name: the library shows one record per
+  // name (dedupeByName keeps the oldest), which is not always the one IWB's list points at.
+  const picks = new Map<string, number>()
+  let rank = 0
+  for (const row of rows) {
+    const id = (row.Activity_Id__c ?? '').slice(0, 15)
+    const name = row.Item_Name__c ? `name:${normalise(row.Item_Name__c)}` : ''
+    if ((id && picks.has(id)) || (name && picks.has(name))) continue
+    rank++
+    if (id) picks.set(id, rank)
+    if (name) picks.set(name, rank)
+  }
+  return picks
+}
+
+/** IWB picks first, in IWB's order, then everything else A–Z. */
+export function rankByIwbPicks(places: readonly LibraryPlace[], picks: ReadonlyMap<string, number>): LibraryPlace[] {
+  return places
+    .map((place) => ({ ...place, iwbPick: picks.get(place.id.slice(0, 15)) ?? picks.get(`name:${normalise(place.name)}`) ?? null }))
+    .sort((a, b) => (a.iwbPick ?? Infinity) - (b.iwbPick ?? Infinity) || a.name.localeCompare(b.name))
 }
 
 async function loadLibraryRaw(client: SalesforceClient, whereToGoId: string, kind: RowKind): Promise<LibraryPlace[]> {
@@ -267,5 +306,6 @@ async function loadLibraryRaw(client: SalesforceClient, whereToGoId: string, kin
       tags: [...new Set([...splitTags(p.tags), ...p.categories])],
       field: 'activity',
       supplierId: p.supplierId,
+      mapUrl: p.mapUrl,
     }))
 }

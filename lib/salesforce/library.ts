@@ -6,6 +6,7 @@
  */
 
 import { soqlString, type SalesforceClient } from './client'
+import { mapsUrl } from '../line-media'
 
 /** Supplier record types that represent somewhere to sleep. */
 const STAY_RECORD_TYPES = ['Hotel', 'Accommodation', 'Lodging']
@@ -37,6 +38,8 @@ export interface Place {
   categories: string[]
   tags: string | null
   neighborhood: string | null
+  /** Google Maps link (the place's own URL, coordinates or address), lib/line-media.ts. */
+  mapUrl: string | null
   /** Null for recommendation-only places that nobody invoices. */
   supplierId: string | null
 }
@@ -129,7 +132,8 @@ async function queryActivities(
   }
 
   const rows = await client.soql<Record<string, unknown>>(
-    `SELECT Id, Name, sugati__S_WH_Excursion_Categories__c, Labels_Tags__c, Neighborhood__c, sugati__WH_Supplier__c
+    `SELECT Id, Name, sugati__S_WH_Excursion_Categories__c, Labels_Tags__c, Neighborhood__c, sugati__WH_Supplier__c,
+            sugati_journey__WH_Google_Map_URL__c, sugati__WH_Location__Latitude__s, sugati__WH_Location__Longitude__s, Address__c
      FROM sugati__Activity__c
      WHERE ${conditions.join(' AND ')}
      ORDER BY Name`,
@@ -142,6 +146,13 @@ async function queryActivities(
     tags: (row.Labels_Tags__c as string) ?? null,
     neighborhood: (row.Neighborhood__c as string) ?? null,
     supplierId: (row.sugati__WH_Supplier__c as string) ?? null,
+    mapUrl: mapsUrl({
+      googleMapUrl: row.sugati_journey__WH_Google_Map_URL__c as string,
+      latitude: row.sugati__WH_Location__Latitude__s as number,
+      longitude: row.sugati__WH_Location__Longitude__s as number,
+      address: row.Address__c as string,
+      name: row.Name as string,
+    }),
   }))
 }
 

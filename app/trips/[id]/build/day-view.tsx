@@ -1004,15 +1004,28 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
                   ))}
               {visible.map((place) =>
                 placeKind ? (
-                  <PlaceTick key={place.id} id={place.id} name={place.name} detail={[place.detail, ...place.tags.slice(0, 2)].filter(Boolean).join(' · ')} ticked={ticked} setTicked={setTicked} />
+                  <PlaceTick
+                    key={place.id}
+                    id={place.id}
+                    name={place.name}
+                    detail={[place.detail, ...place.tags.slice(0, 2)].filter(Boolean).join(' · ')}
+                    pick={place.iwbPick ?? null}
+                    mapUrl={place.mapUrl ?? null}
+                    ticked={ticked}
+                    setTicked={setTicked}
+                  />
                 ) : (
                   <li key={place.id} className="flex items-center gap-2 py-2">
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate">{place.name}</span>
+                      <span className="flex items-center gap-1.5">
+                        <span className="truncate">{place.name}</span>
+                        {place.iwbPick && <IwbPick rank={place.iwbPick} />}
+                      </span>
                       <span className="block truncate text-xs text-iwb-charcoal/60">
                         {[place.rating && `${place.rating}★`, place.detail, ...place.tags.slice(0, 2), fromCall(place) && p.fromCall].filter(Boolean).join(' · ')}
                       </span>
                     </span>
+                    {place.mapUrl && <MapPin href={place.mapUrl} name={place.name} />}
                     <button
                       type="button"
                       disabled={busy}
@@ -1425,16 +1438,48 @@ function PlacePicker({
   )
 }
 
+/** "IWB pick" badge: the place is on IWB's curated city list, at this position. */
+function IwbPick({ rank }: { rank: number }) {
+  const t = strings().dayView.picks
+  return (
+    <span title={t.iwbPickHint(rank)} className="shrink-0 rounded-full bg-iwb-apricot/30 px-1.5 text-[10px] font-semibold text-iwb-green">
+      {t.iwbPick}
+    </span>
+  )
+}
+
+/** A small Google Maps link beside a place. */
+function MapPin({ href, name }: { href: string; name: string }) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      draggable={false}
+      onClick={(event) => event.stopPropagation()}
+      aria-label={strings().dayView.picks.mapOf(name)}
+      title={strings().dayView.picks.mapOf(name)}
+      className="shrink-0 text-xs hover:opacity-70"
+    >
+      📍
+    </a>
+  )
+}
+
 function PlaceTick({
   id,
   name,
   detail,
+  pick = null,
+  mapUrl = null,
   ticked,
   setTicked,
 }: {
   id: string
   name: string
   detail: string | null
+  pick?: number | null
+  mapUrl?: string | null
   ticked: Map<string, string>
   setTicked: (next: Map<string, string>) => void
 }) {
@@ -1452,9 +1497,13 @@ function PlaceTick({
           }}
         />
         <span className="min-w-0 flex-1">
-          <span className="block truncate">{name}</span>
+          <span className="flex items-center gap-1.5">
+            <span className="truncate">{name}</span>
+            {pick && <IwbPick rank={pick} />}
+          </span>
           {detail && <span className="block truncate text-xs text-iwb-charcoal/60">{detail}</span>}
         </span>
+        {mapUrl && <MapPin href={mapUrl} name={name} />}
       </label>
     </li>
   )
@@ -1584,7 +1633,11 @@ function CityPicks({
             >
               <div className="flex items-start gap-2">
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate font-semibold text-iwb-green">{place.name}</span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="truncate font-semibold text-iwb-green">{place.name}</span>
+                    {place.iwbPick && <IwbPick rank={place.iwbPick} />}
+                    {place.mapUrl && <MapPin href={place.mapUrl} name={place.name} />}
+                  </span>
                   <span className="block truncate text-xs text-iwb-charcoal/60">
                     {[place.rating && `${place.rating}★`, place.detail, ...place.tags.slice(0, 2)].filter(Boolean).join(' · ')}
                   </span>
