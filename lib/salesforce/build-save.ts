@@ -533,3 +533,20 @@ export async function setLinesWhen(
   await updateLines(client, rows.map((row) => ({ id: row.Id, fields: { ...fields } })))
   return { day: day !== null && day >= 1 ? day : null }
 }
+/**
+ * A stay's room type (meeting notes, Dec 10): the text on the line (sugati__SB_Room_Type__c) and,
+ * when it is one of the hotel's Sugati room types, the link to it (sugati__SB_Selected_Room_Type__c).
+ */
+export async function setLineRoomType(
+  client: SalesforceClient,
+  tripId: string,
+  lineId: string,
+  roomType: string,
+  roomTypeId: string | null,
+): Promise<void> {
+  await ownedLines(client, tripId, [lineId])
+  await client.update(SUPPLIER_BOOKING, lineId, {
+    sugati__SB_Room_Type__c: roomType.trim().slice(0, 255) || null,
+    sugati__SB_Selected_Room_Type__c: roomTypeId,
+  })
+}

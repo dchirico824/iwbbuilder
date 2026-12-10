@@ -35,7 +35,7 @@ async function queryLines(client: SalesforceClient, tripId: string, extraWhere: 
        sugati__SB_Night__c, sugati__SB_From_Date__c, sugati__SB_To_Date__c,
        sugati__S_SB_Supplier_Booking_Choice__c, sugati__S_SB_Option_Number__c,
        sugati__SB_Itinerary_Title__c, sugati__SB_Itinerary_Description__c, Booking_Note__c, sugati__S_SB_From_Time__c, sugati__S_SB_To_Time__c,
-       Needs_Research__c, Booking_Stage__c, sugati__SB_Notes__c,
+       Needs_Research__c, Booking_Stage__c, sugati__SB_Notes__c, sugati__SB_Room_Type__c, sugati__SB_Selected_Room_Type__c,
        ${TRANSPORT_SOQL},
        ${LINE_MEDIA_SOQL}
      FROM sugati__Supplier_Booking__c
@@ -73,6 +73,8 @@ async function queryLines(client: SalesforceClient, tripId: string, extraWhere: 
     transport: isTransport(name(row, 'RecordType') ?? '') ? transportFromRow(row) : null,
     needsResearch: Boolean(row.Needs_Research__c),
     stage: (row.Booking_Stage__c as string) ?? null,
+    roomType: (row.sugati__SB_Room_Type__c as string) ?? null,
+    roomTypeId: (row.sugati__SB_Selected_Room_Type__c as string) ?? null,
     ...media(row),
   }))
 }
@@ -226,6 +228,16 @@ export function dedupeByName(places: LibraryPlace[]): LibraryPlace[] {
   }
   const keep = new Set([...byName.values()].map((place) => place.id))
   return places.filter((place) => keep.has(place.id))
+}
+
+/** A hotel's Sugati room types (sugati__Room_Type__c), for the room type picker. Internal ones are left out. */
+export async function loadRoomTypes(client: SalesforceClient, supplierId: string): Promise<Array<{ id: string; name: string }>> {
+  const rows = await client.soql<{ Id: string; Name: string; sugati__RT_Name__c: string | null }>(
+    `SELECT Id, Name, sugati__RT_Name__c FROM sugati__Room_Type__c
+     WHERE sugati__RT_Supplier__c = ${soqlString(supplierId)} AND sugati__S_RT_Internal__c = false
+     ORDER BY sugati__RT_Name__c`,
+  )
+  return rows.map((row) => ({ id: row.Id, name: row.sugati__RT_Name__c || row.Name }))
 }
 
 export async function loadLibrary(client: SalesforceClient, whereToGoId: string, kind: RowKind): Promise<LibraryPlace[]> {

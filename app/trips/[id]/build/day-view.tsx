@@ -48,6 +48,8 @@ import {
   removeRow,
   addCityRecommendations,
   reorderDayRows,
+  roomTypesFor,
+  saveRoomType,
   savePlaces,
   saveRail,
   saveText,
@@ -95,6 +97,9 @@ const TILE_COLOURS: Record<RowKind, string> = {
 type Panel = { anchor: string; day: number; kind: RowKind; recordTypeName?: string }
 
 // Client text: HTML in Salesforce, plain text in the box (lib/html-text.ts, tested).
+
+/** A stay's room type when none is set (meeting notes, Dec 10): clients may ask for another. */
+const DEFAULT_ROOM_TYPE = 'Standard'
 
 export function DayView({ tripId, lines, departureDate, glutenFree, travelerFlags = [], initialDay, initialLine, cities, callNotes, canClear = false }: Props) {
   const t = strings().dayView
@@ -741,6 +746,19 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
   // Notes
   const [title, setTitle] = useState(decodeEntities(first?.title ?? ''))
   const [text, setText] = useState(stripHtml(first?.description ?? null))
+  // Room type (stays): free text with the hotel's Sugati room types as suggestions; blank = Standard.
+  const initialRoomType = first?.roomType?.trim() || DEFAULT_ROOM_TYPE
+  const [roomType, setRoomType] = useState(initialRoomType)
+  const [roomTypes, setRoomTypes] = useState<Array<{ id: string; name: string }>>([])
+  useEffect(() => {
+    if (kind !== 'stay' || !first?.supplierId) return
+    let live = true
+    roomTypesFor(first.supplierId).then((types) => live && setRoomTypes(types))
+    return () => {
+      live = false
+    }
+  }, [kind, first?.supplierId])
+  const roomTypeChanged = kind === 'stay' && Boolean(first) && roomType.trim() !== initialRoomType
 
   const callText = callNotes.toLowerCase()
   const fromCall = (place: LibraryPlace) => callText.length > 0 && callText.includes(place.name.toLowerCase())
@@ -802,6 +820,10 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
     if (transportChanged && row) extras.push(() => saveTransport(tripId, row.lineIds, transportChange))
     // Only when the client text was edited: re-saving would turn its HTML into plain paragraphs.
     if (textChanged && first) extras.push(() => saveText(tripId, first.id, title, text ? toHtml(text) : ''))
+    if (roomTypeChanged && first) {
+      const match = roomTypes.find((type) => type.name.toLowerCase() === roomType.trim().toLowerCase())
+      extras.push(() => saveRoomType(tripId, first.id, roomType.trim() || DEFAULT_ROOM_TYPE, match?.id ?? null))
+    }
     // Last: a new From date also moves the line's day, and an explicit day choice wins.
     if (row && dayChoice !== panel.day) extras.push(() => moveRow(tripId, row.lineIds, dayChoice))
     const withWhen = (save?: () => Promise<EditResult>) => async (): Promise<EditResult> => {
@@ -916,6 +938,24 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
                 </p>
               )}
             </div>
+            {kind === 'stay' && (
+              <label className="block">
+                <span className="text-xs text-iwb-charcoal/70">{p.roomType}</span>
+                <input
+                  value={roomType}
+                  onChange={(e) => setRoomType(e.target.value)}
+                  list="room-types"
+                  placeholder={DEFAULT_ROOM_TYPE}
+                  className="mt-1 w-full rounded-full border border-iwb-sand px-4 py-1.5"
+                />
+                <datalist id="room-types">
+                  {[DEFAULT_ROOM_TYPE, ...roomTypes.map((type) => type.name)].map((name) => (
+                    <option key={name} value={name} />
+                  ))}
+                </datalist>
+                <span className="mt-1 block text-xs text-iwb-charcoal/60">{p.roomTypeHint(roomTypes.length)}</span>
+              </label>
+            )}
             <label className="block">
               <span className="text-xs text-iwb-charcoal/70">{p.title}</span>
               <input value={title} onChange={(e) => setTitle(e.target.value)} className="mt-1 w-full rounded-full border border-iwb-sand px-4 py-1.5" />

@@ -16,6 +16,7 @@ import {
   setLinesTime,
   setLinesTransport,
   setLinesWhen,
+  setLineRoomType,
   setPlaces,
   updateLineText,
 } from '@/lib/salesforce/build-save'
@@ -24,6 +25,7 @@ import {
   carrierSuggestions,
   countLines,
   loadLibrary,
+  loadRoomTypes,
   recordTypeId,
   searchTransportPlaces,
   tbdSupplierId,
@@ -346,5 +348,20 @@ export async function addCityRecommendations(tripId: string, cityId: string, day
     ids([cityId])
     if (!client.apex) throw new Error('Salesforce actions are not available')
     await client.apex('IWBCityRecommendations', { tripId, cityId, day: Math.max(1, Math.floor(Number(day) || 1)) })
+  })
+}
+/** A hotel's Sugati room types, for the Room type box. */
+export async function roomTypesFor(supplierId: string): Promise<Array<{ id: string; name: string }>> {
+  if (!SF_ID.test(supplierId)) return []
+  const session = await builder()
+  return loadRoomTypes(session.sf, supplierId)
+}
+
+/** Save a stay's room type: the text, and the Sugati room type when it matches one. */
+export async function saveRoomType(tripId: string, lineId: string, roomType: string, roomTypeId: string | null) {
+  return attempt(tripId, async (client) => {
+    ids([lineId])
+    if (roomTypeId) ids([roomTypeId])
+    await setLineRoomType(client, tripId, lineId, String(roomType), roomTypeId)
   })
 }

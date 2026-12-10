@@ -45,6 +45,10 @@ export interface DayLine extends LayoutLine {
   supplierPhone?: string | null
   supplierEmail?: string | null
   supplierWebsite?: string | null
+  /** Room type for a stay (sugati__SB_Room_Type__c); blank means Standard. */
+  roomType?: string | null
+  /** The matching Sugati room type (sugati__SB_Selected_Room_Type__c), when one was picked. */
+  roomTypeId?: string | null
 }
 
 export type RowKind = 'stay' | 'car' | 'tour' | 'lunch' | 'drinks' | 'gelato' | 'dinner' | 'rail' | 'travel' | 'note'
