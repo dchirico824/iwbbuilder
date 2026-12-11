@@ -114,45 +114,74 @@ export async function listResearchQueue(client: SalesforceClient): Promise<Booki
   return rows.map(toSummary)
 }
 
-export async function getBookingDetail(
-  client: SalesforceClient,
-  bookingId: string,
-): Promise<BookingDetail | null> {
-  const [row] = await client.soql<Record<string, unknown>>(
-    `SELECT ${SUMMARY_FIELDS}, Booking_Note__c, Supplier_Contact_Details__c,
+const DETAIL_FIELDS = `${SUMMARY_FIELDS}, Booking_Note__c, Supplier_Contact_Details__c,
             Final_Details_Draft__c, sugati__SB_To_Date__c, Booking_Assignee__c,
             sugati__SB_Where_to_go__r.Name, RecordType.Name,
             sugati__SB_Reservation_Ref__c, sugati__SB_Reservation_Confirmed__c,
             sugati__SB_Ticket_No__c, sugati__SB_PNR__c, sugati__SB_Supplier_Voucher__c,
             sugati__S_SB_Service_Description__c, sugati__SB_Notes__c,
             sugati__SB_Supplier__r.sugati__S_Email__c, sugati__SB_Supplier__r.sugati__S_Phone__c,
-            sugati__SB_Supplier__r.sugati__S_Mobile__c
-     FROM ${SUPPLIER_BOOKING}
-     WHERE Id = ${soqlString(bookingId)}`,
-  )
-  if (!row) return null
-  const pausedAt = isPause((row.Booking_Stage__c as string) ?? null)
-    ? ((await loadPausedFrom(client, [row.Id as string]))[row.Id as string] ?? null)
-    : null
-  // The Book by rule behind the due date (IWB_Book_By_Rule__mdt), shown read-only in the drawer.
+            sugati__SB_Supplier__r.sugati__S_Mobile__c`
+
+export async function getBookingDetail(
+  client: SalesforceClient,
+  bookingId: string,
+): Promise<BookingDetail | null> {
+  return (await getBookingDetails(client, [bookingId]))[0] ?? null
+}
+
+/**
+ * Several drawers at once, in at most three Salesforce calls however many lines (the lines, their
+ * Book by rules, and stage history for paused ones). My tasks preloads drawers this way: one
+ * call per drawer ran a long queue past Cloudflare's 50-subrequest limit (Dec 11 2026, a 62-line
+ * queue made 83 calls and the page failed).
+ */
+export async function getBookingDetails(client: SalesforceClient, bookingIds: readonly string[]): Promise<BookingDetail[]> {
+  const ids = [...new Set(bookingIds)].filter(Boolean)
+  if (ids.length === 0) return []
+  const rows: Array<Record<string, unknown>> = []
+  // SOQL text stays well under its limit at 200 Ids a query.
+  for (let start = 0; start < ids.length; start += 200) {
+    const chunk = ids.slice(start, start + 200)
+    rows.push(
+      ...(await client.soql<Record<string, unknown>>(
+        `SELECT ${DETAIL_FIELDS} FROM ${SUPPLIER_BOOKING} WHERE Id IN (${chunk.map(soqlString).join(',')})`,
+      )),
+    )
+  }
+  if (rows.length === 0) return []
+  const recordTypes = [...new Set(rows.map((row) => (row['RecordType'] as { Name?: string } | null)?.Name).filter(Boolean))] as string[]
+  const paused = rows.filter((row) => isPause((row.Booking_Stage__c as string) ?? null)).map((row) => row.Id as string)
+  const [rules, pausedAt] = await Promise.all([
+    // The Book by rule behind the due date (IWB_Book_By_Rule__mdt), shown read-only in the drawer.
+    recordTypes.length
+      ? client.soql<{ Component_Type__c: string; Rule_Label__c: string | null }>(
+          `SELECT Component_Type__c, Rule_Label__c FROM IWB_Book_By_Rule__mdt WHERE Component_Type__c IN (${recordTypes.map(soqlString).join(',')})`,
+        )
+      : Promise.resolve([]),
+    loadPausedFrom(client, paused),
+  ])
+  const ruleFor = new Map<string, string | null>()
+  for (const rule of rules) if (!ruleFor.has(rule.Component_Type__c)) ruleFor.set(rule.Component_Type__c, rule.Rule_Label__c)
+  const byId = new Map(rows.map((row) => [row.Id as string, row]))
+  return ids.map((id) => byId.get(id)).filter(Boolean).map((row) => toDetail(row!, ruleFor, pausedAt))
+}
+
+function toDetail(row: Record<string, unknown>, ruleFor: Map<string, string | null>, pausedAt: Record<string, string>): BookingDetail {
   const recordType = (row['RecordType'] as { Name?: string } | null)?.Name ?? null
-  const [rule] = recordType
-    ? await client.soql<{ Rule_Label__c: string | null }>(
-        `SELECT Rule_Label__c FROM IWB_Book_By_Rule__mdt WHERE Component_Type__c = ${soqlString(recordType)} LIMIT 1`,
-      )
-    : []
   const whereToGo = row['sugati__SB_Where_to_go__r'] as { Name?: string } | null
   const supplier = row['sugati__SB_Supplier__r'] as Record<string, string | null> | null
+  const summary = toSummary(row)
   return {
-    ...toSummary(row),
-    pausedFrom: pausedAt,
+    ...summary,
+    pausedFrom: isPause(summary.stage) ? (pausedAt[summary.id] ?? null) : null,
     note: (row.Booking_Note__c as string) ?? null,
     supplierContact: (row.Supplier_Contact_Details__c as string) ?? null,
     finalDetails: (row.Final_Details_Draft__c as string) ?? null,
     toDate: (row.sugati__SB_To_Date__c as string) ?? null,
     assigneeId: (row.Booking_Assignee__c as string) ?? null,
     whereToGoName: whereToGo?.Name ?? null,
-    bookByRule: rule?.Rule_Label__c ?? null,
+    bookByRule: recordType ? (ruleFor.get(recordType) ?? null) : null,
     recordType,
     reservationRef: (row.sugati__SB_Reservation_Ref__c as string) ?? null,
     reservationConfirmed: (row.sugati__SB_Reservation_Confirmed__c as string) ?? null,

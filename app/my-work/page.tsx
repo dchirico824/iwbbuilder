@@ -1,6 +1,6 @@
 import { getSession } from '@/lib/auth/session'
 import { soqlString } from '@/lib/salesforce/client'
-import { getBookingDetail, listMyWork, listResearchQueue, loadTeamLoad, type BookingDetail } from '@/lib/salesforce/bookings'
+import { getBookingDetails, listMyWork, listResearchQueue, loadTeamLoad, type BookingDetail } from '@/lib/salesforce/bookings'
 import { teamLoad } from '@/lib/team-load'
 import { loadConfig } from '@/lib/salesforce/config'
 import { rollUpTravelerFlags, type RaisedTravelerFlag } from '@/lib/traveler-flags'
@@ -45,11 +45,11 @@ export default async function MyWorkPage() {
 
   // Pre-load the first drawers so opening one is instant; the rest load on click
   // (loadBookingDetail). Capped to stay under Cloudflare's 50 subrequests per request.
-  const visible = [...bookings, ...research].slice(0, 35)
+  // Three calls for all of them (getBookingDetails), not one per drawer: a long queue used to
+  // run past the 50-subrequest limit.
+  const visible = [...bookings, ...research].slice(0, 200)
   const details: Record<string, BookingDetail> = {}
-  for (const detail of await Promise.all(visible.map((b) => getBookingDetail(client, b.id)))) {
-    if (detail) details[detail.id] = detail
-  }
+  for (const detail of await getBookingDetails(client, visible.map((b) => b.id))) details[detail.id] = detail
 
   return (
     <main className="mx-auto max-w-[1440px] px-6 py-6">
