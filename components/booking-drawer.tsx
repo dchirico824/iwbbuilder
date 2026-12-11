@@ -211,6 +211,16 @@ export function BookingDrawer({
               <a href={`/trips/${current.tripId}/bookings`} className="text-iwb-green underline underline-offset-2 hover:text-iwb-apricot">
                 {c.openTrip}
               </a>
+              {' · '}
+              {/* Side-by-side review: the client's itinerary in a new tab (Peter, Dec 11 2026). */}
+              <a
+                href={`/trips/${current.tripId}/preview`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-iwb-green underline underline-offset-2 hover:text-iwb-apricot"
+              >
+                {c.previewTrip} ↗
+              </a>
             </>
           )}
         </p>

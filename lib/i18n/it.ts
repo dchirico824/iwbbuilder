@@ -131,6 +131,7 @@ export const it: Strings = {
     },
     context: {
       openTrip: 'Apri prenotazioni del viaggio',
+      previewTrip: 'Anteprima viaggio',
       thisService: 'Questo servizio',
       clientText: 'Testo per il cliente (personalizzazione)',
       builderNotes: 'Note del trip builder (interne)',
@@ -891,6 +892,7 @@ export const it: Strings = {
     add: '+ Aggiungi attività',
     addTitle: 'Nuova attività',
     editTitle: 'Attività',
+    previewTrip: 'Anteprima viaggio',
     subtaskTitle: 'Sottoattività',
     addSubtaskTitle: 'Nuova sottoattività',
     subtasks: 'Sottoattività',

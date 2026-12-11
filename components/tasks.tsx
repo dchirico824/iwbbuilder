@@ -126,6 +126,16 @@ export function TaskPanel({
           </p>
         )}
         {task?.ownerName && <p className="text-sm text-iwb-charcoal/80">{t.forWhom(task.ownerName)}</p>}
+        {task?.tripId && (
+          <a
+            href={`/trips/${task.tripId}/preview`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-sm text-iwb-green underline underline-offset-2 hover:text-iwb-apricot"
+          >
+            {t.previewTrip} ↗
+          </a>
+        )}
         {task?.parentSubject && <p className="mt-1 text-sm text-iwb-charcoal/70">↳ {task.parentSubject}</p>}
         <div className="mt-3 space-y-2.5 text-sm">
           <label className="block">

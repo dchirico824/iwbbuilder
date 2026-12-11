@@ -142,6 +142,7 @@ export const en = {
     },
     context: {
       openTrip: 'Open trip bookings',
+      previewTrip: 'Preview trip',
       thisService: 'This service',
       clientText: 'Client text (customisation)',
       builderNotes: 'Trip builder notes (internal)',
@@ -889,6 +890,7 @@ export const en = {
     add: '+ Add task',
     addTitle: 'New task',
     editTitle: 'Task',
+    previewTrip: 'Preview trip',
     subtaskTitle: 'Subtask',
     addSubtaskTitle: 'New subtask',
     subtasks: 'Subtasks',
