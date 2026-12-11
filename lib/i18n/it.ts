@@ -132,6 +132,18 @@ export const it: Strings = {
     context: {
       openTrip: 'Apri prenotazioni del viaggio',
       previewTrip: 'Anteprima viaggio',
+      findMore: 'Dove trovare altro',
+      supplierInSalesforce: 'Fornitore in Salesforce',
+      lineInSalesforce: 'Questa prenotazione in Salesforce',
+      library: (name: string) => (name ? `Libreria: ${name}` : 'Voce di libreria'),
+      digitalItinerary: 'Itinerario digitale del cliente',
+      missing: 'Mancano',
+      missingItems: {
+        supplierContact: 'Nessuna email o telefono del fornitore: controlla il fornitore in Salesforce.',
+        reservationRef: 'Ancora nessun codice di prenotazione (serve da Conferma).',
+        birthDates: 'Viaggiatori senza data di nascita (vedi Viaggiatori sopra).',
+        meetingPoint: 'Nessun punto di incontro per questo tour.',
+      },
       thisService: 'Questo servizio',
       clientText: 'Testo per il cliente (personalizzazione)',
       builderNotes: 'Note del trip builder (interne)',

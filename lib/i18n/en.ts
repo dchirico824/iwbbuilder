@@ -143,6 +143,18 @@ export const en = {
     context: {
       openTrip: 'Open trip bookings',
       previewTrip: 'Preview trip',
+      findMore: 'Where to find more',
+      supplierInSalesforce: 'Supplier in Salesforce',
+      lineInSalesforce: 'This booking in Salesforce',
+      library: (name: string) => (name ? `Library: ${name}` : 'Library entry'),
+      digitalItinerary: 'Client’s digital itinerary',
+      missing: 'Missing',
+      missingItems: {
+        supplierContact: 'No supplier email or phone: check the supplier in Salesforce.',
+        reservationRef: 'No reservation ref yet (needed from Confirm).',
+        birthDates: 'Travellers without a date of birth (see Travellers above).',
+        meetingPoint: 'No meeting point for this tour.',
+      },
       thisService: 'This service',
       clientText: 'Client text (customisation)',
       builderNotes: 'Trip builder notes (internal)',

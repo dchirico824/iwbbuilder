@@ -11,6 +11,8 @@ import { ReassignLine } from '@/components/reassign'
 import { RelatedTasks } from '@/components/tasks'
 import type { BookerOption } from '@/lib/team-load'
 import type { TripHead } from '@/lib/by-trip'
+import { missingFor, recordUrl } from '@/lib/find-more'
+import { digitalItineraryUrl } from '@/lib/workflow'
 import { dueChangedByHand, type StepDates } from '@/lib/salesforce/step-dates'
 
 import type { BookingDetail, BookingStage, DrawerTraveller } from '@/lib/salesforce/booking-types'
@@ -721,6 +723,38 @@ export function BookingDrawer({
           </div>
         </section>
       ) : null}
+
+      <section aria-labelledby="find-more" className="rounded-xl border border-iwb-sand bg-iwb-canvas/50 p-3 text-sm">
+        <h3 id="find-more" className="text-xs font-semibold uppercase tracking-wider text-iwb-charcoal/70">{c.findMore}</h3>
+        <ul className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1">
+          {current.supplierId && (
+            <li><a href={recordUrl('sugati__Supplier__c', current.supplierId)} target="_blank" rel="noopener noreferrer" className="text-iwb-green underline underline-offset-2 hover:text-iwb-apricot">{c.supplierInSalesforce} ↗</a></li>
+          )}
+          {(current.supplierWebsite || websiteFrom(current.supplierContact)) && (
+            <li><a href={/^https?:\/\//i.test(current.supplierWebsite ?? '') ? current.supplierWebsite! : (websiteFrom(current.supplierContact) ?? `https://${current.supplierWebsite}`)} target="_blank" rel="noopener noreferrer" className="text-iwb-green underline underline-offset-2 hover:text-iwb-apricot">{t.booking.website} ↗</a></li>
+          )}
+          {current.libraryId && (
+            <li><a href={recordUrl('sugati__Activity__c', current.libraryId)} target="_blank" rel="noopener noreferrer" className="text-iwb-green underline underline-offset-2 hover:text-iwb-apricot">{c.library(current.libraryName ?? '')} ↗</a></li>
+          )}
+          <li><a href={recordUrl('sugati__Supplier_Booking__c', current.id)} target="_blank" rel="noopener noreferrer" className="text-iwb-green underline underline-offset-2 hover:text-iwb-apricot">{c.lineInSalesforce} ↗</a></li>
+          {current.tripId && (
+            <>
+              <li><a href={`/trips/${current.tripId}/preview`} target="_blank" rel="noopener noreferrer" className="text-iwb-green underline underline-offset-2 hover:text-iwb-apricot">{c.previewTrip} ↗</a></li>
+              <li><a href={digitalItineraryUrl(current.tripId, null)} target="_blank" rel="noopener noreferrer" className="text-iwb-green underline underline-offset-2 hover:text-iwb-apricot">{c.digitalItinerary} ↗</a></li>
+            </>
+          )}
+        </ul>
+        {missingFor(current, travellers).length > 0 && (
+          <div className="mt-2 text-amber-900">
+            <b className="text-xs uppercase tracking-wider">{c.missing}</b>
+            <ul className="ml-4 list-disc">
+              {missingFor(current, travellers).map((key) => (
+                <li key={key}>{c.missingItems[key]}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </section>
 
       <BookingFiles bookingId={current.id} />
 
