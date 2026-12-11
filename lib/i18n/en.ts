@@ -89,6 +89,13 @@ export const en = {
     tooLong: 'Too long for Salesforce: shorten it and try again.',
     noteFull: 'The note is full (255 characters): shorten it first.',
     blocked: 'Not moved',
+    tour: {
+      title: 'Tour details for this trip',
+      meetingPoint: 'Confirmed meeting point',
+      phone: 'Guide WhatsApp / phone',
+      usual: 'Usual (library)',
+      hint: 'The same fields as Build’s “This tour” box. Put the guide’s name in the note.',
+    },
     files: {
       title: 'Documents',
       add: '+ Add file',

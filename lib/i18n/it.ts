@@ -78,6 +78,13 @@ export const it: Strings = {
     tooLong: 'Troppo lungo per Salesforce: accorcia il testo e riprova.',
     noteFull: 'La nota è piena (255 caratteri): accorciala prima.',
     blocked: 'Non spostato',
+    tour: {
+      title: 'Dettagli del tour per questo viaggio',
+      meetingPoint: 'Punto di incontro confermato',
+      phone: 'WhatsApp / telefono della guida',
+      usual: 'Abituale (libreria)',
+      hint: 'Gli stessi campi del riquadro “Questo tour” in Build. Scrivi il nome della guida nella nota.',
+    },
     files: {
       title: 'Documenti',
       add: '+ Aggiungi file',

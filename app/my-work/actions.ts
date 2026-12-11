@@ -13,6 +13,7 @@ import {
   setConfirmation,
   setReservationConfirmed,
   resumeBooking,
+  setTourDetails,
   startModify,
   type BookingDetail,
   type BookingStage,
@@ -95,6 +96,11 @@ export async function modify(bookingId: string, whatChanged: string): Promise<Dr
     if (note === null) throw new NoteFullError()
     await startModify(session.sf, bookingId, note)
   })
+}
+
+/** A tour's meeting point and guide WhatsApp / phone for this trip. */
+export async function saveTourDetails(bookingId: string, change: { meetingPoint: string; contactPhone: string }): Promise<DrawerResult> {
+  return drawerSave(bookingId, (session) => setTourDetails(session.sf, bookingId, change))
 }
 
 /** The "Confirmed" tick: stamps now, or clears. */
