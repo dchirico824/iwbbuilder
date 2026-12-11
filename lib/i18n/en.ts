@@ -139,6 +139,7 @@ export const en = {
     generic: 'Sign-in did not complete. Try again.',
   },
   trip: {
+    digitalItinerary: 'Open digital itinerary',
     tabs: {
       build: 'Build',
       bookings: 'Bookings',

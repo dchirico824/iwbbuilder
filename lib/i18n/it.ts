@@ -143,6 +143,7 @@ export const it: Strings = {
     generic: "L'accesso non è andato a buon fine. Riprova.",
   },
   trip: {
+    digitalItinerary: 'Apri l’itinerario digitale',
     tabs: {
       build: 'Costruisci',
       bookings: 'Prenotazioni',
