@@ -94,6 +94,7 @@ export const en = {
       noTravellers: 'No travellers on this trip yet.',
       missingDobs: (n: number) => (n === 1 ? '1 traveller has no date of birth' : `${n} travellers have no date of birth`),
       noDob: 'No date of birth',
+      tourDobNote: 'Some travellers have no date of birth. Add them if this tour needs them.',
       dietary: 'Dietary',
       mobility: 'Mobility',
     },
