@@ -21,6 +21,7 @@ import {
   type Row,
   type RowKind,
   rowMissingEnds,
+  weekdayDate,
 } from '@/lib/day-view'
 import type { LibraryPlace } from '@/lib/salesforce/day-lines'
 import type { SupplierOption } from '@/lib/salesforce/suppliers'
@@ -386,7 +387,7 @@ export function DayView({ tripId, lines, departureDate, glutenFree, travelerFlag
                     <span className="min-w-0 flex-1 truncate">
                       {all.build.day(day.day)} · {day.title}
                     </span>
-                    <span className="shrink-0 text-xs opacity-70">{day.date?.slice(5)}</span>
+                    <span className="shrink-0 text-xs opacity-70">{day.date ? weekdayDate(day.date, locale) : null}</span>
                   </button>
                 </li>
               ))}
@@ -418,7 +419,7 @@ export function DayView({ tripId, lines, departureDate, glutenFree, travelerFlag
               }
             />
             <p className="text-sm text-iwb-charcoal/80">
-              {[summary?.date, summary?.cityName, t.rows(rows.length), t.sugatiLines(dayLines.length)].filter(Boolean).join(' · ')}
+              {[summary?.date ? weekdayDate(summary.date, locale, 'long') : null, summary?.cityName, t.rows(rows.length), t.sugatiLines(dayLines.length)].filter(Boolean).join(' · ')}
             </p>
           </div>
           <div className="flex gap-1">
@@ -603,7 +604,7 @@ export function DayView({ tripId, lines, departureDate, glutenFree, travelerFlag
 function rowWhen(row: Row, dayDate: string | null, locale: Locale): string {
   const line = row.included ?? row.lines[0]
   if (!line) return ''
-  const short = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString(locale === 'it' ? 'it-IT' : 'en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })
+  const short = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString(locale === 'it' ? 'it-IT' : 'en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
   return describeWhen({ fromDate: line.fromDate, fromTime: line.fromTime, toDate: line.toDate, toTime: line.toTime }, dayDate, short)
 }
 

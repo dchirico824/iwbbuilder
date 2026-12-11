@@ -205,3 +205,12 @@ describe('day titles (Day Summary line)', () => {
     expect(day.titleLineId).toBeNull()
   })
 })
+
+describe('weekdayDate', () => {
+  it('adds the weekday, short for the outline and long for the header', async () => {
+    const { weekdayDate } = await import('./day-view')
+    expect(weekdayDate('2027-03-11', 'en')).toBe('Thu 11 Mar')
+    expect(weekdayDate('2027-03-11', 'en', 'long')).toBe('Thursday 11 March')
+    expect(weekdayDate('2027-03-11', 'it')).toMatch(/^gio/)
+  })
+})

@@ -408,3 +408,17 @@ export function inOrder<T extends { key: string }>(rows: readonly T[], keys: rea
   const rank = new Map(keys.map((key, index) => [key, index]))
   return [...rows].sort((a, b) => (rank.get(a.key) ?? keys.length) - (rank.get(b.key) ?? keys.length))
 }
+/**
+ * A day's date with its weekday (Peter's Dec 11 review: "put the days of the week somewhere"):
+ * 'short' = "Thu 12 Mar" for the outline, 'long' = "Thursday 12 March" for the day header.
+ */
+export function weekdayDate(iso: string, locale: 'en' | 'it', style: 'short' | 'long' = 'short'): string {
+  const date = new Date(`${iso.slice(0, 10)}T12:00:00Z`)
+  if (Number.isNaN(date.getTime())) return iso
+  return date.toLocaleDateString(locale === 'it' ? 'it-IT' : 'en-GB', {
+    weekday: style,
+    day: 'numeric',
+    month: style,
+    timeZone: 'UTC',
+  })
+}

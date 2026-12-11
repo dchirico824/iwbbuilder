@@ -642,3 +642,7 @@ unused) Supplier Booking record type **Day Summary**: its Itinerary Title is the
 - The app's client preview shows it as the day's heading.
 - **To check by eye after deploy:** how Sugati Journey's day-by-day renders a Day Summary line (it is
   listed as an item at the top of the day; whether Journey uses it as the day heading is not known).
+  Checked Dec 11: Journey's day cards show "Day N" and the day's service record-type names only, so
+  the title is not on the card. Where it shows inside the day (READ MORE) is still to be seen.
+- Dates: the outline and the day header show the weekday ("Thu 11 Mar", "Thursday 11 March"), and
+  so do the line dates in a row (Peter's Dec 11 review).
