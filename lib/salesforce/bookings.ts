@@ -121,6 +121,19 @@ export async function listAllWork(client: SalesforceClient): Promise<BookingSumm
 }
 
 /**
+ * Lines by Id, as queue rows (one query): the "context" lines My tasks shows dimmed because one
+ * of the person's tasks is on them but the line is not theirs.
+ */
+export async function listLinesByIds(client: SalesforceClient, ids: readonly string[]): Promise<BookingSummary[]> {
+  const unique = [...new Set(ids)].filter(Boolean).slice(0, 200)
+  if (unique.length === 0) return []
+  const rows = await client.soql<Record<string, unknown>>(
+    `SELECT ${SUMMARY_FIELDS} FROM ${SUPPLIER_BOOKING} WHERE Id IN (${unique.map(soqlString).join(',')})`,
+  )
+  return rows.map(toSummary)
+}
+
+/**
  * Lines the trip builder flagged for research before the contract is signed. Per spec
  * section B this is the only work that reaches the Italian team pre-signing, so it is a
  * separate list rather than mixed into the queue.

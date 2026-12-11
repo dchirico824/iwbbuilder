@@ -67,6 +67,7 @@ export const it: Strings = {
   },
   booking: {
     confirmations: 'Conferma',
+    website: 'Sito web',
     reservationRef: 'Codice prenotazione',
     ticketNo: 'N. biglietto',
     pnr: 'PNR',
@@ -798,6 +799,8 @@ export const it: Strings = {
     subtasks: 'Sottoattività',
     addSubtask: '+ Aggiungi sottoattività',
     noSubtasks: 'Nessuna sottoattività.',
+    otherTasks: 'Altre attività',
+    notYourLine: 'Non è una tua prenotazione: mostrata per la tua attività.',
     subtaskCount: (n: number) => (n === 1 ? '1 sottoattività' : `${n} sottoattività`),
     subject: 'Titolo',
     assignee: 'Per',

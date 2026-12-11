@@ -17,7 +17,7 @@ import { RESUME_FALLBACK, SIDE_STAGES, componentIcon, isPause, isTbdSupplier, st
 import { ComponentIconTile } from '@/components/component-icon'
 import { useLocale, useStrings } from '@/lib/i18n/client'
 import { intlLocale } from '@/lib/i18n'
-import { allergiesChecked, isRestaurant, showsTickets, voucherUrl } from '@/lib/booking-confirm'
+import { allergiesChecked, isRestaurant, showsTickets, voucherUrl, websiteFrom } from '@/lib/booking-confirm'
 import { checkAllergies, markConfirmed, modify, moveStage, resume, saveConfirmation, saveNote, saveTourDetails, type DrawerResult } from '@/app/my-work/actions'
 
 /**
@@ -29,6 +29,9 @@ import { checkAllergies, markConfirmed, modify, moveStage, resume, saveConfirmat
  * the stage on save, so after a stage change this takes the re-read record the server
  * action returns rather than updating optimistically — the booker sees the rule's answer,
  * not the app's guess.
+ *
+ * On wide screens it stays in view beside the list and scrolls on its own (capped to the window
+ * height), so its lower half is reachable without scrolling the whole queue (Peter, Dec 11).
  */
 export function BookingDrawer({
   booking,
@@ -147,7 +150,8 @@ export function BookingDrawer({
     [t.booking.supplier, current.supplierName],
     [t.booking.serviceDate, current.serviceDate],
     [w.city, current.whereToGoName],
-    [t.booking.contact, current.supplierContact],
+    // The raw "Phone = …, Email = …" text only when there are no email / phone links below.
+    [t.booking.contact, current.supplierEmail || current.supplierPhone ? null : current.supplierContact],
   ]
   const c = t.booking.context
   const description = stripHtml(current.serviceDescription)
@@ -156,9 +160,10 @@ export function BookingDrawer({
   return (
     <aside
       aria-label={current.taskTitle ?? current.name}
-      className="flex w-full min-w-0 flex-[1_1_380px] flex-col gap-4 rounded-3xl border border-iwb-sand bg-white p-5 lg:sticky lg:top-4 lg:max-w-[520px]"
+      className="flex w-full min-w-0 flex-[1_1_380px] flex-col gap-4 rounded-3xl border border-iwb-sand bg-white p-5 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:max-h-[calc(100dvh-2rem)] lg:max-w-[520px] lg:overflow-y-auto lg:overscroll-contain"
     >
-      <div className="flex items-center justify-between gap-2">
+      {/* Pinned while the drawer body scrolls under it. */}
+      <div className="flex items-center justify-between gap-2 lg:sticky lg:-top-5 lg:z-10 lg:-mx-5 lg:-mt-5 lg:bg-white lg:px-5 lg:pb-2 lg:pt-5">
         <span className="flex items-center gap-2">
           <ComponentIconTile kind={componentIcon(current.componentType)} label={current.componentType} large />
           <span className="rounded bg-iwb-sand px-1.5 text-[11px] font-semibold text-iwb-green">{current.componentType}</span>
@@ -218,6 +223,11 @@ export function BookingDrawer({
           {current.supplierEmail && (
             <a href={`mailto:${current.supplierEmail}`} className="text-iwb-green underline underline-offset-2 hover:text-iwb-apricot">
               ✉ {current.supplierEmail}
+            </a>
+          )}
+          {websiteFrom(current.supplierContact) && (current.supplierEmail || current.supplierPhone) && (
+            <a href={websiteFrom(current.supplierContact)!} target="_blank" rel="noopener noreferrer" className="text-iwb-green underline underline-offset-2 hover:text-iwb-apricot">
+              ↗ {t.booking.website}
             </a>
           )}
           {current.supplierPhone && (

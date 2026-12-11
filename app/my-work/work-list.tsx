@@ -7,6 +7,9 @@ import type { BookerOption } from '@/lib/team-load'
 import { groupByBucket } from '@/lib/work-buckets'
 import { STATUS_CLASS, statusColour } from '@/lib/status-colour'
 import { WORK_FILTERS, componentIcon, ownerOptions, isTbdSupplier, matchesFilter, stageNumber, workStats, type WorkFilter } from '@/lib/my-work'
+import { combineWork, combinedStats, groupMatches, taskMatches } from '@/lib/combined-work'
+import type { AppTask } from '@/lib/tasks'
+import { AddTaskButton, TaskItem } from '@/components/tasks'
 import { flagsForLine, type RaisedTravelerFlag } from '@/lib/traveler-flags'
 import { TravelerFlagRow } from '@/components/traveler-flag-row'
 import { ComponentIconTile } from '@/components/component-icon'
@@ -31,8 +34,17 @@ export function WorkList({
   showOwner = false,
   initialOwner = '',
   userId,
+  tasks,
+  contextLines = [],
 }: {
   bookings: BookingSummary[]
+  /**
+   * My tasks as one list (Dec 11 2026): open Tasks, nested under their booking line or in
+   * "Other tasks". Left out (the Research list), the list is lines only.
+   */
+  tasks?: AppTask[]
+  /** Lines a task is on that are not in the queue, shown dimmed. */
+  contextLines?: BookingSummary[]
   details: Record<string, BookingDetail>
   /** From IWB_Setting__mdt.Status_Amber_Days — editable by IWB, not hardcoded. */
   amberDays: number
@@ -61,21 +73,37 @@ export function WorkList({
   const working = useWorking()
   const now = new Date()
   // Owners on screen, for the owner filter (All tasks only); the signed-in user first.
-  const owners = useMemo(() => ownerOptions(bookings, userId), [bookings, userId])
+  const withTasks = tasks !== undefined
+  const owners = useMemo(
+    () => ownerOptions([...bookings, ...(tasks ?? []).map((task) => ({ assigneeId: task.ownerId, assigneeName: task.ownerName }))], userId),
+    [bookings, tasks, userId],
+  )
   const byOwner = useMemo(
     () => (showOwner && owner ? bookings.filter((booking) => booking.assigneeId === owner) : bookings),
     [bookings, owner, showOwner],
   )
+  const tasksByOwner = useMemo(
+    () => (showOwner && owner ? (tasks ?? []).filter((task) => task.ownerId === owner) : (tasks ?? [])),
+    [tasks, owner, showOwner],
+  )
   // Trips in this queue, for the trip filter (Derek: builders need to see one trip's tasks).
   const trips = useMemo(() => {
     const byId = new Map<string, string>()
-    for (const b of byOwner) if (b.tripId) byId.set(b.tripId, b.tripName ?? b.tripId)
+    for (const b of [...byOwner, ...contextLines]) if (b.tripId) byId.set(b.tripId, b.tripName ?? b.tripId)
+    for (const task of tasksByOwner) if (task.tripId) byId.set(task.tripId, task.tripName ?? task.tripId)
     return [...byId].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name))
-  }, [byOwner])
+  }, [byOwner, tasksByOwner, contextLines])
   const inTrip = trip ? byOwner.filter((booking) => booking.tripId === trip) : byOwner
   const visible = inTrip.filter((booking) => matchesFilter(booking, filter, now))
-  const groups = groupByBucket(visible)
-  const stats = workStats(inTrip, now)
+  // One list: lines with their tasks nested, bucketed by the earliest due of the line and its tasks.
+  const work = combineWork(inTrip, trip ? tasksByOwner.filter((task) => task.tripId === trip) : tasksByOwner, trip ? contextLines.filter((l) => l.tripId === trip) : contextLines)
+  const lineGroups = work.groups.filter((group) => groupMatches(group, filter, now))
+  const otherTasks = work.other.filter((task) => taskMatches(task, filter, now))
+  const groups = withTasks
+    ? groupByBucket(lineGroups).map(({ bucket, items }) => ({ bucket, items: items.map((g) => g.line), nested: items }))
+    : groupByBucket(visible).map(({ bucket, items }) => ({ bucket, items, nested: null }))
+  const stats = withTasks ? combinedStats(work, now) : workStats(inTrip, now)
+  const nestedFor = (nested: typeof lineGroups | null, id: string) => nested?.find((g) => g.line.id === id)
   const detailFor = (id: string) => details[id] ?? loaded[id]
 
   const open = (id: string) => {
@@ -90,10 +118,15 @@ export function WorkList({
   }
   const openDetail = openId ? detailFor(openId) : undefined
 
-  if (bookings.length === 0) {
+  if (bookings.length === 0 && !(tasks?.length || contextLines.length)) {
     return (
       <p className="mt-6 rounded-2xl border border-dashed border-iwb-sand bg-white p-8 text-center text-sm text-iwb-charcoal/70">
         {showOwner ? t.myWork.allEmpty : t.myWork.empty}
+        {withTasks && (
+          <span className="mt-3 block">
+            <AddTaskButton related={[{ id: null, label: t.tasks.relatedNone }]} />
+          </span>
+        )}
       </p>
     )
   }
@@ -141,6 +174,7 @@ export function WorkList({
                   </select>
                 </label>
               )}
+              {withTasks && <AddTaskButton related={[{ id: null, label: t.tasks.relatedNone }]} className="order-last ml-auto" />}
               {WORK_FILTERS.map((value) => (
                 <button
                   key={value}
@@ -163,7 +197,7 @@ export function WorkList({
           </>
         )}
 
-        {groups.map(({ bucket, items }) => (
+        {groups.map(({ bucket, items, nested }) => (
           <section key={bucket}>
             <h2
               className={`mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider ${
@@ -179,6 +213,7 @@ export function WorkList({
               {items.map((booking) => {
                 const step = stageNumber(booking.stage)
                 const selected = booking.id === openId
+                const group = nestedFor(nested, booking.id)
                 return (
                   <li key={booking.id} className="border-t border-iwb-sand first:border-t-0">
                     <button
@@ -186,7 +221,7 @@ export function WorkList({
                       onClick={() => open(booking.id)}
                       className={`flex min-h-[60px] w-full items-center gap-3 px-3.5 py-2 text-left text-sm hover:bg-iwb-canvas ${
                         selected ? 'bg-iwb-canvas shadow-[inset_3px_0_0_#103432]' : ''
-                      }`}
+                      } ${group?.context ? 'opacity-60' : ''}`}
                     >
                       <span
                         title={booking.stage ?? ''}
@@ -226,13 +261,32 @@ export function WorkList({
                         </span>
                       )}
                     </button>
+                    {group?.context && <p className="-mt-1 pb-1 pl-[3.25rem] text-xs text-iwb-charcoal/60">{t.tasks.notYourLine}</p>}
+                    {group?.tasks.map((task) => (
+                      <TaskItem key={task.id} task={task} showOwner={showOwner} nested />
+                    ))}
                   </li>
                 )
               })}
             </ul>
           </section>
         ))}
-        {visible.length === 0 && (
+        {withTasks && otherTasks.length > 0 && (
+          <section>
+            <h2 className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-iwb-charcoal/70">
+              {t.tasks.otherTasks}
+              <span className="rounded-full bg-iwb-sand px-2 text-xs font-semibold normal-case tracking-normal text-iwb-green">{otherTasks.length}</span>
+            </h2>
+            <ul className="overflow-hidden rounded-2xl border border-iwb-sand bg-white">
+              {otherTasks.map((task) => (
+                <li key={task.id} className="border-t border-iwb-sand first:border-t-0">
+                  <TaskItem task={task} showOwner={showOwner} />
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {(withTasks ? lineGroups.length + otherTasks.length === 0 : visible.length === 0) && (
           <p className="rounded-2xl border border-dashed border-iwb-sand bg-white p-8 text-center text-sm text-iwb-charcoal/70">
             {w.nothingHere}
           </p>

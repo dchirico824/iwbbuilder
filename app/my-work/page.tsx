@@ -1,6 +1,6 @@
 import { getSession } from '@/lib/auth/session'
 import { soqlString } from '@/lib/salesforce/client'
-import { getBookingDetails, listAllWork, listMyWork, listResearchQueue, loadTeamLoad, type BookingDetail } from '@/lib/salesforce/bookings'
+import { getBookingDetails, listAllWork, listLinesByIds, listMyWork, listResearchQueue, loadTeamLoad, type BookingDetail } from '@/lib/salesforce/bookings'
 import { teamLoad } from '@/lib/team-load'
 import { loadConfig } from '@/lib/salesforce/config'
 import { rollUpTravelerFlags, type RaisedTravelerFlag } from '@/lib/traveler-flags'
@@ -12,7 +12,7 @@ import { WorkList } from './work-list'
 import { MoveTripLines } from '@/components/reassign'
 import { TaskScope } from './task-scope'
 import { listOpenTasks } from '@/lib/salesforce/tasks'
-import { MyTaskList } from '@/components/tasks'
+import { missingLineIds } from '@/lib/combined-work'
 
 export const dynamic = 'force-dynamic'
 
@@ -45,7 +45,9 @@ export default async function MyWorkPage({ searchParams }: { searchParams: Promi
 
   // The queue spans trips, so flags are rolled up once per trip and shared by its rows.
   // Two queries for all trips together, to keep Cloudflare's subrequest budget.
-  const tripIds = [...new Set([...bookings, ...research].map((b) => b.tripId).filter(Boolean))] as string[]
+  // Lines that one of these tasks is on but that are not in the queue: shown dimmed, for context.
+  const contextLines = await listLinesByIds(client, missingLineIds(bookings, tasks))
+  const tripIds = [...new Set([...bookings, ...research, ...contextLines].map((b) => b.tripId).filter(Boolean))] as string[]
   const people = await loadTravelersForFlagsMany(client, tripIds)
   const flagsByTrip: Record<string, RaisedTravelerFlag[]> = {}
   // The same travellers, as the drawer lists them (names, dates of birth, needs).
@@ -75,14 +77,14 @@ export default async function MyWorkPage({ searchParams }: { searchParams: Promi
       </header>
       <TaskScope scope={scope} />
 
-      <MyTaskList key={`tasks-${scope}`} tasks={tasks} showOwner={scope === 'all'} />
-
       <WorkList
         key={scope}
         overview
         showOwner={scope === 'all'}
         initialOwner={scope === 'all' ? (params.owner ?? '') : ''}
         userId={user?.Id}
+        tasks={tasks}
+        contextLines={contextLines}
         bookings={bookings} details={details} amberDays={config.statusAmberDays} flagsByTrip={flagsByTrip} travellersByTrip={travellersByTrip} reassignOptions={team?.options} />
 
       {team && (

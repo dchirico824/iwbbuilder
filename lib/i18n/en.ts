@@ -78,6 +78,7 @@ export const en = {
     // The due date is deliberately read-only: a Salesforce Flow owns it (decision #4).
     dueDateOwnedBySalesforce: 'Set automatically from the stage',
     confirmations: 'Confirmation',
+    website: 'Website',
     reservationRef: 'Reservation ref',
     ticketNo: 'Ticket no.',
     pnr: 'PNR',
@@ -796,6 +797,8 @@ export const en = {
     subtasks: 'Subtasks',
     addSubtask: '+ Add subtask',
     noSubtasks: 'No subtasks.',
+    otherTasks: 'Other tasks',
+    notYourLine: 'Not your booking: shown for your task on it.',
     subtaskCount: (n: number) => (n === 1 ? '1 subtask' : `${n} subtasks`),
     subject: 'Title',
     assignee: 'For',
