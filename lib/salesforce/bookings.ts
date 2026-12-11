@@ -24,10 +24,12 @@ export type { BookingStage, BookingSummary, BookingDetail, ConfirmationEdit } fr
 
 const SUMMARY_FIELDS = `Id, Name, Task_Title__c, Booking_Stage__c, Booking_Action_By__c,
    sugati__SB_Component_Name__c, sugati__SB_Supplier_Name__c, sugati__SB_Opportunity__c,
-   sugati__SB_Opportunity__r.Name, Trip_Stage__c, sugati__SB_From_Date__c, Needs_Research__c`
+   sugati__SB_Opportunity__r.Name, Trip_Stage__c, sugati__SB_From_Date__c, Needs_Research__c,
+   Booking_Assignee__c, Booking_Assignee__r.Name`
 
 function toSummary(row: Record<string, unknown>): BookingSummary {
   const trip = row['sugati__SB_Opportunity__r'] as { Name?: string } | null
+  const assignee = row['Booking_Assignee__r'] as { Name?: string } | null
   return {
     id: row.Id as string,
     name: row.Name as string,
@@ -41,6 +43,8 @@ function toSummary(row: Record<string, unknown>): BookingSummary {
     tripStage: (row.Trip_Stage__c as string) ?? null,
     serviceDate: (row.sugati__SB_From_Date__c as string) ?? null,
     needsResearch: row.Needs_Research__c === true,
+    assigneeId: (row.Booking_Assignee__c as string) ?? null,
+    assigneeName: assignee?.Name ?? null,
   }
 }
 
@@ -99,6 +103,24 @@ export async function listMyWork(
 }
 
 /**
+ * All tasks: every assigned booking still open, across the whole team, soonest first. One query
+ * however many bookers (Dec 11 2026: about 100 open lines), so the page stays inside Cloudflare's
+ * subrequest budget. Lines with no assignee are left out: those are default Research lines on
+ * trips not yet signed, not anyone's task.
+ */
+export async function listAllWork(client: SalesforceClient): Promise<BookingSummary[]> {
+  const rows = await client.soql<Record<string, unknown>>(
+    `SELECT ${SUMMARY_FIELDS}
+     FROM ${SUPPLIER_BOOKING}
+     WHERE Booking_Assignee__c != null
+       AND Booking_Stage__c != null
+       AND Booking_Stage__c != 'Booking Complete'
+     ORDER BY Booking_Action_By__c NULLS LAST, sugati__SB_From_Date__c NULLS LAST`,
+  )
+  return withPausedFrom(client, rows.map(toSummary))
+}
+
+/**
  * Lines the trip builder flagged for research before the contract is signed. Per spec
  * section B this is the only work that reaches the Italian team pre-signing, so it is a
  * separate list rather than mixed into the queue.
@@ -115,7 +137,7 @@ export async function listResearchQueue(client: SalesforceClient): Promise<Booki
 }
 
 const DETAIL_FIELDS = `${SUMMARY_FIELDS}, Booking_Note__c, Supplier_Contact_Details__c,
-            Final_Details_Draft__c, sugati__SB_To_Date__c, Booking_Assignee__c,
+            Final_Details_Draft__c, sugati__SB_To_Date__c,
             sugati__SB_Where_to_go__r.Name, RecordType.Name,
             sugati__SB_Reservation_Ref__c, sugati__SB_Reservation_Confirmed__c,
             sugati__SB_Ticket_No__c, sugati__SB_PNR__c, sugati__SB_Supplier_Voucher__c,

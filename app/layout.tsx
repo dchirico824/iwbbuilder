@@ -35,7 +35,7 @@ async function TopNav() {
         {t.app.name}
       </Link>
       {/* Names say what is behind each (testers, Dec 10): trips you own, every team trip, and your
-          booking tasks. The logo goes to My trips. */}
+          booking tasks, then everyone's (Dec 11). The logo goes to My trips. */}
       <Link href="/" className="text-iwb-canvas/80 hover:text-white">
         {t.nav.trips}
       </Link>
@@ -44,6 +44,9 @@ async function TopNav() {
       </Link>
       <Link href={'/my-work' as never} className="text-iwb-canvas/80 hover:text-white">
         {t.nav.myWork}
+      </Link>
+      <Link href={'/my-work?scope=all' as never} className="text-iwb-canvas/80 hover:text-white">
+        {t.nav.allTasks}
       </Link>
       <span className="ml-auto">
         <LocaleSwitch />

@@ -111,3 +111,21 @@ export function componentIcon(componentType: string): ComponentIcon {
 export function isTbdSupplier(supplierName: string | null): boolean {
   return /\bTBD\b/i.test(supplierName ?? '')
 }
+
+/**
+ * The owner filter on All tasks: everyone with a line in the list, with their line count, the
+ * signed-in user first and the rest by name.
+ */
+export function ownerOptions(
+  bookings: ReadonlyArray<{ assigneeId?: string | null; assigneeName?: string | null }>,
+  userId?: string,
+): Array<{ id: string; name: string; count: number }> {
+  const byId = new Map<string, { id: string; name: string; count: number }>()
+  for (const b of bookings) {
+    if (!b.assigneeId) continue
+    const row = byId.get(b.assigneeId) ?? { id: b.assigneeId, name: b.assigneeName ?? b.assigneeId, count: 0 }
+    row.count += 1
+    byId.set(b.assigneeId, row)
+  }
+  return [...byId.values()].sort((a, b) => (a.id === userId ? -1 : b.id === userId ? 1 : a.name.localeCompare(b.name)))
+}

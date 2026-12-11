@@ -1,6 +1,6 @@
 import { getSession } from '@/lib/auth/session'
 import { soqlString } from '@/lib/salesforce/client'
-import { getBookingDetails, listMyWork, listResearchQueue, loadTeamLoad, type BookingDetail } from '@/lib/salesforce/bookings'
+import { getBookingDetails, listAllWork, listMyWork, listResearchQueue, loadTeamLoad, type BookingDetail } from '@/lib/salesforce/bookings'
 import { teamLoad } from '@/lib/team-load'
 import { loadConfig } from '@/lib/salesforce/config'
 import { rollUpTravelerFlags, type RaisedTravelerFlag } from '@/lib/traveler-flags'
@@ -10,12 +10,20 @@ import { toDrawerTravellers } from '@/lib/drawer-travellers'
 import type { DrawerTraveller } from '@/lib/salesforce/booking-types'
 import { WorkList } from './work-list'
 import { MoveTripLines } from '@/components/reassign'
+import { TaskScope } from './task-scope'
 
 export const dynamic = 'force-dynamic'
 
-export default async function MyWorkPage() {
+/**
+ * My tasks (default) and All tasks (`?scope=all`, Dec 11 2026, Peter: "see All Tasks or by owner
+ * with a My Tasks default"). All tasks is every assigned open line across the team, with an owner
+ * filter, the same way All trips sits beside My trips. `?owner=<User Id>` preselects an owner.
+ */
+export default async function MyWorkPage({ searchParams }: { searchParams: Promise<{ scope?: string; owner?: string }> }) {
   const t = (await getStrings())
   const session = await getSession()
+  const params = await searchParams
+  const scope: 'mine' | 'all' = params.scope === 'all' ? 'all' : 'mine'
   const client = session.sf
 
   const [user] = await client.soql<{ Id: string; Name: string }>(
@@ -23,7 +31,7 @@ export default async function MyWorkPage() {
   )
 
   const [bookings, research, config, flagConfig, team] = await Promise.all([
-    user ? listMyWork(client, user.Id) : Promise.resolve([]),
+    scope === 'all' ? listAllWork(client) : user ? listMyWork(client, user.Id) : Promise.resolve([]),
     listResearchQueue(client),
     loadConfig(client),
     loadTravelerFlagConfig(client),
@@ -55,14 +63,21 @@ export default async function MyWorkPage() {
     <main className="mx-auto max-w-[1440px] px-6 py-6">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="font-display text-[26px] text-iwb-green">{t.myWork.title}</h1>
+          <h1 className="font-display text-[26px] text-iwb-green">{scope === 'all' ? t.myWork.allTitle : t.myWork.title}</h1>
           <p className="mt-1 text-sm text-iwb-charcoal/70">
-            {user?.Name ?? session.email} · {t.work.subtitle(bookings.length, new Set(bookings.map((b) => b.tripId)).size)}
+            {scope === 'all' ? t.myWork.allHint : (user?.Name ?? session.email)} · {t.work.subtitle(bookings.length, new Set(bookings.map((b) => b.tripId)).size)}
           </p>
         </div>
       </header>
+      <TaskScope scope={scope} />
 
-      <WorkList overview bookings={bookings} details={details} amberDays={config.statusAmberDays} flagsByTrip={flagsByTrip} travellersByTrip={travellersByTrip} reassignOptions={team?.options} />
+      <WorkList
+        key={scope}
+        overview
+        showOwner={scope === 'all'}
+        initialOwner={scope === 'all' ? (params.owner ?? '') : ''}
+        userId={user?.Id}
+        bookings={bookings} details={details} amberDays={config.statusAmberDays} flagsByTrip={flagsByTrip} travellersByTrip={travellersByTrip} reassignOptions={team?.options} />
 
       {team && (
         <section className="mt-12">

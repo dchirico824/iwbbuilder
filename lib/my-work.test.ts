@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { BookingSummary } from './salesforce/booking-types'
-import { componentIcon, isPause, isTbdSupplier, matchesFilter, pausedFrom, stageNumber, stepper, workStats } from './my-work'
+import { componentIcon, isPause, ownerOptions, isTbdSupplier, matchesFilter, pausedFrom, stageNumber, stepper, workStats } from './my-work'
 
 const NOW = new Date('2026-12-09T15:00:00Z')
 
@@ -85,5 +85,22 @@ describe('pauses', () => {
     expect(steps.filter((s) => s.state === 'done').map((s) => s.stage)).toEqual(['Research', 'Book', 'Pay Deposit', 'Complete Payment'])
     expect(steps.some((s) => s.state === 'current')).toBe(false)
     expect(stepper('Book', 'Confirm').find((s) => s.state === 'current')?.stage).toBe('Book')
+  })
+})
+
+describe('ownerOptions', () => {
+  it('lists each owner once with a count, the signed-in user first, then by name', () => {
+    const rows = [
+      booking({ id: '1', assigneeId: 'u2', assigneeName: 'Marianne Adams' }),
+      booking({ id: '2', assigneeId: 'u3', assigneeName: 'Daniela Cerboncini' }),
+      booking({ id: '3', assigneeId: 'u2', assigneeName: 'Marianne Adams' }),
+      booking({ id: '4', assigneeId: 'u1', assigneeName: 'Zed Me' }),
+      booking({ id: '5', assigneeId: null }),
+    ]
+    expect(ownerOptions(rows, 'u1')).toEqual([
+      { id: 'u1', name: 'Zed Me', count: 1 },
+      { id: 'u3', name: 'Daniela Cerboncini', count: 1 },
+      { id: 'u2', name: 'Marianne Adams', count: 2 },
+    ])
   })
 })
