@@ -14,6 +14,8 @@ import {
   setLinesTransport,
   setLinesWhen,
   setPlaces,
+  groupAsOptions,
+  setLinesDescription,
   updateLineText,
   reorderDay,
   setResearchFlag,
@@ -335,7 +337,11 @@ describe('step 2 edits', () => {
   })
 
   it('setPlaces adds new places, keeps ticked ones, removes unticked ones', async () => {
-    const { client, writes } = fakeClient([owned(['OLD_B']), [{ expr0: 10 }]])
+    const slotRows = [
+      { Id: 'OLD_A', sugati__SB_Order__c: 4, sugati__S_SB_Supplier_Booking_Choice__c: null, sugati__S_SB_Option_Number__c: 1 },
+      { Id: 'new-2', sugati__SB_Order__c: 11, sugati__S_SB_Supplier_Booking_Choice__c: null, sugati__S_SB_Option_Number__c: 1 },
+    ]
+    const { client, writes } = fakeClient([owned(['OLD_B']), [{ expr0: 10 }], slotRows])
     const result = await setPlaces(
       client,
       { tripId: '006TRIP', day: 3, recordTypeId: '012LUNCH', whereToGoId: 'ROME', fromDate: '2027-10-03' },
@@ -357,6 +363,41 @@ describe('step 2 edits', () => {
       sugati__SB_Itinerary_Title__c: 'Roscioli',
       sugati__SB_Order__c: 11,
     })
+    // …and the slot's places become one slot with options: the oldest line is option 1.
+    expect(writes.slice(2).map((w) => [w.kind, w.sobject, w.id, w.fields])).toEqual([
+      ['create', 'sugati__Supplier_Booking_Choice__c', undefined, {}],
+      ['update', 'sugati__Supplier_Booking__c', 'OLD_A', { sugati__S_SB_Supplier_Booking_Choice__c: 'new-3' }],
+      [
+        'update',
+        'sugati__Supplier_Booking__c',
+        'new-2',
+        { sugati__S_SB_Supplier_Booking_Choice__c: 'new-3', sugati__S_SB_Option_Number__c: 2, sugati__SB_Order__c: 4 },
+      ],
+    ])
+  })
+
+  it("setPlaces puts each new pick's library text on its line", async () => {
+    const slotRows = [{ Id: 'new-1', sugati__SB_Order__c: 11, sugati__S_SB_Supplier_Booking_Choice__c: null, sugati__S_SB_Option_Number__c: 1 }]
+    const { client, writes } = fakeClient([[{ expr0: 10 }], slotRows])
+    await setPlaces(
+      client,
+      { tripId: '006TRIP', day: 2, recordTypeId: '012APERITIVO' },
+      [],
+      [{ activityId: 'BARNUM', name: 'Barnum', description: '<p>Cocktails in a former print shop.</p>' }],
+    )
+    expect(writes).toHaveLength(1)
+    expect(writes[0].fields).toMatchObject({ sugati__SB_Itinerary_Description__c: '<p>Cocktails in a former print shop.</p>' })
+  })
+
+  it('setPlaces leaves the slot alone when nothing was ticked or unticked', async () => {
+    const { client, writes, queries } = fakeClient()
+    expect(
+      await setPlaces(client, { tripId: '006TRIP', day: 2, recordTypeId: '012APERITIVO' }, [{ lineId: 'A1', activityId: 'A' }], [
+        { activityId: 'A', name: 'Barnum' },
+      ]),
+    ).toEqual({ added: 0, removed: 0 })
+    expect(writes).toEqual([])
+    expect(queries).toEqual([])
   })
 
   it('setLinePlace and updateLineText write only what they are given, never a price', async () => {
@@ -516,5 +557,70 @@ describe('setLinesTransport', () => {
     expect(await setLinesTransport(client, '006TRIP', ['L1'], {})).toBe(0)
     expect(writes).toEqual([])
     await expect(setLinesTransport(client, '006TRIP', ['L1'], { checkIn: '9am' })).rejects.toThrow('badCheckIn')
+  })
+})
+
+describe('groupAsOptions (grouped recommendation picks)', () => {
+  const row = (Id: string, order: number | null, choice: string | null = null, option: number | null = 1) => ({
+    Id,
+    sugati__SB_Order__c: order,
+    sugati__S_SB_Supplier_Booking_Choice__c: choice,
+    sugati__S_SB_Option_Number__c: option,
+  })
+
+  it('makes the oldest line option 1 and the rest 2..n on its Order, in one choice group', async () => {
+    // Day 2 of the Dec 10 test trip: the template's aperitivo line plus seven separate picks.
+    const { client, writes } = fakeClient([[row('a1rB', 266), row('a1rA', 207), row('a1rC', 267)]])
+    expect(await groupAsOptions(client, '006TRIP', ['a1rA', 'a1rB', 'a1rC'])).toBe(3)
+    expect(writes.map((w) => [w.kind, w.id, w.fields])).toEqual([
+      ['create', undefined, {}],
+      ['update', 'a1rA', { sugati__S_SB_Supplier_Booking_Choice__c: 'new-1' }],
+      ['update', 'a1rB', { sugati__S_SB_Supplier_Booking_Choice__c: 'new-1', sugati__S_SB_Option_Number__c: 2, sugati__SB_Order__c: 207 }],
+      ['update', 'a1rC', { sugati__S_SB_Supplier_Booking_Choice__c: 'new-1', sugati__S_SB_Option_Number__c: 3, sugati__SB_Order__c: 207 }],
+    ])
+  })
+
+  it("reuses option 1's choice group and writes only what changed", async () => {
+    const { client, writes } = fakeClient([[row('a1rA', 5, 'CH1', 1), row('a1rB', 5, 'CH1', 3), row('a1rC', 9)]])
+    expect(await groupAsOptions(client, '006TRIP', ['a1rA', 'a1rB', 'a1rC'])).toBe(2)
+    expect(writes.map((w) => [w.id, w.fields])).toEqual([
+      ['a1rB', { sugati__S_SB_Option_Number__c: 2 }],
+      ['a1rC', { sugati__S_SB_Supplier_Booking_Choice__c: 'CH1', sugati__S_SB_Option_Number__c: 3, sugati__SB_Order__c: 5 }],
+    ])
+  })
+
+  it('leaves a single line alone and refuses lines from another trip', async () => {
+    const single = fakeClient()
+    expect(await groupAsOptions(single.client, '006TRIP', ['a1rA'])).toBe(0)
+    expect(single.queries).toEqual([])
+    const other = fakeClient([[row('a1rA', 5)]])
+    await expect(groupAsOptions(other.client, '006TRIP', ['a1rA', 'a1rZ'])).rejects.toThrow('not on this trip')
+    expect(other.writes).toEqual([])
+  })
+})
+
+describe('setLinesDescription', () => {
+  it('writes the description to lines on the trip, in one bulk update, never a price', async () => {
+    const owned = [
+      { Id: 'L1', sugati__SB_Day__c: 2, sugati__SB_From_Date__c: null, sugati__SB_To_Date__c: null },
+      { Id: 'L2', sugati__SB_Day__c: 5, sugati__SB_From_Date__c: null, sugati__SB_To_Date__c: null },
+    ]
+    const { client, writes } = fakeClient([owned])
+    expect(
+      await setLinesDescription(client, '006TRIP', [
+        { lineId: 'L1', description: '<p>Hotel A</p>' },
+        { lineId: 'L2', description: '<p>Hotel B</p>' },
+      ]),
+    ).toBe(2)
+    expect(writes.map((w) => [w.id, w.fields])).toEqual([
+      ['L1', { sugati__SB_Itinerary_Description__c: '<p>Hotel A</p>' }],
+      ['L2', { sugati__SB_Itinerary_Description__c: '<p>Hotel B</p>' }],
+    ])
+  })
+
+  it('refuses a line from another trip and writes nothing', async () => {
+    const { client, writes } = fakeClient([[]])
+    await expect(setLinesDescription(client, '006TRIP', [{ lineId: 'X', description: 'x' }])).rejects.toThrow('not on this trip')
+    expect(writes).toEqual([])
   })
 })

@@ -64,6 +64,9 @@ import {
   saveWhen,
   transportPlaces,
   setRowTime,
+  previewLibraryRefresh,
+  refreshTripText,
+  refreshLineText,
   type EditResult,
   type Slot,
 } from './actions'
@@ -174,6 +177,23 @@ export function DayView({ tripId, lines, departureDate, glutenFree, travelerFlag
         router.refresh()
       }
     })
+  }
+
+  /**
+   * "Refresh hotel and tour text from the library": asks first, saying how many lines change and
+   * how many hand-edited ones are kept, then re-plans and writes on the server.
+   */
+  async function refreshFromLibrary() {
+    const preview = await previewLibraryRefresh(tripId)
+    if (!preview.ok) {
+      setToast({ text: `${t.failed} (${preview.error})`, error: true })
+      return
+    }
+    if (preview.changes === 0) {
+      setToast({ text: t.refreshNothing(preview.kept) })
+      return
+    }
+    if (window.confirm(t.refreshConfirm(preview.changes, preview.kept))) run(() => refreshTripText(tripId))
   }
 
   /**
@@ -488,6 +508,15 @@ export function DayView({ tripId, lines, departureDate, glutenFree, travelerFlag
         </ul>
 
         <AddMenu disabled={busy} onChoose={addFromMenu} />
+
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void refreshFromLibrary()}
+          className="mt-4 block text-xs text-iwb-green underline-offset-2 hover:underline disabled:opacity-40"
+        >
+          {t.refreshTrip}
+        </button>
 
         {canClear && (
           <button
@@ -829,6 +858,22 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
   const editsText = Boolean(first) && (!placeKind || (row?.lines.length ?? 0) === 1)
   const textChanged = editsText && first !== null && (title !== decodeEntities(first.title ?? '') || text !== stripHtml(first.description ?? null))
 
+  /** This line's library text (any type). Text edited by hand is replaced only after asking. */
+  function refreshText() {
+    if (!first) return
+    const lineId = first.id
+    run(async () => {
+      let result = await refreshLineText(tripId, lineId)
+      if (!result.ok && result.error === 'edited') {
+        if (!window.confirm(p.refreshEdited)) return { ok: false, error: p.refreshEdited }
+        result = await refreshLineText(tripId, lineId, true)
+      }
+      if (!result.ok && result.error === 'noText') return { ok: false, error: p.refreshNoText }
+      if (!result.ok && result.error === 'unchanged') return { ok: false, error: p.refreshUnchanged }
+      return result
+    }, onClose)
+  }
+
   function apply() {
     if (whenProblem || transportProblem || timeUnfinished) return
     // The When, the notes and the transport details (each one bulk update) are saved first, then
@@ -1074,6 +1119,7 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
               <span className="text-xs text-iwb-charcoal/70">{p.text}</span>
               <textarea value={text} onChange={(e) => setText(e.target.value)} rows={5} className="mt-1 w-full rounded-2xl border border-iwb-sand px-4 py-2" />
             </label>
+            <RefreshTextButton label={p.refreshText} disabled={busy} onClick={refreshText} />
             <p className="text-xs text-iwb-charcoal/60">{p.includedTextHint}</p>
           </section>
         )}
@@ -1257,6 +1303,7 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
               <span className="text-xs text-iwb-charcoal/70">{p.text}</span>
               <textarea value={text} onChange={(e) => setText(e.target.value)} rows={6} className="mt-1 w-full rounded-2xl border border-iwb-sand px-4 py-2" />
             </label>
+            <RefreshTextButton label={p.refreshText} disabled={busy} onClick={refreshText} />
           </section>
         )}
 
@@ -1946,5 +1993,18 @@ function SupplierRow({
         </div>
       )}
     </div>
+  )
+}
+
+function RefreshTextButton({ label, disabled, onClick }: { label: string; disabled: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      className="text-xs text-iwb-green underline-offset-2 hover:underline disabled:opacity-40"
+    >
+      ↻ {label}
+    </button>
   )
 }

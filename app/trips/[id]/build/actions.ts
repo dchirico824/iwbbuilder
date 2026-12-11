@@ -18,9 +18,12 @@ import {
   setLinesWhen,
   setLineRoomType,
   setLineTourContact,
+  setLinesDescription,
   setPlaces,
   updateLineText,
 } from '@/lib/salesforce/build-save'
+import { libraryTextFor, withHotelTexts, type TextSource } from '@/lib/itinerary-text'
+import { loadLibraryTexts, planLibraryRefresh } from '@/lib/salesforce/itinerary-text'
 import { PLACE_KINDS, PRICED_KINDS, RECORD_TYPE_FOR_KIND, type RowKind } from '@/lib/day-view'
 import {
   carrierSuggestions,
@@ -86,7 +89,9 @@ export async function buildDays(tripId: string, templateId: string, plan: PlanCi
   if ((existing?.expr0 ?? 0) > 0) return { ok: false, error: 'notEmpty' }
 
   try {
-    const lines = await loadTemplateForStart(client, templateId)
+    // Hotels get their library text (links, highlights) instead of the template's older copy.
+    const template = await loadTemplateForStart(client, templateId)
+    const lines = withHotelTexts(template, await loadLibraryTexts(client, template.filter((line) => line.recordTypeName === 'Accommodation')))
     const planned = layoutTrip(lines, plan, trip.departureDate ?? null)
     const created = await createPlannedLines(client, tripId, planned)
     revalidatePath(`/trips/${tripId}`, 'layout')
@@ -153,11 +158,22 @@ function placeFields(place: LibraryPlace): { supplierId?: string; activityId?: s
     : { activityId: place.id, ...(place.supplierId ? { supplierId: ids([place.supplierId])[0] } : {}) }
 }
 
+/**
+ * The library text for a stay or tour about to be put on a line (a hotel's links and highlights),
+ * or undefined. Other kinds keep what they get today.
+ */
+async function placeText(client: SalesforceClient, kind: RowKind, place: LibraryPlace): Promise<string | undefined> {
+  if (kind !== 'stay' && kind !== 'tour') return undefined
+  const source: TextSource = { recordTypeName: RECORD_TYPE_FOR_KIND[kind], supplierId: null, activityId: null, ...placeFields(place) }
+  return libraryTextFor(source, await loadLibraryTexts(client, [source])) ?? undefined
+}
+
 /** "Include": resolve the row's TBD line to this place, or create the row's first line. */
 export async function includePlace(tripId: string, slot: Slot, place: LibraryPlace, tbdLineId: string | null) {
   return attempt(tripId, async (client) => {
+    const description = await placeText(client, slot.kind, place)
     if (tbdLineId) {
-      await setLinePlace(client, tripId, ids([tbdLineId])[0], { supplierId: null, activityId: null, ...placeFields(place), title: place.name })
+      await setLinePlace(client, tripId, ids([tbdLineId])[0], { supplierId: null, activityId: null, ...placeFields(place), title: place.name, description })
       return tbdLineId
     }
     return createLine(client, {
@@ -168,6 +184,7 @@ export async function includePlace(tripId: string, slot: Slot, place: LibraryPla
       toDate: slot.toDate ?? slot.fromDate ?? undefined,
       whereToGoId: slot.whereToGoId ?? undefined,
       itineraryTitle: place.name,
+      itineraryDescription: description,
       ...placeFields(place),
     })
   })
@@ -188,6 +205,7 @@ export async function addClientOption(tripId: string, slot: Slot, includedLineId
       toDate: slot.toDate ?? slot.fromDate ?? undefined,
       whereToGoId: slot.whereToGoId ?? undefined,
       itineraryTitle: place.name,
+      itineraryDescription: await placeText(client, slot.kind, place),
       ...placeFields(place),
     })
   })
@@ -221,6 +239,12 @@ export async function savePlaces(
   return attempt(tripId, async (client) => {
     ids(existing.map((line) => line.lineId))
     ids(wanted.map((place) => place.activityId))
+    // Each new pick gets its place's library text (a bar's own line, not the slot's generic one).
+    const recordTypeName = RECORD_TYPE_FOR_KIND[slot.kind]
+    const texts = await loadLibraryTexts(
+      client,
+      wanted.map((place) => ({ recordTypeName, supplierId: null, activityId: place.activityId })),
+    )
     await setPlaces(
       client,
       {
@@ -231,7 +255,11 @@ export async function savePlaces(
         fromDate: slot.fromDate ?? undefined,
       },
       existing,
-      wanted,
+      wanted.map((place) => ({
+        activityId: place.activityId,
+        name: String(place.name),
+        description: libraryTextFor({ recordTypeName, supplierId: null, activityId: place.activityId }, texts),
+      })),
     )
   })
 }
@@ -386,5 +414,56 @@ export async function changeSupplier(tripId: string, lineId: string, supplierId:
   return attempt(tripId, async (client) => {
     ids([lineId, supplierId])
     await setLineSupplier(client, tripId, lineId, supplierId)
+    // A new hotel brings its own library text, unless the line's text was edited by hand.
+    const plan = await planLibraryRefresh(client, tripId, { lineIds: [lineId] })
+    await setLinesDescription(client, tripId, plan.changes)
   })
+}
+
+// ---------------------------------------------------------------------------------------
+// "Refresh text from library" (lib/itinerary-text.ts): the client text Sugati's "Refresh all"
+// would give each line, without overwriting text someone edited.
+// ---------------------------------------------------------------------------------------
+
+export type LibraryRefreshPreview =
+  | { ok: true; changes: number; kept: number; noText: number; unchanged: number }
+  | { ok: false; error: string }
+
+/** What the trip-wide refresh would do (stays and tours), for the confirm dialog. */
+export async function previewLibraryRefresh(tripId: string): Promise<LibraryRefreshPreview> {
+  try {
+    if (!SF_ID.test(tripId)) return { ok: false, error: 'invalid' }
+    const session = await builder()
+    const plan = await planLibraryRefresh(session.sf, tripId)
+    return { ok: true, changes: plan.changes.length, kept: plan.kept.length, noText: plan.noText, unchanged: plan.unchanged }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : 'failed' }
+  }
+}
+
+/** Trip-wide refresh: stays and tours whose text nobody edited. Re-plans on the server. */
+export async function refreshTripText(tripId: string) {
+  return attempt(tripId, async (client) => {
+    const plan = await planLibraryRefresh(client, tripId)
+    await setLinesDescription(client, tripId, plan.changes)
+  })
+}
+
+export type LineRefreshResult = EditResult | { ok: false; error: 'edited' } | { ok: false; error: 'noText' } | { ok: false; error: 'unchanged' }
+
+/**
+ * One line's refresh (details card), any type. A line whose text was edited after it was created
+ * comes back as 'edited' unless `overwriteEdited` (the card asks first).
+ */
+export async function refreshLineText(tripId: string, lineId: string, overwriteEdited = false): Promise<LineRefreshResult> {
+  const state: { outcome: 'edited' | 'noText' | 'unchanged' | null } = { outcome: null }
+  const result = await attempt(tripId, async (client) => {
+    const plan = await planLibraryRefresh(client, tripId, { lineIds: ids([lineId]), overwriteEdited: Boolean(overwriteEdited) })
+    if (plan.kept.length > 0) state.outcome = 'edited'
+    else if (plan.noText > 0) state.outcome = 'noText'
+    else if (plan.unchanged > 0) state.outcome = 'unchanged'
+    else await setLinesDescription(client, tripId, plan.changes)
+    return lineId
+  })
+  return state.outcome ? { ok: false, error: state.outcome } : result
 }

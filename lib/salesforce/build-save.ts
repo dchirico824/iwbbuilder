@@ -394,10 +394,12 @@ export async function setLinePlace(
   client: SalesforceClient,
   tripId: string,
   lineId: string,
-  place: { supplierId?: string | null; activityId?: string | null; title: string },
+  place: { supplierId?: string | null; activityId?: string | null; title: string; description?: string | null },
 ): Promise<void> {
   await ownedLines(client, tripId, [lineId])
   const fields: Record<string, unknown> = { sugati__SB_Itinerary_Title__c: place.title }
+  // The place's library text, when it has one (a hotel's links and highlights).
+  if (place.description) fields.sugati__SB_Itinerary_Description__c = place.description
   if (place.supplierId !== undefined) fields.sugati__SB_Supplier__c = place.supplierId
   if (place.activityId !== undefined) fields.sugati__SB_What_to_do__c = place.activityId
   assertNoPriceFields(fields)
@@ -430,22 +432,28 @@ export async function updateLineText(
 }
 
 /**
- * Tick and untick a recommendation's places for one day: one line per place. Places already
- * on the day stay as they are; new ones are added at the end of the day; unticked ones are
- * removed. Returns how many lines were added and removed.
+ * Tick and untick a recommendation's places for one day. Places already on the day stay as they
+ * are; new ones are added; unticked ones are removed. Then the slot's places become ONE slot
+ * with options, as Sugati's own options are (Peter and Derek, Dec 10 2026): the oldest line is
+ * option 1 — the one the client itinerary shows in the day — and the rest are options 2..n, in
+ * the order they were picked, all on option 1's Order. Before, every pick was its own line and
+ * the itinerary listed seven aperitivo bars one after another. Returns how many lines were added
+ * and removed.
  */
 export async function setPlaces(
   client: SalesforceClient,
   slot: { tripId: string; day: number; recordTypeId: string; whereToGoId?: string; fromDate?: string },
   existing: ReadonlyArray<{ lineId: string; activityId: string | null }>,
-  wanted: ReadonlyArray<{ activityId: string; name: string }>,
+  wanted: ReadonlyArray<{ activityId: string; name: string; description?: string | null }>,
 ): Promise<{ added: number; removed: number }> {
   const wantedIds = new Set(wanted.map((place) => place.activityId))
   const have = new Set(existing.map((line) => line.activityId).filter(Boolean) as string[])
   const toRemove = existing.filter((line) => line.activityId && !wantedIds.has(line.activityId)).map((l) => l.lineId)
+  const kept = existing.filter((line) => line.activityId && wantedIds.has(line.activityId)).map((l) => l.lineId)
   const toAdd = wanted.filter((place) => !have.has(place.activityId))
 
   if (toRemove.length > 0) await removeLines(client, slot.tripId, toRemove)
+  let created: string[] = []
   if (toAdd.length > 0) {
     const base = await nextOrder(client, slot.tripId)
     const records = toAdd.map((place, index) => {
@@ -459,15 +467,75 @@ export async function setPlaces(
           activityId: place.activityId,
           whereToGoId: slot.whereToGoId,
           itineraryTitle: place.name,
+          itineraryDescription: place.description ?? undefined,
         },
         base + index,
       )
       assertNoPriceFields(fields)
       return fields
     })
-    await client.createMany(SUPPLIER_BOOKING, records)
+    created = await client.createMany(SUPPLIER_BOOKING, records)
   }
+  if (toAdd.length > 0 || toRemove.length > 0) await groupAsOptions(client, slot.tripId, [...kept, ...created])
   return { added: toAdd.length, removed: toRemove.length }
+}
+
+const compareIds = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
+
+/**
+ * Make these lines one slot with options: one Supplier Booking Choice, option 1 the oldest line
+ * (creation order decides the included option, docs/spec-trip-builder.md), the rest 2..n by
+ * creation, all on option 1's Order. Only lines whose fields change are written. A single line is
+ * left as it is. Returns how many lines were written.
+ */
+export async function groupAsOptions(client: SalesforceClient, tripId: string, lineIds: readonly string[]): Promise<number> {
+  if (lineIds.length < 2) return 0
+  const rows = await client.soql<{
+    Id: string
+    sugati__SB_Order__c: number | null
+    sugati__S_SB_Supplier_Booking_Choice__c: string | null
+    sugati__S_SB_Option_Number__c: number | null
+  }>(
+    `SELECT Id, sugati__SB_Order__c, sugati__S_SB_Supplier_Booking_Choice__c, sugati__S_SB_Option_Number__c FROM ${SUPPLIER_BOOKING}
+     WHERE sugati__SB_Opportunity__c = ${soqlString(tripId)} AND Id IN (${lineIds.map(soqlString).join(',')})`,
+  )
+  if (rows.length !== new Set(lineIds).size) throw new Error('Some lines are not on this trip')
+  const sorted = [...rows].sort((a, b) => compareIds(a.Id, b.Id))
+  const included = sorted[0]
+  const choiceId =
+    included.sugati__S_SB_Supplier_Booking_Choice__c ??
+    sorted.find((row) => row.sugati__S_SB_Supplier_Booking_Choice__c)?.sugati__S_SB_Supplier_Booking_Choice__c ??
+    (await client.create(SUPPLIER_BOOKING_CHOICE, {}))
+  const order = included.sugati__SB_Order__c ?? (await nextOrder(client, tripId))
+  const changes = sorted
+    .map((row, index) => {
+      const fields: Record<string, unknown> = {}
+      if (row.sugati__S_SB_Supplier_Booking_Choice__c !== choiceId) fields.sugati__S_SB_Supplier_Booking_Choice__c = choiceId
+      if (row.sugati__S_SB_Option_Number__c !== index + 1) fields.sugati__S_SB_Option_Number__c = index + 1
+      if (row.sugati__SB_Order__c !== order) fields.sugati__SB_Order__c = order
+      return { id: row.Id, fields }
+    })
+    .filter((change) => Object.keys(change.fields).length > 0)
+  await updateLines(client, changes)
+  return changes.length
+}
+
+/**
+ * Library text (lib/itinerary-text.ts) on many lines at once: only the lines given, each checked
+ * to be on the trip, one bulk update. Never a price.
+ */
+export async function setLinesDescription(
+  client: SalesforceClient,
+  tripId: string,
+  changes: ReadonlyArray<{ lineId: string; description: string }>,
+): Promise<number> {
+  if (changes.length === 0) return 0
+  await ownedLines(client, tripId, changes.map((change) => change.lineId))
+  await updateLines(
+    client,
+    changes.map((change) => ({ id: change.lineId, fields: { sugati__SB_Itinerary_Description__c: change.description } })),
+  )
+  return changes.length
 }
 
 /**
