@@ -6,7 +6,7 @@
  */
 
 import { soqlString, type SalesforceClient } from './client'
-import { mapsUrl } from '../line-media'
+import { mapQuery, mapsUrl, type MapSource } from '../line-media'
 
 /** Supplier record types that represent somewhere to sleep. */
 export const STAY_RECORD_TYPES = ['Hotel', 'Accommodation', 'Lodging']
@@ -40,6 +40,8 @@ export interface Place {
   neighborhood: string | null
   /** Google Maps link (the place's own URL, coordinates or address), lib/line-media.ts. */
   mapUrl: string | null
+  /** "lat,lng" or a name search, for Build's inline map and distances. */
+  mapQuery: string | null
   /** Null for recommendation-only places that nobody invoices. */
   supplierId: string | null
 }
@@ -146,7 +148,7 @@ async function queryActivities(
     tags: (row.Labels_Tags__c as string) ?? null,
     neighborhood: (row.Neighborhood__c as string) ?? null,
     supplierId: (row.sugati__WH_Supplier__c as string) ?? null,
-    mapUrl: mapsUrl({
+    ...mapFields({
       googleMapUrl: row.sugati_journey__WH_Google_Map_URL__c as string,
       latitude: row.sugati__WH_Location__Latitude__s as number,
       longitude: row.sugati__WH_Location__Longitude__s as number,
@@ -162,4 +164,8 @@ export async function listCities(client: SalesforceClient): Promise<Array<{ id: 
     `SELECT Id, Name FROM sugati__Where_to_go__c ORDER BY Name`,
   )
   return rows.map((row) => ({ id: row.Id as string, name: row.Name as string }))
+}
+
+function mapFields(source: MapSource): { mapUrl: string | null; mapQuery: string | null } {
+  return { mapUrl: mapsUrl(source), mapQuery: mapQuery(source) }
 }
