@@ -466,6 +466,8 @@ export const it: Strings = {
       textScopeTrip: 'Solo questo viaggio',
       textScopeLibrary: 'Questo viaggio e la libreria',
       textScopeHint: 'Il testo della libreria è quello che i prossimi viaggi ricevono per questo luogo. Lascia solo questo viaggio per tutto ciò che riguarda questo cliente.',
+      textScopeConfirm: (place: string) =>
+        `Salvare questo testo nella libreria per ${place}? Tutti i prossimi viaggi con ${place} lo riceveranno. Annulla per tornare indietro e scegliere “Solo questo viaggio”.`,
       textScopeRich: 'Il testo della libreria ha link o titoli in grassetto. Salvando da questo riquadro diventa testo semplice, anche nella libreria.',
       newItem: {
         open: 'Non è in libreria? Aggiungilo',

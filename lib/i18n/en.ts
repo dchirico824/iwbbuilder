@@ -462,6 +462,8 @@ export const en = {
       textScopeTrip: 'This trip only',
       textScopeLibrary: 'This trip and the library',
       textScopeHint: 'The library text is what later trips get for this place. Leave it on this trip only for anything about this client.',
+      textScopeConfirm: (place: string) =>
+        `Save this text to the library for ${place}? Every future trip with ${place} gets it. Cancel to go back and choose “This trip only”.`,
       textScopeRich: 'The library text has links or bold headings. Saving from this box turns it into plain paragraphs, in the library too.',
       newItem: {
         open: 'Not in the library? Add it',

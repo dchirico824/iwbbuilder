@@ -949,6 +949,9 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
 
   function apply() {
     if (whenProblem || transportProblem || timeUnfinished) return
+    // Saving to the library changes every later trip with this place (Peter, Dec 11 2026): ask again.
+    const toLibrary = textChanged && descriptionChanged && canSaveToLibrary && textToLibrary
+    if (toLibrary && first && !window.confirm(p.textScopeConfirm(first.activityName ?? first.supplierName ?? lineLabel(first)))) return
     // The When, the notes and the transport details (each one bulk update) are saved first, then
     // the section's own fields.
     const extras: Array<() => Promise<EditResult>> = []
@@ -957,7 +960,7 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
     if (transportChanged && row) extras.push(() => saveTransport(tripId, row.lineIds, transportChange))
     // Only when the client text was edited: re-saving would turn its HTML into plain paragraphs.
     if (textChanged && first)
-      extras.push(() => saveText(tripId, first.id, title, text ? toHtml(text) : '', descriptionChanged && canSaveToLibrary && textToLibrary))
+      extras.push(() => saveText(tripId, first.id, title, text ? toHtml(text) : '', toLibrary))
     if (tourContactChanged && first) extras.push(() => saveTourContact(tripId, first.id, pickupPoint, contactPhone))
     if (roomTypeChanged && first) {
       const match = roomTypes.find((type) => type.name.toLowerCase() === roomType.trim().toLowerCase())

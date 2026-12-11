@@ -528,6 +528,8 @@ carried older text without them. The itinerary uses the line's own text for stay
   no language before English, newest), or creates an Approved row on Holiday Type "Generic" when the
   place has none. Not offered for TBD lines or rows of several places. The edit box is plain text,
   so a library text with links or bold headings loses them: the panel warns before saving.
+  Apply asks a second time before a library save, naming the place (Peter's Dec 11 review: a
+  change for all future trips needs its own confirmation); Cancel saves nothing.
 
 ### Grouped recommendation picks
 
