@@ -8,6 +8,7 @@ import { loadSubtasksAction, loadTaskAssigneesAction, loadTasksForAction, saveTa
 import { useWorking } from '@/components/working'
 import { useStrings } from '@/lib/i18n/client'
 import type { AppTask, TaskInput } from '@/lib/tasks'
+import type { TripHead } from '@/lib/by-trip'
 
 /** A record a new task can be related to, as the form offers it. */
 export interface RelatedChoice {
@@ -47,6 +48,7 @@ export function TaskPanel({
   onSaved,
   children,
   defaults,
+  head,
 }: {
   task: AppTask | null
   /** For a new task: what it can be related to (first is the default). */
@@ -55,8 +57,24 @@ export function TaskPanel({
   onSaved?: (task: AppTask | null) => void
   children?: React.ReactNode
   defaults?: Partial<Pick<TaskInput, 'ownerId' | 'parentId'>>
+  /** Client and travel dates, shown at the top of the card. */
+  head?: TripHead
 }) {
-  const t = useStrings().tasks
+  /** Wider card; remembered per browser (Peter, Dec 11 2026). */
+  const [wide, setWideState] = useState(false)
+  useEffect(() => {
+    if (window.localStorage.getItem('iwb.taskCardWide') === '1') setWideState(true)
+    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && onClose()
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  const setWide = (next: boolean) => {
+    setWideState(next)
+    window.localStorage.setItem('iwb.taskCardWide', next ? '1' : '0')
+  }
+  const all = useStrings()
+  const t = all.tasks
   const working = useWorking()
   const router = useRouter()
   const assignees = useAssignees()
@@ -109,11 +127,31 @@ export function TaskPanel({
   if (typeof document === 'undefined') return null
   return createPortal(
     <div role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/30 p-4 pt-16">
-      <div className="w-full max-w-lg rounded-3xl bg-white p-5 shadow-xl">
+      <div className={`w-full ${wide ? 'max-w-[900px]' : 'max-w-lg'} rounded-3xl bg-white p-5 shadow-xl`}>
         <div className="flex items-center justify-between gap-2">
           <h2 className="font-display text-xl text-iwb-green">{title}</h2>
+          <button type="button" onClick={() => setWide(!wide)} className="ml-auto hidden rounded-lg px-2 py-1 text-sm text-iwb-green hover:bg-iwb-canvas lg:block">
+            {wide ? `⇥ ${all.work.smaller}` : `⤢ ${all.work.expand}`}
+          </button>
           {task?.closed && <span className="rounded-full bg-iwb-sand px-2 text-xs font-semibold text-iwb-green">{t.completed}</span>}
         </div>
+        {(head?.clientName || task?.tripName) && (
+          <p className="mt-1 text-sm font-semibold uppercase tracking-wider text-iwb-apricot">
+            {head?.clientName ?? task?.tripName}
+            {head?.departureDate && <span className="ml-2 font-normal normal-case tracking-normal text-iwb-charcoal/70">{all.work.travelDates(head.departureDate, head.returnDate)}</span>}
+          </p>
+        )}
+        {task?.ownerName && <p className="text-sm text-iwb-charcoal/80">{t.forWhom(task.ownerName)}</p>}
+        {task?.tripId && (
+          <a
+            href={`/trips/${task.tripId}/preview`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-sm text-iwb-green underline underline-offset-2 hover:text-iwb-apricot"
+          >
+            {t.previewTrip} ↗
+          </a>
+        )}
         {task?.parentSubject && <p className="mt-1 text-sm text-iwb-charcoal/70">↳ {task.parentSubject}</p>}
         <div className="mt-3 space-y-2.5 text-sm">
           <label className="block">
@@ -267,7 +305,7 @@ function TaskRow({ task, onOpen, showOwner, underLine = false }: { task: AppTask
     <button type="button" onClick={onOpen} className="flex min-h-[52px] w-full items-center gap-3 px-3.5 py-2 text-left text-sm hover:bg-iwb-canvas">
       <span className="shrink-0 rounded-md bg-iwb-green/10 px-1.5 py-1 text-[11px] font-bold text-iwb-green">{t.badge}</span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate font-semibold text-iwb-green">
+        <span className="block truncate text-[15px] font-bold text-iwb-green">
           {task.subject}
           {task.openSubtasks > 0 && (
             <span className="ml-2 rounded-full bg-iwb-sand px-2 align-middle text-[11px] font-semibold text-iwb-green">{t.subtaskCount(task.openSubtasks)}</span>
@@ -277,7 +315,7 @@ function TaskRow({ task, onOpen, showOwner, underLine = false }: { task: AppTask
           {task.parentSubject && <span>↳ {task.parentSubject}</span>}
           {task.relatedKind === 'line' && !underLine && <span>{task.relatedName}</span>}
           {task.tripName && !underLine && <span>· {t.onTrip(task.tripName)}</span>}
-          {showOwner && task.ownerName && <span>· {t.forWhom(task.ownerName)}</span>}
+          {showOwner && task.ownerName && <span className="font-semibold text-iwb-green">· {t.forWhom(task.ownerName)}</span>}
         </span>
       </span>
       {task.dueDate && <span className="shrink-0 whitespace-nowrap text-xs font-semibold text-iwb-charcoal/70">{task.dueDate}</span>}
@@ -334,7 +372,7 @@ export function RelatedTasks({ relatedIds, choices }: { relatedIds: readonly str
  * A task in the one My tasks list: the row (opens its panel), and its subtasks collapsed to a
  * count, expanded on click (loaded then, one query).
  */
-export function TaskItem({ task, showOwner = false, nested = false }: { task: AppTask; showOwner?: boolean; nested?: boolean }) {
+export function TaskItem({ task, showOwner = false, nested = false, head }: { task: AppTask; showOwner?: boolean; nested?: boolean; head?: TripHead }) {
   const t = useStrings().tasks
   const [open, setOpen] = useState<AppTask | null>(null)
   const [expanded, setExpanded] = useState(false)
@@ -367,7 +405,7 @@ export function TaskItem({ task, showOwner = false, nested = false }: { task: Ap
           ))}
         </ul>
       )}
-      {open && <TaskPanel task={open} related={[]} onClose={() => setOpen(null)} />}
+      {open && <TaskPanel task={open} related={[]} head={head} onClose={() => setOpen(null)} />}
     </div>
   )
 }
