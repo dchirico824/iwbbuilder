@@ -13,6 +13,7 @@ import { MoveTripLines } from '@/components/reassign'
 import { TaskScope } from './task-scope'
 import { listOpenTasks } from '@/lib/salesforce/tasks'
 import { missingLineIds } from '@/lib/combined-work'
+import { loadTripHeads } from '@/lib/salesforce/trip-heads'
 
 export const dynamic = 'force-dynamic'
 
@@ -48,7 +49,12 @@ export default async function MyWorkPage({ searchParams }: { searchParams: Promi
   // Lines that one of these tasks is on but that are not in the queue: shown dimmed, for context.
   const contextLines = await listLinesByIds(client, missingLineIds(bookings, tasks))
   const tripIds = [...new Set([...bookings, ...research, ...contextLines].map((b) => b.tripId).filter(Boolean))] as string[]
-  const people = await loadTravelersForFlagsMany(client, tripIds)
+  // Travellers (flags, drawer) and the trip facts for "By trip", in parallel: three queries.
+  const taskTripIds = tasks.map((task) => task.tripId).filter(Boolean) as string[]
+  const [people, tripHeads] = await Promise.all([
+    loadTravelersForFlagsMany(client, tripIds),
+    loadTripHeads(client, [...tripIds, ...taskTripIds]),
+  ])
   const flagsByTrip: Record<string, RaisedTravelerFlag[]> = {}
   // The same travellers, as the drawer lists them (names, dates of birth, needs).
   const travellersByTrip: Record<string, DrawerTraveller[]> = {}
@@ -85,6 +91,7 @@ export default async function MyWorkPage({ searchParams }: { searchParams: Promi
         userId={user?.Id}
         tasks={tasks}
         contextLines={contextLines}
+        tripHeads={tripHeads}
         bookings={bookings} details={details} amberDays={config.statusAmberDays} flagsByTrip={flagsByTrip} travellersByTrip={travellersByTrip} reassignOptions={team?.options} />
 
       {team && (
