@@ -13,13 +13,13 @@ import type { BookerOption } from '@/lib/team-load'
 import type { BookingDetail, BookingStage, DrawerTraveller } from '@/lib/salesforce/booking-types'
 import { TOUR_TYPES, formatDob, missingDobs } from '@/lib/drawer-travellers'
 import { stripHtml } from '@/lib/html-text'
-import { RESUME_FALLBACK, SIDE_STAGES, componentIcon, isPause, isTbdSupplier, stepper } from '@/lib/my-work'
+import { RESUME_FALLBACK, SIDE_STAGES, componentIcon, isPause, isTbdSupplier, showsPayments, stepper } from '@/lib/my-work'
 import { ComponentIconTile } from '@/components/component-icon'
 import { useLocale, useStrings } from '@/lib/i18n/client'
 import { intlLocale } from '@/lib/i18n'
 import { partnerEmail } from '@/lib/partner-email'
 import { allergiesChecked, isRestaurant, showsTickets, voucherUrl, websiteFrom } from '@/lib/booking-confirm'
-import { cancelLine, checkAllergies, emailedPartner, markConfirmed, modify, moveStage, resume, saveConfirmation, saveNote, saveTourDetails, type DrawerResult } from '@/app/my-work/actions'
+import { cancelLine, checkAllergies, emailedPartner, markConfirmed, markSupplierPaid, modify, moveStage, resume, saveConfirmation, saveNote, saveTourDetails, type DrawerResult } from '@/app/my-work/actions'
 
 /**
  * The booking drawer: where a booker moves a line through its stages. A side panel beside
@@ -488,6 +488,36 @@ export function BookingDrawer({
             />
             <span>{confirmedWhen ? b.confirmedAt(confirmedWhen) : b.confirmed}</span>
           </label>
+          {showsPayments(current.stage, current.pausedFrom ?? null) &&
+            (['deposit', 'balance'] as const).map((which) => {
+              const on = which === 'deposit' ? current.depositPaidOn : current.balancePaidOn
+              return (
+                <div key={which} className="col-span-2 flex min-h-9 flex-wrap items-center gap-2">
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(on)}
+                      disabled={pending}
+                      onChange={(event) =>
+                        save(t.working.saving, () => markSupplierPaid(current.id, which, event.target.checked ? new Date().toISOString().slice(0, 10) : null))
+                      }
+                      className="h-4 w-4 accent-iwb-green"
+                    />
+                    <span>{which === 'deposit' ? b.paid.deposit : b.paid.balance}</span>
+                  </label>
+                  {on && (
+                    <input
+                      type="date"
+                      value={on}
+                      disabled={pending}
+                      aria-label={b.paid.on}
+                      onChange={(event) => event.target.value && save(t.working.saving, () => markSupplierPaid(current.id, which, event.target.value))}
+                      className="rounded-full border border-iwb-sand px-2 py-0.5 text-xs disabled:opacity-50"
+                    />
+                  )}
+                </div>
+              )
+            })}
           {restaurant && (
             <label className="col-span-2 flex min-h-9 items-center gap-2">
               <input

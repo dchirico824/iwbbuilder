@@ -14,6 +14,7 @@ import {
   setReservationConfirmed,
   resumeBooking,
   cancelBooking,
+  setSupplierPaid,
   cancelTripLines,
   setTourDetails,
   startModify,
@@ -155,6 +156,12 @@ export async function cancelTrip(tripId: string, reason: string): Promise<{ ok: 
     console.error('[my-work] cancel trip failed', error instanceof Error ? error.message : error)
     return { ok: false, error: t.errors.saveFailed }
   }
+}
+
+/** "Deposit paid" / "Balance paid": a date (ticking fills in today), or null to clear. */
+export async function markSupplierPaid(bookingId: string, which: 'deposit' | 'balance', on: string | null): Promise<DrawerResult> {
+  if (which !== 'deposit' && which !== 'balance') return { ok: false, error: (await getStrings()).errors.saveFailed }
+  return drawerSave(bookingId, (session) => setSupplierPaid(session.sf, bookingId, which, on))
 }
 
 /** The "Confirmed" tick: stamps now, or clears. */

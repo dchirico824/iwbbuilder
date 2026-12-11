@@ -87,4 +87,16 @@
         <editable>true</editable>
         <readable>true</readable>
     </fieldPermissions>
+
+    <!-- Supplier payment dates (Dec 11 2026, approved by Peter). -->
+    <fieldPermissions>
+        <field>sugati__Supplier_Booking__c.IWB_Balance_Paid_On__c</field>
+        <editable>true</editable>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <field>sugati__Supplier_Booking__c.IWB_Deposit_Paid_On__c</field>
+        <editable>true</editable>
+        <readable>true</readable>
+    </fieldPermissions>
 </PermissionSet>

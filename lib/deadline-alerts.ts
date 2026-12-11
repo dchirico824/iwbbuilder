@@ -23,7 +23,10 @@ export interface FlaggableBooking {
   assigneeId: string | null
   /** Deposit or final payment due date, when one is known. */
   paymentDueDate?: string | null
+  /** The final supplier payment is recorded (IWB_Balance_Paid_On__c has a date). */
   paymentPaid?: boolean
+  /** The supplier deposit is recorded (IWB_Deposit_Paid_On__c has a date). */
+  depositPaid?: boolean
   finalDetailsDone?: boolean
 }
 

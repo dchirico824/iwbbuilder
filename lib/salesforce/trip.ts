@@ -72,15 +72,13 @@ export async function getTripHeader(
 }
 
 /** Stages at which a supplier payment has already gone out. */
-const PAID_STAGES = new Set(['Confirm', 'Final Details', 'Booking Complete'])
-
 /**
  * Bookings in the shape the deadline-alert rules need.
  *
- * `paymentPaid` is **derived from the stage**, because no field records whether a supplier
- * payment has actually gone out: a booking past Complete Payment is treated as paid. That is
- * an assumption, and it is the reason the Payment_Due flag can over-report on a booking that
- * skipped stages. Replace it the moment a real paid indicator exists.
+ * `paymentPaid` is the real record (Dec 11 2026, fields approved by Peter): the line's supplier
+ * payment counts as paid once **Balance Paid On** (`IWB_Balance_Paid_On__c`) has a date. Sugati's
+ * Supplier Payment Due Date is the final payment's date, so a deposit alone does not clear it.
+ * (Before, "paid" was guessed from the stage: Confirm or later.)
  */
 export async function getFlaggableBookings(
   client: SalesforceClient,
@@ -88,7 +86,8 @@ export async function getFlaggableBookings(
 ): Promise<FlaggableBooking[]> {
   const rows = await client.soql<Record<string, unknown>>(
     `SELECT Id, Booking_Stage__c, sugati__SB_Component_Name__c, Booking_Assignee__c,
-            sugati__SB_Supplier_Payment_Due_Date__c, Publish_Final_Details__c
+            sugati__SB_Supplier_Payment_Due_Date__c, Publish_Final_Details__c,
+            IWB_Deposit_Paid_On__c, IWB_Balance_Paid_On__c
      FROM sugati__Supplier_Booking__c
      WHERE sugati__SB_Opportunity__c = ${soqlString(tripId)}
        AND Booking_Stage__c != null`,
@@ -98,7 +97,7 @@ export async function getFlaggableBookings(
 
 /** The Supplier Booking fields the deadline alerts read; shared with My Workspace's bulk query. */
 export const FLAGGABLE_BOOKING_FIELDS =
-  'Id, Booking_Stage__c, sugati__SB_Component_Name__c, Booking_Assignee__c, sugati__SB_Supplier_Payment_Due_Date__c, Publish_Final_Details__c'
+  'Id, Booking_Stage__c, sugati__SB_Component_Name__c, Booking_Assignee__c, sugati__SB_Supplier_Payment_Due_Date__c, Publish_Final_Details__c, IWB_Deposit_Paid_On__c, IWB_Balance_Paid_On__c'
 
 export function toFlaggableBooking(row: Record<string, unknown>): FlaggableBooking {
   const stage = (row.Booking_Stage__c as string) ?? null
@@ -108,7 +107,8 @@ export function toFlaggableBooking(row: Record<string, unknown>): FlaggableBooki
     componentType: (row.sugati__SB_Component_Name__c as string) ?? '',
     assigneeId: (row.Booking_Assignee__c as string) ?? null,
     paymentDueDate: (row.sugati__SB_Supplier_Payment_Due_Date__c as string) ?? null,
-    paymentPaid: stage !== null && PAID_STAGES.has(stage),
+    paymentPaid: Boolean(row.IWB_Balance_Paid_On__c),
+    depositPaid: Boolean(row.IWB_Deposit_Paid_On__c),
     finalDetailsDone: row.Publish_Final_Details__c === true,
   }
 }

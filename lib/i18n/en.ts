@@ -80,6 +80,7 @@ export const en = {
     confirmations: 'Confirmation',
     website: 'Website',
     emailPartner: 'Email partner',
+    paid: { deposit: 'Deposit paid to supplier', balance: 'Balance paid to supplier', on: 'Paid on' },
     cancel: {
       open: 'Cancel booking…',
       title: 'Cancel this booking',

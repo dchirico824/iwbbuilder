@@ -69,6 +69,7 @@ export const it: Strings = {
     confirmations: 'Conferma',
     website: 'Sito web',
     emailPartner: 'Scrivi al fornitore',
+    paid: { deposit: 'Acconto pagato al fornitore', balance: 'Saldo pagato al fornitore', on: 'Pagato il' },
     cancel: {
       open: 'Annulla prenotazione…',
       title: 'Annulla questa prenotazione',

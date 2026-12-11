@@ -227,6 +227,10 @@ lost — if they ever need different leads, Rail needs splitting or a field to d
 | `Status_Amber_Days` | 3 | A due date this close shows amber; past due shows red |
 | `Lane_Fallback_Booker` | `marianne@italywithbella.com` | Assigned when no lane matches |
 
+### Supplier payments (Dec 11 2026, new fields approved by Peter)
+
+No Sugati field or object records a supplier payment (Payment Log is client card payments; Supplier Payment Due Date is a formula), so two Date fields on Supplier Booking: **`IWB_Deposit_Paid_On__c`** ("Deposit Paid On") and **`IWB_Balance_Paid_On__c`** ("Balance Paid On"), FLS in `IWB_Team_App_Access`. The drawer shows "Deposit paid to supplier" and "Balance paid to supplier" ticks from Pay Deposit onward (or on a line paused from there): ticking fills in today, the date can be changed, unticking clears it. The Payment_Due alert now treats a line as paid when Balance Paid On has a date (Sugati's due date is the final payment's), replacing the old guess "Confirm or later = paid".
+
 ### Red flags — `IWB_Deadline_Alert__mdt`
 
 Thresholds and on/off are editable; the logic per `Alert_Key__c` lives in `lib/deadline-alerts.ts`, so
