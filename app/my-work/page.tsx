@@ -9,6 +9,7 @@ import { getStrings } from '@/lib/i18n/server'
 import { toDrawerTravellers } from '@/lib/drawer-travellers'
 import type { DrawerTraveller } from '@/lib/salesforce/booking-types'
 import { WorkList } from './work-list'
+import { MoveTripLines } from '@/components/reassign'
 
 export const dynamic = 'force-dynamic'
 
@@ -61,7 +62,7 @@ export default async function MyWorkPage() {
         </div>
       </header>
 
-      <WorkList overview bookings={bookings} details={details} amberDays={config.statusAmberDays} flagsByTrip={flagsByTrip} travellersByTrip={travellersByTrip} />
+      <WorkList overview bookings={bookings} details={details} amberDays={config.statusAmberDays} flagsByTrip={flagsByTrip} travellersByTrip={travellersByTrip} reassignOptions={team?.options} />
 
       {team && (
         <section className="mt-12">
@@ -97,6 +98,7 @@ export default async function MyWorkPage() {
               ))}
             </tbody>
           </table>
+          <MoveTripLines options={team.options} trips={team.tripsByUser} />
           {team.fallback && team.fallback.open > 0 && (
             <p className="mt-2 text-sm text-amber-800">{t.myWork.teamFallback(team.fallback.name, team.fallback.open)}</p>
           )}
@@ -109,7 +111,7 @@ export default async function MyWorkPage() {
         {research.length === 0 ? (
           <p className="mt-3 text-sm text-iwb-charcoal/70">{t.myWork.researchEmpty}</p>
         ) : (
-          <WorkList bookings={research} details={details} amberDays={config.statusAmberDays} flagsByTrip={flagsByTrip} travellersByTrip={travellersByTrip} />
+          <WorkList bookings={research} details={details} amberDays={config.statusAmberDays} flagsByTrip={flagsByTrip} travellersByTrip={travellersByTrip} reassignOptions={team?.options} />
         )}
       </section>
     </main>

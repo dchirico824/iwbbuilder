@@ -6,6 +6,8 @@ import { useState } from 'react'
 
 import { useWorking } from '@/components/working'
 import { BookingFiles } from '@/components/booking-files'
+import { ReassignLine } from '@/components/reassign'
+import type { BookerOption } from '@/lib/team-load'
 
 import type { BookingDetail, BookingStage, DrawerTraveller } from '@/lib/salesforce/booking-types'
 import { TOUR_TYPES, formatDob, missingDobs } from '@/lib/drawer-travellers'
@@ -32,6 +34,7 @@ export function BookingDrawer({
   onClose,
   flags = [],
   travellers = [],
+  reassignOptions,
 }: {
   booking: BookingDetail
   onClose: () => void
@@ -39,6 +42,8 @@ export function BookingDrawer({
   flags?: readonly RaisedTravelerFlag[]
   /** Everyone on the trip, with dates of birth and needs (trip context). */
   travellers?: readonly DrawerTraveller[]
+  /** Roles that can reassign (liaison, owners) get an "Assigned to" picker. */
+  reassignOptions?: readonly BookerOption[]
 }) {
   const t = useStrings()
   const locale = useLocale()
@@ -188,6 +193,18 @@ export function BookingDrawer({
           ))}
       </dl>
       <p className="-mt-2 text-xs text-iwb-charcoal/50">{t.booking.dueDateOwnedBySalesforce}</p>
+
+      {reassignOptions && (
+        <label className="-mt-1 flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-[11px] uppercase tracking-wider text-iwb-charcoal/60">{t.reassign.assignTo}</span>
+          <ReassignLine
+            bookingId={current.id}
+            assigneeId={current.assigneeId}
+            options={reassignOptions}
+            onDone={(detail) => detail && setCurrent(detail)}
+          />
+        </label>
+      )}
 
       {(current.supplierEmail || current.supplierPhone) && (
         <p className="-mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm">

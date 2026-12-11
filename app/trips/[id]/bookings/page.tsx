@@ -10,6 +10,8 @@ import { loadTravelerFlagConfig, loadTravelersForFlags } from '@/lib/salesforce/
 import { TravelerFlagRow } from '@/components/traveler-flag-row'
 import { ResearchToggle } from './research-toggle'
 import { cantBookYet } from '@/lib/salesforce/booking-types'
+import { loadBookerOptions } from '@/lib/salesforce/bookings'
+import { ReassignLine, ReassignWholeTrip } from '@/components/reassign'
 
 export const dynamic = 'force-dynamic'
 
@@ -38,7 +40,7 @@ export default async function TripBookingsPage({ params }: { params: Promise<{ i
   const { id } = await params
   const client = session.sf
 
-  const [rows, trip, flaggable, config, assignees, flagConfig, people] = await Promise.all([
+  const [rows, trip, flaggable, config, assignees, flagConfig, people, reassignOptions] = await Promise.all([
     client.soql<Row>(
       `SELECT Id, Name, Task_Title__c, Booking_Stage__c, Booking_Action_By__c,
               sugati__SB_Component_Name__c, sugati__SB_Day__c, Needs_Research__c,
@@ -58,6 +60,8 @@ export default async function TripBookingsPage({ params }: { params: Promise<{ i
     ),
     loadTravelerFlagConfig(client),
     loadTravelersForFlags(client, id),
+    // Liaison and owners reassign lines here (docs/roles.md).
+    session.can.reassign ? loadBookerOptions(client) : Promise.resolve(null),
   ])
 
   // Traveller flags are rolled up for the party; each row shows only those that apply to its\n  // type (Applies_To__c on IWB_Traveler_Flag__mdt): dietary on restaurants, mobility on hotels.\n  // Trip-wide ones (Nervous, VIP...) are in the trip header.
@@ -84,6 +88,7 @@ export default async function TripBookingsPage({ params }: { params: Promise<{ i
     <main className="p-6">
       <div className="iwb-card overflow-x-auto">
         <h2 className="mb-4 font-display text-xl text-iwb-green">{t.bookings.title}</h2>
+        {reassignOptions && <ReassignWholeTrip tripId={id} options={reassignOptions} />}
       <table className="w-full border-collapse text-sm">
         <thead>
           <tr className="border-b border-iwb-sand text-left text-xs uppercase tracking-wide text-iwb-charcoal/70">
@@ -120,9 +125,18 @@ export default async function TripBookingsPage({ params }: { params: Promise<{ i
                   {row.Booking_Action_By__c ?? t.booking.noDueDate}
                 </td>
                 <td className="py-2 pr-3 text-iwb-charcoal/80">
-                  {row.Booking_Assignee__c
-                    ? (userName.get(row.Booking_Assignee__c) ?? row.Booking_Assignee__c)
-                    : <span className="text-iwb-charcoal/50">{t.bookings.unassigned}</span>}
+                  {reassignOptions ? (
+                    <ReassignLine
+                      bookingId={row.Id}
+                      assigneeId={row.Booking_Assignee__c}
+                      assigneeName={row.Booking_Assignee__c ? userName.get(row.Booking_Assignee__c) : null}
+                      options={reassignOptions}
+                    />
+                  ) : row.Booking_Assignee__c ? (
+                    (userName.get(row.Booking_Assignee__c) ?? row.Booking_Assignee__c)
+                  ) : (
+                    <span className="text-iwb-charcoal/50">{t.bookings.unassigned}</span>
+                  )}
                 </td>
                 <td className="py-2">
                   {canFlagResearch ? (

@@ -24,6 +24,33 @@ export interface BookerRow {
   capacity: number
 }
 
+/** Someone a line can be reassigned to. */
+export interface BookerOption {
+  userId: string
+  name: string
+}
+
+/**
+ * Who a liaison can reassign to: the active bookers who map to a user, then the fallback booker
+ * (IWB_Setting Lane_Fallback_Booker) if not already listed. Inactive bookers are left out.
+ */
+export function bookerOptions(bookers: readonly BookerRow[], fallback: BookerOption | null): BookerOption[] {
+  const options = bookers
+    .filter((b) => b.active && b.userId)
+    .map((b) => ({ userId: b.userId as string, name: b.name }))
+    .sort((a, b) => a.name.localeCompare(b.name))
+  if (fallback && !options.some((o) => o.userId === fallback.userId)) options.push(fallback)
+  return options
+}
+
+/** One booker's open lines on one trip, for "move a trip's lines to someone else". */
+export interface OpenTripLoad {
+  userId: string
+  tripId: string
+  tripName: string
+  open: number
+}
+
 export interface TeamLoadRow extends BookerRow {
   open: number
   /** capacity − open; negative when over. */

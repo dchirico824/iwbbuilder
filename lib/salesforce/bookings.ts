@@ -14,7 +14,7 @@
 import { soqlString, type SalesforceClient } from './client'
 import { assertNoDueDateWrite, assertNoPriceFields } from './guards'
 import type { BookingDetail, BookingStage, BookingSummary, ConfirmationEdit } from './booking-types'
-import { OPEN_BOOKING_STAGES, type BookerRow } from '../team-load'
+import { OPEN_BOOKING_STAGES, bookerOptions, type BookerOption, type BookerRow, type OpenTripLoad } from '../team-load'
 import { RESUME_FALLBACK, isPause, pausedFrom } from '../my-work'
 
 export const SUPPLIER_BOOKING = 'sugati__Supplier_Booking__c'
@@ -200,6 +200,64 @@ export async function assignBooking(
   await write(client, bookingId, { Booking_Assignee__c: userId })
 }
 
+/**
+ * Reassign several lines at once (a trip's open lines): Booking_Assignee__c only, the same
+ * guards as assignBooking, one Salesforce call per 200 lines.
+ */
+export async function assignBookings(client: SalesforceClient, bookingIds: readonly string[], userId: string): Promise<void> {
+  const fields = { Booking_Assignee__c: userId }
+  assertNoPriceFields(fields)
+  assertNoDueDateWrite(fields)
+  if (bookingIds.length === 0) return
+  await client.updateMany(SUPPLIER_BOOKING, bookingIds.map((id) => ({ id, fields })))
+}
+
+/**
+ * A trip's open lines (the stages a booker's load counts), optionally only those one person
+ * holds. Ids only, for reassigning.
+ */
+export async function openLinesOnTrip(client: SalesforceClient, tripId: string, fromUserId: string | null = null): Promise<string[]> {
+  const rows = await client.soql<{ Id: string }>(
+    `SELECT Id FROM ${SUPPLIER_BOOKING}
+     WHERE sugati__SB_Opportunity__c = ${soqlString(tripId)}
+       AND Booking_Stage__c IN (${OPEN_BOOKING_STAGES.map(soqlString).join(',')})
+       ${fromUserId ? `AND Booking_Assignee__c = ${soqlString(fromUserId)}` : ''}`,
+  )
+  return rows.map((row) => row.Id)
+}
+
+/** Who lines can be reassigned to (active bookers + the fallback). Three small queries. */
+export async function loadBookerOptions(client: SalesforceClient): Promise<BookerOption[]> {
+  const team = await loadBookerPool(client)
+  return bookerOptions(team.bookers, team.fallback)
+}
+
+async function loadBookerPool(client: SalesforceClient): Promise<{ bookers: BookerRow[]; fallback: BookerOption | null }> {
+  const rows = await client.soql<{ MasterLabel: string; Username__c: string | null; Active__c: boolean; Capacity__c: number | null }>(
+    `SELECT MasterLabel, Username__c, Active__c, Capacity__c FROM IWB_Booker__mdt`,
+  )
+  const [fallbackSetting] = await client.soql<{ Value__c: string | null }>(
+    `SELECT Value__c FROM IWB_Setting__mdt WHERE DeveloperName = 'Lane_Fallback_Booker'`,
+  )
+  const usernames = [...rows.map((row) => row.Username__c), fallbackSetting?.Value__c].filter(Boolean) as string[]
+  const users = usernames.length
+    ? await client.soql<{ Id: string; Name: string; Username: string }>(
+        `SELECT Id, Name, Username FROM User WHERE Username IN (${usernames.map(soqlString).join(',')})`,
+      )
+    : []
+  const byUsername = new Map(users.map((u) => [u.Username.toLowerCase(), u]))
+  const fallbackUser = fallbackSetting?.Value__c ? byUsername.get(fallbackSetting.Value__c.toLowerCase()) : undefined
+  return {
+    bookers: rows.map((row) => ({
+      name: row.MasterLabel,
+      userId: row.Username__c ? (byUsername.get(row.Username__c.toLowerCase())?.Id ?? null) : null,
+      active: Boolean(row.Active__c),
+      capacity: row.Capacity__c ?? 0,
+    })),
+    fallback: fallbackUser ? { userId: fallbackUser.Id, name: fallbackUser.Name } : null,
+  }
+}
+
 export async function setBookingNote(
   client: SalesforceClient,
   bookingId: string,
@@ -253,35 +311,31 @@ export async function setReservationConfirmed(client: SalesforceClient, bookingI
 }
 
 /** The booking pool's load for the liaison view (lib/team-load.ts). Read-only. */
-export async function loadTeamLoad(client: SalesforceClient): Promise<{ bookers: BookerRow[]; openByUser: Record<string, number>; fallback: { name: string; open: number } | null }> {
-  const rows = await client.soql<{ MasterLabel: string; Username__c: string | null; Active__c: boolean; Capacity__c: number | null }>(
-    `SELECT MasterLabel, Username__c, Active__c, Capacity__c FROM IWB_Booker__mdt`,
-  )
-  const [fallbackSetting] = await client.soql<{ Value__c: string | null }>(
-    `SELECT Value__c FROM IWB_Setting__mdt WHERE DeveloperName = 'Lane_Fallback_Booker'`,
-  )
-  const usernames = [...rows.map((row) => row.Username__c), fallbackSetting?.Value__c].filter(Boolean) as string[]
-  const users = usernames.length
-    ? await client.soql<{ Id: string; Name: string; Username: string }>(
-        `SELECT Id, Name, Username FROM User WHERE Username IN (${usernames.map(soqlString).join(',')})`,
-      )
-    : []
-  const byUsername = new Map(users.map((u) => [u.Username.toLowerCase(), u]))
-  const counts = await client.soql<{ a: string; n: number }>(
-    `SELECT Booking_Assignee__c a, COUNT(Id) n FROM ${SUPPLIER_BOOKING}
+export async function loadTeamLoad(client: SalesforceClient): Promise<{
+  bookers: BookerRow[]
+  openByUser: Record<string, number>
+  fallback: { name: string; open: number } | null
+  options: BookerOption[]
+  tripsByUser: OpenTripLoad[]
+}> {
+  const pool = await loadBookerPool(client)
+  const counts = await client.soql<{ a: string; t: string; n: string | null; c: number }>(
+    `SELECT Booking_Assignee__c a, sugati__SB_Opportunity__c t, sugati__SB_Opportunity__r.Name n, COUNT(Id) c
+     FROM ${SUPPLIER_BOOKING}
      WHERE Booking_Assignee__c != null AND Booking_Stage__c IN (${OPEN_BOOKING_STAGES.map(soqlString).join(',')})
-     GROUP BY Booking_Assignee__c`,
+     GROUP BY Booking_Assignee__c, sugati__SB_Opportunity__c, sugati__SB_Opportunity__r.Name`,
   )
-  const openByUser = Object.fromEntries(counts.map((row) => [row.a, row.n]))
-  const fallbackUser = fallbackSetting?.Value__c ? byUsername.get(fallbackSetting.Value__c.toLowerCase()) : undefined
+  const openByUser: Record<string, number> = {}
+  for (const row of counts) openByUser[row.a] = (openByUser[row.a] ?? 0) + row.c
+  const tripsByUser = counts
+    .filter((row) => row.t)
+    .map((row) => ({ userId: row.a, tripId: row.t, tripName: row.n ?? row.t, open: row.c }))
+    .sort((a, b) => a.tripName.localeCompare(b.tripName))
   return {
-    bookers: rows.map((row) => ({
-      name: row.MasterLabel,
-      userId: row.Username__c ? (byUsername.get(row.Username__c.toLowerCase())?.Id ?? null) : null,
-      active: Boolean(row.Active__c),
-      capacity: row.Capacity__c ?? 0,
-    })),
+    bookers: pool.bookers,
     openByUser,
-    fallback: fallbackUser ? { name: fallbackUser.Name, open: openByUser[fallbackUser.Id] ?? 0 } : null,
+    fallback: pool.fallback ? { name: pool.fallback.name, open: openByUser[pool.fallback.userId] ?? 0 } : null,
+    options: bookerOptions(pool.bookers, pool.fallback),
+    tripsByUser,
   }
 }

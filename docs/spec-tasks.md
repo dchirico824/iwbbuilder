@@ -376,6 +376,12 @@ After the task app prototype (`lib/my-work.ts`, tested; `app/my-work/work-list.t
   stage (255-character limit, "shorten it first" if full), and Salesforce gives the trip owner a Task on the
   booking quoting it (Apex `IWBBookingModify`, after-update trigger `IWBBookingModifyTrigger`; best effort,
   never blocks the save). "Due today" for Modify is the due-date Flow's job, not the app's.
+- **Reassign (Dec 11 2026):** roles with `can.reassign` (liaison, owners) get a booker picker: in the drawer
+  ("Assigned to"), per line on the trip's Bookings tab, "Reassign all open lines on this trip to…" on the
+  Bookings tab, and under the booking team load table "Move a booker's open lines on a trip" (from, trip with its
+  open count, to). The choices are the active `IWB_Booker__mdt` users plus the fallback booker; the server action
+  checks the role and the target again. Only `Booking_Assignee__c` is written (`assignBooking` for one line,
+  `assignBookings` with the same guards for a trip's open lines). Open = the stages a booker's load counts.
 ## Booking work at signing (built Dec 10 2026)
 
 Peter's Dec 8 book-by rules, plus capacity round robin (decision cards Dec 10: "Capacity round robin", "Approve, and block TBD").

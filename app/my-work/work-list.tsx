@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react'
 
 import type { BookingDetail, BookingSummary, DrawerTraveller } from '@/lib/salesforce/booking-types'
+import type { BookerOption } from '@/lib/team-load'
 import { groupByBucket } from '@/lib/work-buckets'
 import { STATUS_CLASS, statusColour } from '@/lib/status-colour'
 import { WORK_FILTERS, componentIcon, isTbdSupplier, matchesFilter, stageNumber, workStats, type WorkFilter } from '@/lib/my-work'
@@ -25,6 +26,7 @@ export function WorkList({
   amberDays,
   flagsByTrip,
   travellersByTrip = {},
+  reassignOptions,
   overview = false,
 }: {
   bookings: BookingSummary[]
@@ -35,6 +37,8 @@ export function WorkList({
   flagsByTrip: Record<string, RaisedTravelerFlag[]>
   /** Travellers per trip, for the drawer's trip context. */
   travellersByTrip?: Record<string, DrawerTraveller[]>
+  /** For roles that can reassign: who lines can go to. */
+  reassignOptions?: BookerOption[]
   /** Show the filters and stat cards (the main queue, not the research list under it). */
   overview?: boolean
 }) {
@@ -203,6 +207,7 @@ export function WorkList({
           onClose={() => setOpenId(null)}
           flags={openDetail.tripId ? flagsForLine(flagsByTrip[openDetail.tripId] ?? [], openDetail.componentType) : []}
           travellers={openDetail.tripId ? (travellersByTrip[openDetail.tripId] ?? []) : []}
+          reassignOptions={reassignOptions}
         />
       )}
     </div>

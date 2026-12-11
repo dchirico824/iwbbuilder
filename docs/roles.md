@@ -6,7 +6,7 @@ Assign by **role, not person**. Roles live in a config (role → views, lanes, c
 |---|---|---|---|---|
 | Italian team (booker) | Gino, Leo, Giulia, … | My Work: their bookings + research by due date | Booking drawer (stage, partner, know-before-you-book, customization, Slack thread, email partner), whole trip read-only, checklist status | Building, pricing, margins, checklist editing |
 | Trip builder | Derek, … | Their trips | Build, Bookings, Checklist, Travelers & flags; flag lines for research | Other builders' queues (unless admin) |
-| Liaison / QC | Marianne, Sam | Exceptions: unassigned, overdue, waiting > X days, date conflicts | Everything; reassign, lane coverage | — |
+| Liaison / QC | Marianne, Sam | Exceptions: unassigned, overdue, waiting > X days, date conflicts | Everything; reassign (drawer, Bookings tab, team load table; built Dec 11 2026), lane coverage | — |
 | Insurance & payments | Dante (insurance), Anthony (payments) | My Work filtered to their checklist items / payments | Own items | Building |
 | Owner | IWB owners | Dashboard: departing in 7 days + red flags, cancellations, partner response times | Everything | — |
 
