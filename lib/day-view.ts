@@ -24,6 +24,8 @@ export interface DayLine extends LayoutLine {
   activityTags: string | null
   title: string | null
   description: string | null
+  /** The line in the itinerary's At a glance table (sugati__SB_Itinerary_At_A_Glance__c, HTML). */
+  atAGlance?: string | null
   bookingNote: string | null
   /** From time "HH:MM" (sugati__S_SB_From_Time__c): a train's preferred departure. */
   fromTime: string | null

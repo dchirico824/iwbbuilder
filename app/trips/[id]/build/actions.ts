@@ -18,6 +18,7 @@ import {
   setLinesWhen,
   setLineRoomType,
   setLineTourContact,
+  setLineAtAGlance,
   setLinesDescription,
   setDayTitle,
   setPlaces,
@@ -500,6 +501,12 @@ export async function saveTourContact(tripId: string, lineId: string, pickupPoin
   return attempt(tripId, async (client) => {
     ids([lineId])
     await setLineTourContact(client, tripId, lineId, { pickupPoint: String(pickupPoint), contactPhone: String(contactPhone) })
+  })
+}
+export async function saveAtAGlance(tripId: string, lineId: string, text: string) {
+  return attempt(tripId, async (client) => {
+    ids([lineId])
+    await setLineAtAGlance(client, tripId, lineId, String(text).slice(0, 1000))
   })
 }
 /** Suppliers for a row's kind, in the line's city unless "all cities", matching the search. */

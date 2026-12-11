@@ -481,6 +481,9 @@ export const en = {
       textScopeLibrary: 'This trip and the library',
       textScopeHint: 'The library text is what later trips get for this place. Leave it on this trip only for anything about this client.',
       slotTextHint: (place: string) => `The client sees this title and text with the first pick, ${place}.`,
+      atAGlance: 'At a glance',
+      atAGlanceEmpty: 'Filled in automatically when you save',
+      atAGlanceHint: 'This line in the itinerary’s At a glance table. Write your own, or clear it to get the automatic text back.',
       textScopeConfirm: (place: string) =>
         `Save this text to the library for ${place}? Every future trip with ${place} gets it. Cancel to go back and choose “This trip only”.`,
       textScopeRich: 'The library text has links or bold headings. Saving from this box turns it into plain paragraphs, in the library too.',

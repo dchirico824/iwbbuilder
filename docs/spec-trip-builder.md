@@ -659,5 +659,10 @@ unused) Supplier Booking record type **Day Summary**: its Itinerary Title is the
   **Use this** swaps the place (and text). City picks has a **Sights & city info** chip for the same
   list (up to 800 places; Rome has about 400). **Not in the library? Add it** creates an Attraction.
   City Info lines show as their own row kind (CITY); Free Time and Notes stay notes.
+- At a glance (Peter's Dec 11 review: "where can we see and edit itinerary at a glance"): the panel
+  shows the line's `SB_Itinerary_At_A_Glance__c` as one editable line (for a multi-pick slot, the
+  pick the itinerary shows). Our Apex IWBItineraryGlance writes it automatically and stops managing
+  a line once someone writes their own text; clearing it hands it back (the Apex fills it on that
+  save).
 - Dates: the outline and the day header show the weekday ("Thu 11 Mar", "Thursday 11 March"), and
   so do the line dates in a row (Peter's Dec 11 review).

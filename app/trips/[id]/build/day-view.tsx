@@ -62,6 +62,7 @@ import {
   roomTypesFor,
   saveRoomType,
   saveTourContact,
+  saveAtAGlance,
   suppliersFor,
   changeSupplier,
   savePlaces,
@@ -939,6 +940,11 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
   // Trains too (meeting notes, Dec 10): the itinerary shows their text, so Build must as well.
   // Saved to this trip's line only.
   const editsText = Boolean(textLine)
+  // At a glance (Peter's Dec 11 review): the line's row in the itinerary's overview table.
+  const glanceLine = textLine ?? first
+  const initialGlance = stripHtml(glanceLine?.atAGlance ?? null)
+  const [glance, setGlance] = useState(initialGlance)
+  const glanceChanged = Boolean(glanceLine) && glance.trim() !== initialGlance.trim()
   const textChanged = editsText && textLine !== null && (title !== decodeEntities(textLine.title ?? '') || text !== stripHtml(textLine.description ?? null))
   // "This trip only" (default) or "This trip and the library" (meeting notes, Dec 11 2026): only
   // for a line with a real place behind it, and only once the client text itself changed.
@@ -980,6 +986,7 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
     // Only when the client text was edited: re-saving would turn its HTML into plain paragraphs.
     if (textChanged && textLine)
       extras.push(() => saveText(tripId, textLine.id, title, text ? toHtml(text) : '', toLibrary))
+    if (glanceChanged && glanceLine) extras.push(() => saveAtAGlance(tripId, glanceLine.id, glance))
     if (tourContactChanged && first) extras.push(() => saveTourContact(tripId, first.id, pickupPoint, contactPhone))
     if (roomTypeChanged && first) {
       const match = roomTypes.find((type) => type.name.toLowerCase() === roomType.trim().toLowerCase())
@@ -1530,6 +1537,22 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
           </section>
         )}
 
+
+        {row && glanceLine && (
+          <section>
+            <label className="block">
+              <span className="text-xs font-semibold uppercase tracking-wide text-iwb-charcoal/70">{p.atAGlance}</span>
+              <input
+                value={glance}
+                onChange={(e) => setGlance(e.target.value)}
+                maxLength={1000}
+                placeholder={p.atAGlanceEmpty}
+                className="mt-1 w-full rounded-full border border-iwb-sand px-4 py-1.5"
+              />
+            </label>
+            <p className="mt-1 text-xs text-iwb-charcoal/60">{p.atAGlanceHint}</p>
+          </section>
+        )}
 
         {row && first && transport && (
           <section className="space-y-3">

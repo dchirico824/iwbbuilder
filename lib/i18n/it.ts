@@ -485,6 +485,9 @@ export const it: Strings = {
       textScopeLibrary: 'Questo viaggio e la libreria',
       textScopeHint: 'Il testo della libreria è quello che i prossimi viaggi ricevono per questo luogo. Lascia solo questo viaggio per tutto ciò che riguarda questo cliente.',
       slotTextHint: (place: string) => `Il cliente vede questo titolo e questo testo con la prima scelta, ${place}.`,
+      atAGlance: 'In sintesi (At a glance)',
+      atAGlanceEmpty: 'Compilato in automatico al salvataggio',
+      atAGlanceHint: 'Questa riga nella tabella At a glance dell’itinerario. Scrivi la tua, oppure cancellala per riavere il testo automatico.',
       textScopeConfirm: (place: string) =>
         `Salvare questo testo nella libreria per ${place}? Tutti i prossimi viaggi con ${place} lo riceveranno. Annulla per tornare indietro e scegliere “Solo questo viaggio”.`,
       textScopeRich: 'Il testo della libreria ha link o titoli in grassetto. Salvando da questo riquadro diventa testo semplice, anche nella libreria.',
