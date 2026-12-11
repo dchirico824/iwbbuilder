@@ -39,6 +39,8 @@ export interface DayLine extends LayoutLine {
   imageUrl?: string | null
   /** Google Maps link for the place (lib/line-media.ts). */
   mapUrl?: string | null
+  /** What Build's inline map shows: "lat,lng" or a name search (lib/line-media.ts). */
+  mapQuery?: string | null
   /** The activity's address, else the supplier's street and city. */
   placeAddress?: string | null
   /** Supplier contact (Sugati Supplier Phone / Email / Website), staff only. */
