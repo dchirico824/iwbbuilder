@@ -47,6 +47,23 @@ export interface BookingDetail extends BookingSummary {
   whereToGoName: string | null
   /** The Book by rule's label (IWB_Book_By_Rule__mdt), e.g. "Hotels: at signing". */
   bookByRule: string | null
+  /** Record type name, e.g. "Rail" (decides which confirmation fields show). */
+  recordType: string | null
+  /** Confirmations (existing Sugati fields; spec section C). */
+  reservationRef: string | null
+  /** When the reservation was confirmed (ISO datetime), or null. */
+  reservationConfirmed: string | null
+  ticketNo: string | null
+  pnr: string | null
+  /** Sugati formula: read only. */
+  supplierVoucher: string | null
+}
+
+/** The confirmation fields a booker can edit in the drawer. */
+export interface ConfirmationEdit {
+  reservationRef: string
+  ticketNo: string
+  pnr: string
 }
 
 /** Trip stages after signing (IWBBookingWork's SIGNED_STAGES). */

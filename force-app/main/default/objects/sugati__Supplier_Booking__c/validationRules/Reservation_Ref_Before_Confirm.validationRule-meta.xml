@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ValidationRule xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Reservation_Ref_Before_Confirm</fullName>
+    <active>true</active>
+    <description>Hotels: no move to Confirm or Final Details without the hotel's reservation reference (docs/spec-tasks.md section E, Dec 11 2026). Booking Complete is left out so the daily service-date sweep never fails on an old line.</description>
+    <errorConditionFormula>AND(ISCHANGED(Booking_Stage__c), RecordType.DeveloperName = &quot;Accommodation&quot;, OR(ISPICKVAL(Booking_Stage__c, &quot;Confirm&quot;), ISPICKVAL(Booking_Stage__c, &quot;Final Details&quot;)), ISBLANK(sugati__SB_Reservation_Ref__c))</errorConditionFormula>
+    <errorDisplayField>sugati__SB_Reservation_Ref__c</errorDisplayField>
+    <errorMessage>Enter the hotel&apos;s reservation reference before moving to Confirm. / Inserisci il codice di prenotazione dell&apos;hotel prima di passare a Conferma.</errorMessage>
+</ValidationRule>

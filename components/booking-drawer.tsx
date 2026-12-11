@@ -9,8 +9,10 @@ import { useWorking } from '@/components/working'
 import type { BookingDetail, BookingStage } from '@/lib/salesforce/booking-types'
 import { SIDE_STAGES, componentIcon, isTbdSupplier, stepper } from '@/lib/my-work'
 import { ComponentIconTile } from '@/components/component-icon'
-import { useStrings } from '@/lib/i18n/client'
-import { moveStage, saveNote } from '@/app/my-work/actions'
+import { useLocale, useStrings } from '@/lib/i18n/client'
+import { intlLocale } from '@/lib/i18n'
+import { allergiesChecked, isRestaurant, showsTickets, voucherUrl } from '@/lib/booking-confirm'
+import { checkAllergies, markConfirmed, moveStage, saveConfirmation, saveNote, type DrawerResult } from '@/app/my-work/actions'
 
 /**
  * The booking drawer: where a booker moves a line through its stages. A side panel beside
@@ -33,42 +35,66 @@ export function BookingDrawer({
   flags?: readonly RaisedTravelerFlag[]
 }) {
   const t = useStrings()
+  const locale = useLocale()
   const w = t.work
+  const b = t.booking
   const [current, setCurrent] = useState(booking)
   const [note, setNote] = useState(booking.note ?? '')
+  const [confirm, setConfirm] = useState({ reservationRef: booking.reservationRef ?? '', ticketNo: booking.ticketNo ?? '', pnr: booking.pnr ?? '' })
   const [error, setError] = useState<string | null>(null)
+  /** A completion check that refused a stage move: shown in the drawer until the next save. */
+  const [blocked, setBlocked] = useState<string | null>(null)
   const working = useWorking()
   const pending = working.busy
 
-  function changeStage(stage: BookingStage) {
-    if (stage === current.stage) return
+  /** Run a save; on success take the re-read record, on refusal show Salesforce's reason. */
+  function save(label: string, action: () => Promise<DrawerResult>, onRefused: (message: string) => void = setError) {
     setError(null)
-    void working.run(t.working.updatingStage, async () => {
+    setBlocked(null)
+    void working.run(label, async () => {
       try {
-        const updated = await moveStage(current.id, stage)
-        if (updated) setCurrent(updated)
+        const result = await action()
+        if (!result.ok) {
+          onRefused(result.error)
+          working.toast(result.error, 'error')
+          return
+        }
+        if (result.detail) {
+          setCurrent(result.detail)
+          setNote(result.detail.note ?? '')
+        }
         working.toast(t.working.saved)
       } catch {
         setError(t.errors.saveFailed)
         working.toast(t.errors.saveFailed, 'error')
       }
     })
+  }
+
+  function changeStage(stage: BookingStage) {
+    if (stage === current.stage) return
+    save(t.working.updatingStage, () => moveStage(current.id, stage), setBlocked)
   }
 
   function commitNote() {
     if (note === (current.note ?? '')) return
-    setError(null)
-    void working.run(t.working.saving, async () => {
-      try {
-        await saveNote(current.id, note)
-        setCurrent({ ...current, note })
-        working.toast(t.working.saved)
-      } catch {
-        setError(t.errors.saveFailed)
-        working.toast(t.errors.saveFailed, 'error')
-      }
-    })
+    save(t.working.saving, () => saveNote(current.id, note))
   }
+
+  function commitConfirmation() {
+    const unchanged =
+      confirm.reservationRef.trim() === (current.reservationRef ?? '') &&
+      confirm.ticketNo.trim() === (current.ticketNo ?? '') &&
+      confirm.pnr.trim() === (current.pnr ?? '')
+    if (unchanged) return
+    save(t.working.saving, () => saveConfirmation(current.id, confirm))
+  }
+
+  const tickets = showsTickets(current.recordType)
+  const restaurant = isRestaurant(current.recordType)
+  const confirmedWhen = current.reservationConfirmed
+    ? new Date(current.reservationConfirmed).toLocaleString(intlLocale(locale), { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+    : null
 
   const facts: Array<[string, string | null]> = [
     [t.booking.stage, current.stage],
@@ -180,6 +206,89 @@ export function BookingDrawer({
         </div>
       </div>
 
+      {blocked && (
+        <div role="alert" className="rounded-xl border border-red-300 bg-red-50 px-3 py-2.5 text-sm text-red-900">
+          <b className="block">{b.blocked}</b>
+          {blocked}
+        </div>
+      )}
+
+      <section aria-labelledby="confirmations">
+        <h3 id="confirmations" className="text-xs font-semibold uppercase tracking-wider text-iwb-charcoal/70">{b.confirmations}</h3>
+        <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2 text-sm">
+          <label className="col-span-2 sm:col-span-1">
+            <span className="text-[11px] uppercase tracking-wider text-iwb-charcoal/60">{b.reservationRef}</span>
+            <input
+              value={confirm.reservationRef}
+              disabled={pending}
+              maxLength={100}
+              onChange={(event) => setConfirm({ ...confirm, reservationRef: event.target.value })}
+              onBlur={commitConfirmation}
+              className="mt-0.5 w-full rounded-full border border-iwb-sand px-3 py-1.5 disabled:opacity-50"
+            />
+          </label>
+          {tickets && (
+            <>
+              <label>
+                <span className="text-[11px] uppercase tracking-wider text-iwb-charcoal/60">{b.pnr}</span>
+                <input
+                  value={confirm.pnr}
+                  disabled={pending}
+                  maxLength={30}
+                  onChange={(event) => setConfirm({ ...confirm, pnr: event.target.value })}
+                  onBlur={commitConfirmation}
+                  className="mt-0.5 w-full rounded-full border border-iwb-sand px-3 py-1.5 disabled:opacity-50"
+                />
+              </label>
+              <label>
+                <span className="text-[11px] uppercase tracking-wider text-iwb-charcoal/60">{b.ticketNo}</span>
+                <input
+                  value={confirm.ticketNo}
+                  disabled={pending}
+                  maxLength={255}
+                  onChange={(event) => setConfirm({ ...confirm, ticketNo: event.target.value })}
+                  onBlur={commitConfirmation}
+                  className="mt-0.5 w-full rounded-full border border-iwb-sand px-3 py-1.5 disabled:opacity-50"
+                />
+              </label>
+            </>
+          )}
+          <label className="col-span-2 flex min-h-9 items-center gap-2">
+            <input
+              type="checkbox"
+              checked={Boolean(current.reservationConfirmed)}
+              disabled={pending}
+              onChange={(event) => save(t.working.saving, () => markConfirmed(current.id, event.target.checked))}
+              className="h-4 w-4 accent-iwb-green"
+            />
+            <span>{confirmedWhen ? b.confirmedAt(confirmedWhen) : b.confirmed}</span>
+          </label>
+          {restaurant && (
+            <label className="col-span-2 flex min-h-9 items-center gap-2">
+              <input
+                type="checkbox"
+                checked={allergiesChecked(current.note)}
+                // Ticking writes a dated line into the note; untick by editing the note.
+                disabled={pending || allergiesChecked(current.note)}
+                onChange={() => save(t.working.saving, () => checkAllergies(current.id))}
+                className="h-4 w-4 accent-iwb-green"
+              />
+              <span>{allergiesChecked(current.note) ? b.allergiesDone : b.allergies}</span>
+            </label>
+          )}
+          {voucherUrl(current.supplierVoucher) && (
+            <a
+              href={voucherUrl(current.supplierVoucher)!}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="col-span-2 text-sm text-iwb-green underline underline-offset-2 hover:text-iwb-apricot"
+            >
+              {b.voucher} ↗
+            </a>
+          )}
+        </div>
+      </section>
+
       <div>
         <label htmlFor="note" className="text-xs font-semibold uppercase tracking-wider text-iwb-charcoal/70">
           {t.booking.note}
@@ -191,6 +300,7 @@ export function BookingDrawer({
           onChange={(event) => setNote(event.target.value)}
           onBlur={commitNote}
           placeholder={t.booking.notePlaceholder}
+          maxLength={255}
           rows={3}
           className="mt-1 w-full rounded-2xl border border-iwb-sand px-3 py-2 text-sm disabled:opacity-50"
         />

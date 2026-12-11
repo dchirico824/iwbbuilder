@@ -73,6 +73,18 @@ export const en = {
     saving: 'Saving…',
     // The due date is deliberately read-only: a Salesforce Flow owns it (decision #4).
     dueDateOwnedBySalesforce: 'Set automatically from the stage',
+    confirmations: 'Confirmation',
+    reservationRef: 'Reservation ref',
+    ticketNo: 'Ticket no.',
+    pnr: 'PNR',
+    voucher: 'Supplier voucher',
+    confirmed: 'Confirmed',
+    confirmedAt: (when: string) => `Confirmed ${when}`,
+    allergies: 'Allergies checked with the client (even if none)',
+    allergiesDone: 'Allergies checked',
+    tooLong: 'Too long for Salesforce: shorten it and try again.',
+    noteFull: 'The note is full: shorten it, then tick Allergies checked.',
+    blocked: 'Not moved',
   },
   auth: {
     signIn: 'Sign in with Salesforce',

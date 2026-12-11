@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ValidationRule xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Allergies_Checked_Before_Leaving_Book</fullName>
+    <active>true</active>
+    <description>Restaurant lines cannot move on from Book (to Pay Deposit, Complete Payment, Confirm, Final Details) until allergies are checked, even if none (spec-tasks E). The app writes "Allergies checked:" into the Note.</description>
+    <errorConditionFormula>AND(ISCHANGED(Booking_Stage__c), ISPICKVAL(PRIORVALUE(Booking_Stage__c), &quot;Book&quot;), OR(RecordType.DeveloperName = &quot;Dinner_Reservation&quot;, RecordType.DeveloperName = &quot;Lunch_Reservation&quot;), OR(ISPICKVAL(Booking_Stage__c, &quot;Pay Deposit&quot;), ISPICKVAL(Booking_Stage__c, &quot;Complete Payment&quot;), ISPICKVAL(Booking_Stage__c, &quot;Confirm&quot;), ISPICKVAL(Booking_Stage__c, &quot;Final Details&quot;)), OR(ISBLANK(Booking_Note__c), NOT(CONTAINS(Booking_Note__c, &quot;Allergies checked:&quot;))))</errorConditionFormula>
+    <errorDisplayField>Booking_Note__c</errorDisplayField>
+    <errorMessage>Check allergies with the client (even if there are none) before moving on from Book. / Verifica le allergie con il cliente (anche se non ce ne sono) prima di andare oltre Prenota.</errorMessage>
+</ValidationRule>

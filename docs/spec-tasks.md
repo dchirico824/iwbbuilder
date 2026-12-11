@@ -113,6 +113,18 @@ Everything else (bookings, checklist) starts at **Contract Signed**.
 | DOBs entered | Ticket / train → Book |
 | Dates match the trip | Any save. Lodging overlap = **warning only** |
 
+**Built Dec 11 2026, in Salesforce (decision #4).** The app only shows the message (EN or IT half of the rule's "English / Italiano" text) in a red box in the booking drawer when a stage move is refused.
+
+| Check | Where | Rule |
+|---|---|---|
+| Reservation ref | Validation rule `Reservation_Ref_Before_Confirm` | Accommodation cannot move to Confirm or Final Details with `sugati__SB_Reservation_Ref__c` blank |
+| Allergies | Validation rule `Allergies_Checked_Before_Leaving_Book` | Dinner / Lunch Reservation cannot move from Book to Pay Deposit, Complete Payment, Confirm or Final Details unless `Booking_Note__c` contains "Allergies checked:". The drawer's tick writes `Allergies checked: <date> <name>` on its own line (no new field; the note is 255 characters) |
+| Traveller DOBs | Apex `IWBBookingChecks` (before update trigger `IWBBookingChecksTrigger`) | Rail, Int Flight, Dom Flights, Ferry, and a Tour with a Ticket No (a ticketed tour), cannot move from Book to those stages while the trip has no travellers or any traveller (`sugati__Group_Member__c`) lacks `sugati__GM_DOB__c` |
+
+None blocks a pause (Waiting / On Hold / Modify) or Booking Complete, so the daily service-date sweep never fails. Dates-match is not built.
+
+Drawer fields (existing Sugati fields, Dec 11 2026): Reservation ref (all lines), PNR and Ticket no. (Rail, flights, Ferry), a **Confirmed** tick that stamps `sugati__SB_Reservation_Confirmed__c` with now (untick clears it), the Allergies tick (restaurants), and a link to the Sugati Supplier Voucher (a read-only formula that is only filled once the trip is Booked). FLS for these is in `IWB_Team_App_Access`.
+
 ## F. Correspondence
 
 Email the partner from the booking (Sugati template, pre-filled dates) → logged + sets Waiting on Partner automatically. Booking conversations go to **Slack** (already set up on Supplier Booking). Time in Waiting on Partner = partner response metric.

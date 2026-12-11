@@ -13,13 +13,13 @@
 
 import { soqlString, type SalesforceClient } from './client'
 import { assertNoDueDateWrite, assertNoPriceFields } from './guards'
-import type { BookingDetail, BookingStage, BookingSummary } from './booking-types'
+import type { BookingDetail, BookingStage, BookingSummary, ConfirmationEdit } from './booking-types'
 import { OPEN_BOOKING_STAGES, type BookerRow } from '../team-load'
 
 export const SUPPLIER_BOOKING = 'sugati__Supplier_Booking__c'
 
 export { BOOKING_STAGES } from './booking-types'
-export type { BookingStage, BookingSummary, BookingDetail } from './booking-types'
+export type { BookingStage, BookingSummary, BookingDetail, ConfirmationEdit } from './booking-types'
 
 const SUMMARY_FIELDS = `Id, Name, Task_Title__c, Booking_Stage__c, Booking_Action_By__c,
    sugati__SB_Component_Name__c, sugati__SB_Supplier_Name__c, sugati__SB_Opportunity__c,
@@ -87,7 +87,9 @@ export async function getBookingDetail(
   const [row] = await client.soql<Record<string, unknown>>(
     `SELECT ${SUMMARY_FIELDS}, Booking_Note__c, Supplier_Contact_Details__c,
             Final_Details_Draft__c, sugati__SB_To_Date__c, Booking_Assignee__c,
-            sugati__SB_Where_to_go__r.Name, RecordType.Name
+            sugati__SB_Where_to_go__r.Name, RecordType.Name,
+            sugati__SB_Reservation_Ref__c, sugati__SB_Reservation_Confirmed__c,
+            sugati__SB_Ticket_No__c, sugati__SB_PNR__c, sugati__SB_Supplier_Voucher__c
      FROM ${SUPPLIER_BOOKING}
      WHERE Id = ${soqlString(bookingId)}`,
   )
@@ -109,6 +111,12 @@ export async function getBookingDetail(
     assigneeId: (row.Booking_Assignee__c as string) ?? null,
     whereToGoName: whereToGo?.Name ?? null,
     bookByRule: rule?.Rule_Label__c ?? null,
+    recordType,
+    reservationRef: (row.sugati__SB_Reservation_Ref__c as string) ?? null,
+    reservationConfirmed: (row.sugati__SB_Reservation_Confirmed__c as string) ?? null,
+    ticketNo: (row.sugati__SB_Ticket_No__c as string) ?? null,
+    pnr: (row.sugati__SB_PNR__c as string) ?? null,
+    supplierVoucher: (row.sugati__SB_Supplier_Voucher__c as string) ?? null,
   }
 }
 
@@ -152,6 +160,28 @@ export async function setBookingNote(
   note: string,
 ): Promise<void> {
   await write(client, bookingId, { Booking_Note__c: note })
+}
+
+/**
+ * Save the reference, ticket number and PNR. Blank clears a field. Lengths are Salesforce's
+ * (100, 255, 30); the field limits are checked here so the booker gets a clear message.
+ */
+export async function setConfirmation(client: SalesforceClient, bookingId: string, edit: ConfirmationEdit): Promise<void> {
+  const clean = (value: string, max: number) => {
+    const text = value.trim()
+    if (text.length > max) throw new RangeError(`too long (max ${max})`)
+    return text || null
+  }
+  await write(client, bookingId, {
+    sugati__SB_Reservation_Ref__c: clean(edit.reservationRef, 100),
+    sugati__SB_Ticket_No__c: clean(edit.ticketNo, 255),
+    sugati__SB_PNR__c: clean(edit.pnr, 30),
+  })
+}
+
+/** The "Confirmed" tick: stamps when (now), or clears it. */
+export async function setReservationConfirmed(client: SalesforceClient, bookingId: string, at: Date | null): Promise<void> {
+  await write(client, bookingId, { sugati__SB_Reservation_Confirmed__c: at ? at.toISOString() : null })
 }
 
 /** The booking pool's load for the liaison view (lib/team-load.ts). Read-only. */
