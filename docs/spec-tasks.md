@@ -55,6 +55,12 @@ Verified on a throwaway trip with `scripts/verify-phase2a.mjs`: 11/11 stage rule
 
 **Known duplication:** the record-type lead-day ladder (Accommodation 90, Rail 60, Dinner 14…) now exists in both `IWB_New_Booking_Row_Starts_at_Research` and `IWB_Booking_Stage_Due_Date`. The create-time flow is live on real data, so it was left alone rather than refactored to share a formula. Consolidation candidate — if the ladder changes, change both.
 
+### Decision (Peter, Dec 11 2026): due dates are seen and editable
+
+"The due dates should be seen and editable." The flow still sets `Booking_Action_By__c` on every stage change, but the booker can now change the **current step's** date in the drawer; it lasts until the next stage change, when the flow sets the next step's date as before (a typed date does not carry over, so the next step never inherits a wrong date). The app writes the field in exactly one place, `setBookingDueDate()`; every other write still goes through `assertNoDueDateWrite`. The drawer marks a date that differs from the rule's ("Changed by hand (the rule says …)").
+
+**Every step's date** shows beside the booking path: steps reached show the day they were reached (field history), the current step its due date, later steps the date the rule would give if the booking moved there today. Those come from Apex `IWBDueDates` (an invocable action, one call when a drawer opens), which runs the **real flow** inside a savepoint and rolls back, so the dates are never a copy of the formulas. It walks later steps first and then back to the current one, through On Hold, so the "leaving Book" completion checks don't refuse the preview; a hotel with no reservation ref gets a placeholder ref inside the savepoint only. Cost: about 14 queries per step walked (the booking automation), so at most ~6 steps per call, under the 100-query limit. A step whose rule gives no date of its own (e.g. Pay Deposit when the supplier has no payment terms) shows none.
+
 ### Decision (Peter, Dec 8 2026): the sweep runs as specified
 
 Every booking whose service date has passed goes to Booking Complete, **including ones still in Research**. A Research-stage booking whose date passed was never booked, so this records a completion that did not happen — accepted, because all current data is test data. Measured Dec 8 2026 the first run hits **77 bookings**, all in Research, mostly on test trips. They can be changed or ignored.

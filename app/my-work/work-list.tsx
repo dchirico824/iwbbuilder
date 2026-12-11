@@ -253,12 +253,14 @@ export function WorkList({
                           <TravelerFlagRow flags={booking.tripId ? flagsForLine(flagsByTrip[booking.tripId] ?? [], booking.componentType) : []} />
                         </span>
                       </span>
-                      {booking.dueDate && (
+                      {booking.dueDate ? (
                         <span
                           className={`shrink-0 whitespace-nowrap text-xs font-semibold ${STATUS_CLASS[statusColour(booking.dueDate, amberDays)]}`}
                         >
                           {booking.dueDate}
                         </span>
+                      ) : (
+                        <span className="shrink-0 whitespace-nowrap text-xs text-iwb-charcoal/50">{t.booking.noDueDate}</span>
                       )}
                     </button>
                     {group?.context && <p className="-mt-1 pb-1 pl-[3.25rem] text-xs text-iwb-charcoal/60">{t.tasks.notYourLine}</p>}

@@ -66,6 +66,9 @@ export const it: Strings = {
     noDate: 'Senza scadenza',
   },
   booking: {
+    dueDateEditable: 'Impostata dalla fase; puoi cambiarla per questa fase. Viene ricalcolata alla fase successiva.',
+    dueByHand: (rule: string) => `Cambiata a mano (la regola dice ${rule})`,
+    stepDateKinds: { reached: 'raggiunta', due: 'scadenza', expected: 'scadenza se spostata oggi' },
     confirmations: 'Conferma',
     website: 'Sito web',
     emailPartner: 'Scrivi al fornitore',

@@ -2,13 +2,14 @@
 import type { RaisedTravelerFlag } from '@/lib/traveler-flags'
 import { TravelerFlagRow } from '@/components/traveler-flag-row'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import { useWorking } from '@/components/working'
 import { BookingFiles } from '@/components/booking-files'
 import { ReassignLine } from '@/components/reassign'
 import { RelatedTasks } from '@/components/tasks'
 import type { BookerOption } from '@/lib/team-load'
+import { dueChangedByHand, type StepDates } from '@/lib/salesforce/step-dates'
 
 import type { BookingDetail, BookingStage, DrawerTraveller } from '@/lib/salesforce/booking-types'
 import { TOUR_TYPES, formatDob, missingDobs } from '@/lib/drawer-travellers'
@@ -19,7 +20,7 @@ import { useLocale, useStrings } from '@/lib/i18n/client'
 import { intlLocale } from '@/lib/i18n'
 import { partnerEmail } from '@/lib/partner-email'
 import { allergiesChecked, isRestaurant, showsTickets, voucherUrl, websiteFrom } from '@/lib/booking-confirm'
-import { cancelLine, checkAllergies, emailedPartner, markConfirmed, markSupplierPaid, modify, moveStage, resume, saveConfirmation, saveNote, saveTourDetails, type DrawerResult } from '@/app/my-work/actions'
+import { cancelLine, changeDueDate, checkAllergies, emailedPartner, loadStepDatesAction, markConfirmed, markSupplierPaid, modify, moveStage, resume, saveConfirmation, saveNote, saveTourDetails, type DrawerResult } from '@/app/my-work/actions'
 
 /**
  * The booking drawer: where a booker moves a line through its stages. A side panel beside
@@ -62,6 +63,20 @@ export function BookingDrawer({
   /** A completion check that refused a stage move: shown in the drawer until the next save. */
   const [blocked, setBlocked] = useState<string | null>(null)
   /** Moving to Modify asks what changed first (it goes in the note and the owner's Task). */
+  /** Every step's date, from Salesforce's own rule (loaded when the drawer opens, and after saves). */
+  const [stepDates, setStepDates] = useState<StepDates | null>(null)
+  const datesKey = `${current.id}|${current.stage}|${current.dueDate}`
+  useEffect(() => {
+    let live = true
+    loadStepDatesAction(current.id)
+      .then((dates) => live && setStepDates(dates))
+      .catch(() => undefined)
+    return () => {
+      live = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [datesKey])
+  const dateFor = (stage: string) => stepDates?.steps.find((s) => s.stage === stage)
   const [cancelling, setCancelling] = useState(false)
   const [cancel, setCancel] = useState({ amount: '', reason: '' })
   const [modifying, setModifying] = useState(false)
@@ -143,13 +158,6 @@ export function BookingDrawer({
 
   const facts: Array<[string, string | null]> = [
     [t.booking.stage, current.stage],
-    // At Book the date is the Book by date; the rule it came from shows beside it (read-only).
-    [
-      current.stage === 'Book' ? t.booking.bookBy : t.booking.dueDate,
-      pending
-        ? t.booking.saving
-        : (current.dueDate ?? t.booking.noDueDate) + (current.stage === 'Book' && current.bookByRule ? ` · ${current.bookByRule}` : ''),
-    ],
     [t.booking.supplier, current.supplierName],
     [t.booking.serviceDate, current.serviceDate],
     [w.city, current.whereToGoName],
@@ -207,7 +215,26 @@ export function BookingDrawer({
             </div>
           ))}
       </dl>
-      <p className="-mt-2 text-xs text-iwb-charcoal/50">{t.booking.dueDateOwnedBySalesforce}</p>
+      {/* The current step's due date: editable (Peter, Dec 11 2026); the flow sets it again at the next stage. */}
+      <div className="-mt-1 text-sm">
+        <label className="flex flex-wrap items-center gap-2">
+          <span className="text-[11px] uppercase tracking-wider text-iwb-charcoal/60">
+            {current.stage === 'Book' ? t.booking.bookBy : t.booking.dueDate}
+          </span>
+          <input
+            type="date"
+            value={current.dueDate ?? ''}
+            disabled={pending}
+            onChange={(event) => event.target.value && save(t.working.saving, () => changeDueDate(current.id, event.target.value))}
+            className="rounded-full border border-iwb-sand px-3 py-1 text-sm disabled:opacity-50"
+          />
+          {current.stage === 'Book' && current.bookByRule && <span className="text-xs text-iwb-charcoal/60">{current.bookByRule}</span>}
+        </label>
+        {stepDates && dueChangedByHand(stepDates) && (
+          <p className="mt-1 text-xs text-amber-800">{t.booking.dueByHand(stepDates.ruleDue!)}</p>
+        )}
+        <p className="mt-0.5 text-xs text-iwb-charcoal/50">{t.booking.dueDateEditable}</p>
+      </div>
 
       {reassignOptions && (
         <label className="-mt-1 flex flex-wrap items-center gap-2 text-sm">
@@ -360,6 +387,14 @@ export function BookingDrawer({
                   }`}
                 />
                 {step.stage}
+                {dateFor(step.stage)?.date && (
+                  <span
+                    className={`text-xs font-normal ${dateFor(step.stage)!.kind === 'expected' ? 'text-iwb-charcoal/50' : 'text-iwb-charcoal/70'}`}
+                    title={t.booking.stepDateKinds[dateFor(step.stage)!.kind]}
+                  >
+                    · {t.booking.stepDateKinds[dateFor(step.stage)!.kind]} {dateFor(step.stage)!.date}
+                  </span>
+                )}
               </button>
             </li>
           ))}

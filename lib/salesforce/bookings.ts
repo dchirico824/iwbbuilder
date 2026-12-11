@@ -443,6 +443,16 @@ export async function setSupplierPaid(client: SalesforceClient, bookingId: strin
   await write(client, bookingId, { [which === 'deposit' ? 'IWB_Deposit_Paid_On__c' : 'IWB_Balance_Paid_On__c']: on })
 }
 
+/**
+ * The booker changes the current step's due date (Peter, Dec 11 2026). The one place the app
+ * writes Booking_Action_By__c: every other write still goes through assertNoDueDateWrite. The
+ * due-date flow recalculates on the next stage change, so the change lasts for this step only.
+ */
+export async function setBookingDueDate(client: SalesforceClient, bookingId: string, due: string): Promise<void> {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(due)) throw new RangeError('not a date')
+  await client.update(SUPPLIER_BOOKING, bookingId, { Booking_Action_By__c: due })
+}
+
 /** The "Confirmed" tick: stamps when (now), or clears it. */
 export async function setReservationConfirmed(client: SalesforceClient, bookingId: string, at: Date | null): Promise<void> {
   await write(client, bookingId, { sugati__SB_Reservation_Confirmed__c: at ? at.toISOString() : null })
