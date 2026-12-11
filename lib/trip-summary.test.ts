@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { markSummary, sameSummary, summaryHtml, summaryState, tripOverview, unmarked, type SummaryLine } from './trip-summary'
+import { journeyOutline, markSummary, outlineHtml, sameSummary, summaryHtml, summaryState, tripOverview, unmarked, type SummaryLine } from './trip-summary'
 
 let seq = 0
 const line = (day: number, recordTypeName: string, over: Partial<SummaryLine> = {}): SummaryLine => ({
@@ -124,5 +124,46 @@ describe('hand-edit detection', () => {
     expect(unmarked(markSummary(ours))).toBe(ours)
     expect(sameSummary(markSummary(ours), ours)).toBe(true)
     expect(sameSummary(generic, ours)).toBe(false)
+  })
+})
+
+describe('journeyOutline (day-by-day summary, Dec 11 2026)', () => {
+  it('writes one short entry per day: heading with date and title, then what is booked', () => {
+    const html = outlineHtml(journeyOutline(testTrip(), '2027-04-20')!)
+    expect(html.split('</p>')).toEqual([
+      '<p>Your 11-day journey through Italy: 3 nights in Rome, 3 in Florence and 3 in Venice.',
+      '<p><strong>Day 1 · Tue 20 Apr — Depart for Italy</strong><br>International flight to Rome.',
+      '<p><strong>Day 2 · Wed 21 Apr — Arrive in Rome</strong><br>Private Car Service: Fiumicino Airport → Donna Camilla Savelli Hotel; check in to Donna Camilla Savelli Hotel.',
+      '<p><strong>Day 3 · Thu 22 Apr — Rome</strong><br>Private Rome Guided Driving Tour; Social Dinner in Trastevere with Michela (shared).',
+      '<p><strong>Day 4 · Fri 23 Apr — Rome</strong><br>Private Vatican Tour.',
+      '<p><strong>Day 5 · Sat 24 Apr — Rome to Florence</strong><br>Frecciarossa: Roma Termini → Firenze S.M. Novella; check in to Glimpse Hotel; Private Florence Walking Tour + The David.',
+      '<p><strong>Day 6 · Sun 25 Apr — Free day in Florence</strong><br>Time to explore Florence at your own pace.',
+      "<p><strong>Day 7 · Mon 26 Apr — Florence</strong><br>Mugello 'Live As An Italian' Cooking Class.",
+      '<p><strong>Day 8 · Tue 27 Apr — Florence to Venice</strong><br>Check in to Hotel Aquarius.',
+      // Day 9's tour slot has two options: only the included one (the oldest line).
+      "<p><strong>Day 9 · Wed 28 Apr — Venice</strong><br>Doge's Palace Tour.",
+      '<p><strong>Day 10 · Thu 29 Apr — Free day in Venice</strong><br>Time to explore Venice at your own pace.',
+      '<p><strong>Day 11 · Fri 30 Apr — Depart from Venice</strong><br>Private water taxi: hotel → Marco Polo Airport.',
+      '',
+    ])
+  })
+
+  it("uses the builder's day title, dinner reservations, and stays short", () => {
+    seq = 0
+    const lines = [
+      line(1, 'Accommodation', { whereToGoName: 'Rome', nights: 2, title: 'Hotel Artemide (2 nights)' }),
+      line(1, 'Day Summary', { title: 'Benvenuti a Roma' }),
+      line(1, 'Dinner Reservation', { title: 'Dinner Reservation — Evo Hosteria' }),
+      line(2, 'Excursion', { title: 'A very long private tour name that goes on and on through the whole of the ancient city' }),
+      line(2, 'Excursion', { title: 'Another long tour that would push the day well past twenty five words in total' }),
+      line(2, 'Lunch Options', { title: 'Lunch in Trastevere' }),
+      line(3, 'Check Out', { title: 'Check Out Day' }),
+    ]
+    const { days } = journeyOutline(lines, null)!
+    expect(days[0]).toEqual({ day: 1, date: null, title: 'Benvenuti a Roma', body: 'Check in to Hotel Artemide; dinner at Evo Hosteria.' })
+    expect(days[1].title).toBe('Rome')
+    expect(days[1].body).toBe('A very long private tour name that goes on and on through the whole of the ancient city; and more.')
+    expect(days[2]).toMatchObject({ title: 'Depart from Rome', body: '' })
+    expect(outlineHtml({ overview: journeyOutline(lines, null)!.overview, days: [days[2]] })).toContain('<p><strong>Day 3 — Depart from Rome</strong></p>')
   })
 })

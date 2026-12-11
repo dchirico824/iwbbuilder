@@ -1,6 +1,8 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
+import { after } from 'next/server'
+import { writeTripSummary } from '@/lib/salesforce/trip-summary'
 
 import { getSession } from '@/lib/auth/session'
 import { layoutTrip, type PlanCity } from '@/lib/build-layout'
@@ -124,6 +126,11 @@ async function builder() {
 
 async function finish(tripId: string, client: SalesforceClient, lineId?: string): Promise<EditResult> {
   revalidatePath(`/trips/${tripId}`, 'layout')
+  // The client's journey summary follows the trip: rewritten after the response is sent, so the
+  // edit is not slower, and never over a summary someone edited by hand (lib/trip-summary.ts).
+  after(() =>
+    writeTripSummary(client, tripId).catch((error) => console.error('trip summary not written', error)),
+  )
   return { ok: true, lineCount: await countLines(client, tripId), lineId }
 }
 

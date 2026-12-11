@@ -12,7 +12,7 @@
  */
 
 import { decodeEntities } from './html-text'
-import { kindOf, type RowKind } from './day-view'
+import { isDayTitle, kindOf, type RowKind } from './day-view'
 
 export interface SummaryLine {
   id: string
@@ -27,6 +27,9 @@ export interface SummaryLine {
   supplierName: string | null
   /** Journey shows these under Recommendations, not on a day. */
   hideDayByDay?: boolean
+  /** Position within the day (Sugati's Order) and From time "HH:MM", for the outline's order. */
+  order?: number | null
+  fromTime?: string | null
 }
 
 export interface SummaryStay {
@@ -148,6 +151,121 @@ export function summaryHtml(overview: TripOverview): string {
   }
   if (overview.lastDay.day !== overview.firstDay.day) parts.push(dayLine(`Day ${overview.lastDay.day}`, overview.lastDay))
   return parts.join('')
+}
+
+// ---------------------------------------------------------------------------------------
+// The day-by-day outline (Dec 11 2026): what the summary is now. Derek's ChatGPT itineraries read
+// "Day 2 — Arrive in Rome: private transfer to Donna Camilla Savelli Hotel; dinner at Evo
+// Hosteria", one short entry a day, after a one-line intro.
+// ---------------------------------------------------------------------------------------
+
+export interface OutlineDay {
+  day: number
+  date: string | null
+  title: string
+  body: string
+}
+
+const RESERVATIONS = new Set(['Dinner Reservation', 'Lunch Reservation'])
+const SKIPPED = new Set(['Check Out', 'Notes', 'City Info', 'City Guide', 'Time Zone Transition'])
+const MAX_WORDS = 25
+
+function byPosition(a: SummaryLine, b: SummaryLine): number {
+  return (
+    (a.fromTime && b.fromTime ? a.fromTime.localeCompare(b.fromTime) : 0) ||
+    (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER) ||
+    compareIds(a.id, b.id)
+  )
+}
+
+/** "Dinner Reservation — Evo Hosteria" → "dinner at Evo Hosteria". */
+function reservationPhrase(line: SummaryLine): string {
+  const meal = line.recordTypeName.startsWith('Lunch') ? 'lunch' : 'dinner'
+  const place = line.activityName || clean(line.title ?? '').replace(/^(dinner|lunch)\s+reservation\s*[—–:-]\s*/i, '')
+  return place ? `${meal} at ${place}` : `${meal} reservation`
+}
+
+/** One day's sentence: its stay, transfers and trains, tours and reservations, in order. */
+function dayBody(
+  dayLines: readonly SummaryLine[],
+  stayStarting: SummaryStay | null,
+  city: string | null,
+  /** The first stay's city, on days before it: where the international flight goes. */
+  flyingTo: string | null,
+): { text: string; booked: boolean } {
+  const phrases: string[] = []
+  for (const line of [...dayLines].sort(byPosition)) {
+    const kind = kindOf(line.recordTypeName)
+    if (isDayTitle(line) || SKIPPED.has(line.recordTypeName)) continue
+    if (kind === 'stay') {
+      if (stayStarting) phrases.push(`check in to ${stayStarting.hotel ?? `your hotel in ${stayStarting.city}`}`)
+    } else if (RESERVATIONS.has(line.recordTypeName)) phrases.push(reservationPhrase(line))
+    else if (kind === 'car' || kind === 'rail' || kind === 'travel' || kind === 'tour') {
+      const text = label(line)
+      if (text && text !== line.recordTypeName) phrases.push(text)
+      else if (line.recordTypeName === 'Int Flight') phrases.push(flyingTo ? `international flight to ${flyingTo}` : 'international flight')
+    }
+  }
+  if (phrases.length === 0) {
+    // Nothing booked: say so, or use the day's free-time line ("Free Day to Explore").
+    const free = dayLines.find((line) => line.recordTypeName === 'Free Time' && line.title?.trim())
+    return { text: free ? `${clean(free.title!)}.` : city ? `Time to explore ${city} at your own pace.` : '', booked: false }
+  }
+  // Keep it short: whole phrases up to ~25 words.
+  const kept: string[] = []
+  let words = 0
+  for (const phrase of phrases) {
+    const count = phrase.split(/\s+/).length
+    if (kept.length > 0 && words + count > MAX_WORDS) break
+    kept.push(phrase)
+    words += count
+  }
+  const sentence = kept.join('; ') + (kept.length < phrases.length ? '; and more' : '')
+  return { text: `${sentence.charAt(0).toUpperCase()}${sentence.slice(1)}.`, booked: true }
+}
+
+function shortDate(iso: string): string {
+  return new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
+}
+
+/** Every day from the first to the last, with its heading and one sentence. */
+export function journeyOutline(lines: readonly SummaryLine[], departureDate: string | null): { overview: TripOverview; days: OutlineDay[] } | null {
+  const overview = tripOverview(lines, departureDate)
+  if (!overview) return null
+  const dayLines = includedDayLines(lines)
+  const titles = new Map<number, string>()
+  for (const line of lines) if (line.day !== null && isDayTitle(line) && line.title?.trim()) titles.set(line.day, clean(line.title))
+  const stays = overview.stays
+  const days: OutlineDay[] = []
+  for (let day = overview.firstDay.day; day <= overview.lastDay.day; day++) {
+    const on = dayLines.filter((line) => line.day === day)
+    const starting = stays.find((stay) => stay.startDay === day) ?? null
+    const current = [...stays].reverse().find((stay) => stay.startDay <= day && (stay.nights === null || day < stay.startDay + stay.nights)) ?? null
+    const leaving = stays.find((stay) => stay.nights !== null && stay.startDay + stay.nights === day) ?? null
+    const city = starting?.city ?? current?.city ?? null
+    const body = dayBody(on, starting, city, stays[0] && day < stays[0].startDay ? stays[0].city : null)
+    const title =
+      titles.get(day) ??
+      (starting && stays.indexOf(starting) === 0 ? `Arrive in ${starting.city}`
+        : starting ? `${leaving ? `${leaving.city} to ` : 'Travel to '}${starting.city}`
+        : day === overview.firstDay.day && !current ? 'Depart for Italy'
+        : leaving && !current ? `Depart from ${leaving.city}`
+        : city ? (body.booked ? city : `Free day in ${city}`)
+        : `Day ${day}`)
+    days.push({ day, date: departureDate ? addDays(departureDate, day - 1) : null, title, body: body.text })
+  }
+  return { overview, days }
+}
+
+/** The summary as HTML: a one-line intro, then one short entry per day. */
+export function outlineHtml(outline: { overview: TripOverview; days: readonly OutlineDay[] }): string {
+  const route = outline.overview.stays.map((stay, index) => (index === 0 || !stay.nights ? nightsIn(stay) : `${stay.nights} in ${stay.city}`))
+  const intro = `<p>Your ${outline.overview.totalDays}-day journey through Italy${route.length > 0 ? `: ${escape(list(route))}` : ''}.</p>`
+  const days = outline.days.map((day) => {
+    const heading = `Day ${day.day}${day.date ? ` · ${shortDate(day.date)}` : ''} — ${day.title}`
+    return `<p><strong>${escape(heading)}</strong>${day.body ? `<br>${escape(day.body)}` : ''}</p>`
+  })
+  return intro + days.join('')
 }
 
 // ---------------------------------------------------------------------------------------

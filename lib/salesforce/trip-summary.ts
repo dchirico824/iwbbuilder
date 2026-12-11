@@ -10,9 +10,9 @@ import { getTripHeader } from './trip'
 import {
   markSummary,
   sameSummary,
-  summaryHtml,
+  journeyOutline,
+  outlineHtml,
   summaryState,
-  tripOverview,
   unmarked,
   type SummaryLine,
   type SummaryState,
@@ -53,8 +53,9 @@ export async function draftTripSummary(
   const stored =
     ((row.sugati_journey__Itinerary_Configuration__r as { sugati_journey__Trip_Summary_Content__c?: string } | null)
       ?.sugati_journey__Trip_Summary_Content__c as string) ?? null
-  const overview = tripOverview(lines, departureDate)
-  const html = overview && overview.stays.length > 0 ? summaryHtml(overview) : null
+  // A day-by-day outline (Dec 11 2026); nothing until the trip has a stay.
+  const outline = journeyOutline(lines, departureDate)
+  const html = outline && outline.overview.stays.length > 0 ? outlineHtml(outline) : null
   return {
     configId,
     html,
@@ -75,11 +76,19 @@ export async function writeTripSummary(
   tripId: string,
   options: { replaceEdited?: boolean } = {},
 ): Promise<{ status: SummaryWriteStatus; draft: TripSummaryDraft }> {
-  const draft = await draftTripSummary(client, tripId)
+  return saveDraft(client, await draftTripSummary(client, tripId), options)
+}
+
+/** writeTripSummary for a draft already made (Preview builds one from the lines it loaded anyway). */
+export async function saveDraft(
+  client: SalesforceClient,
+  draft: TripSummaryDraft,
+  options: { replaceEdited?: boolean } = {},
+): Promise<{ status: SummaryWriteStatus; draft: TripSummaryDraft }> {
   if (!draft.configId) return { status: 'noConfig', draft }
   if (!draft.html) return { status: 'empty', draft }
   if (draft.upToDate) return { status: 'upToDate', draft }
   if (draft.state === 'edited' && !options.replaceEdited) return { status: 'edited', draft }
   await client.update(CONFIG, draft.configId, { sugati_journey__Trip_Summary_Content__c: markSummary(draft.html) })
-  return { status: 'written', draft }
+  return { status: 'written', draft: { ...draft, current: draft.html, state: 'ours', upToDate: true } }
 }
