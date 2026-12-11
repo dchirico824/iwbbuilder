@@ -215,13 +215,13 @@ export function WorkList({
                 const selected = booking.id === openId
                 const group = nestedFor(nested, booking.id)
                 return (
-                  <li key={booking.id} className={`border-t border-iwb-sand first:border-t-0 ${group?.context ? 'opacity-60' : ''}`}>
+                  <li key={booking.id} className="border-t border-iwb-sand first:border-t-0">
                     <button
                       type="button"
                       onClick={() => open(booking.id)}
                       className={`flex min-h-[60px] w-full items-center gap-3 px-3.5 py-2 text-left text-sm hover:bg-iwb-canvas ${
                         selected ? 'bg-iwb-canvas shadow-[inset_3px_0_0_#103432]' : ''
-                      }`}
+                      } ${group?.context ? 'opacity-60' : ''}`}
                     >
                       <span
                         title={booking.stage ?? ''}
