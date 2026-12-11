@@ -148,6 +148,10 @@ Ad hoc tasks related to a Supplier or nothing (vetting, partner updates). Suppli
 
 **Built Dec 11 2026 (Peter: "allow users to add new tasks"):** **Add task** on My tasks, in the booking drawer and on a trip's Bookings tab. A task is a standard Salesforce **Task** (no new fields): Subject (title), OwnerId (who it's for: any active IWB user, default me), ActivityDate (due), Description (notes), WhatId (related to the trip, one booking line, or nothing), Status Not Started. My tasks lists the person's open Tasks (All tasks: everyone's) in the same due buckets as the booking queue, with a "Task" badge; clicking one opens a panel to edit it, **Mark complete** (Status Completed) or **Reopen**. The drawer lists open Tasks on that line; the Bookings tab lists open Tasks on the trip and on any of its lines. Each list is one query (plus one for the trips of line tasks), loaded with the page or when the drawer opens, to stay inside the 50-subrequest limit. Code: `lib/tasks.ts`, `lib/salesforce/tasks.ts`, `app/task-actions.ts`, `components/tasks.tsx`.
 
+**One list (Dec 11 2026, agreed with Peter):** My tasks is one list. Each booking line shows its open Tasks (WhatId = the line) nested beneath it, and each Task's open subtasks collapsed to a count ("▸ 2 subtasks", expanded on click). A line sits in the due bucket of the earliest due date among the line and its tasks, so an overdue task on a later line surfaces. A task of mine on a line that is not mine shows that line dimmed ("Not your booking"). Tasks on a trip, on nothing, or on anything else go in **Other tasks** after the lines, soonest first, with the trip name. The chips and stat cards count lines and tasks (Waiting and Research are line-only); the owner and trip filters apply to both. One extra query, only when needed, for the dimmed lines. Grouping in `lib/combined-work.ts` (tested).
+
+**Subtasks (Dec 11 2026; new field approved by Peter: "Under a line or another task"):** a task under a booking line is a Task with WhatId = the line (above). A task can also have its own subtasks, one level deep, Asana style. New field **`Activity.IWB_Parent_Task_Id__c`** (label "Parent Task", Text 18): a custom lookup on Activity cannot point to Task, so it holds the parent's Id as text. In the task panel: the subtask list with tick-to-complete and **+ Add subtask** (same related-to as the parent; for the parent's owner by default). My tasks shows "N subtasks" on a parent and "↳ parent title" on a subtask. Rules in Salesforce (Apex `IWBTaskRules`, trigger `IWBTaskRulesTrigger`, before insert/update): a parent cannot be completed while a subtask is open; a subtask cannot have subtasks and a parent cannot become a subtask; the parent must exist; the Id is stored as 18 characters. FLS in `IWB_Team_App_Access`.
+
 ## Open questions
 
 | # | Question | Owner |
@@ -371,6 +375,11 @@ After the task app prototype (`lib/my-work.ts`, tested; `app/my-work/work-list.t
   `GET /api/booking-files/<booking>/<version>` as the signed-in user, only for a file on that booking; PDFs and
   images open in the browser, anything else downloads. A booker can remove a file they added (it goes to the
   recycle bin). The list loads when the drawer opens.
+- **Tour details (Dec 11 2026):** on Tour and Excursion lines the drawer edits this trip's confirmed meeting
+  point (`sugati__SB_Pickup_Point__c`) and guide WhatsApp / phone (`sugati__SB_Phone_No__c`), the same two line
+  fields Build's "This tour" box writes, and shows the library's usual meeting point and guide contact
+  (`sugati__SB_What_to_do__r`) as a hint. There is no line field for the guide's name, so it goes in the note
+  (a new field would need Peter's OK).
 - **Pauses, Resume and Modify (Dec 11 2026):** a paused line (Waiting on Client / Partner, On Hold, Modify)
   shows the main stage it paused from, read from `Booking_Stage__c` field history (the newest change whose old
   value is a main stage, so a chain of pauses is skipped), in My tasks ("from Confirm") and in the drawer, where

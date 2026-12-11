@@ -121,6 +121,19 @@ export async function listAllWork(client: SalesforceClient): Promise<BookingSumm
 }
 
 /**
+ * Lines by Id, as queue rows (one query): the "context" lines My tasks shows dimmed because one
+ * of the person's tasks is on them but the line is not theirs.
+ */
+export async function listLinesByIds(client: SalesforceClient, ids: readonly string[]): Promise<BookingSummary[]> {
+  const unique = [...new Set(ids)].filter(Boolean).slice(0, 200)
+  if (unique.length === 0) return []
+  const rows = await client.soql<Record<string, unknown>>(
+    `SELECT ${SUMMARY_FIELDS} FROM ${SUPPLIER_BOOKING} WHERE Id IN (${unique.map(soqlString).join(',')})`,
+  )
+  return rows.map(toSummary)
+}
+
+/**
  * Lines the trip builder flagged for research before the contract is signed. Per spec
  * section B this is the only work that reaches the Italian team pre-signing, so it is a
  * separate list rather than mixed into the queue.
@@ -143,7 +156,9 @@ const DETAIL_FIELDS = `${SUMMARY_FIELDS}, Booking_Note__c, Supplier_Contact_Deta
             sugati__SB_Ticket_No__c, sugati__SB_PNR__c, sugati__SB_Supplier_Voucher__c,
             sugati__S_SB_Service_Description__c, sugati__SB_Notes__c,
             sugati__SB_Supplier__r.sugati__S_Email__c, sugati__SB_Supplier__r.sugati__S_Phone__c,
-            sugati__SB_Supplier__r.sugati__S_Mobile__c`
+            sugati__SB_Supplier__r.sugati__S_Mobile__c,
+            sugati__SB_Pickup_Point__c, sugati__SB_Phone_No__c,
+            sugati__SB_What_to_do__r.Meeting_Point__c, sugati__SB_What_to_do__r.Guide_Partner_Contact__c`
 
 export async function getBookingDetail(
   client: SalesforceClient,
@@ -193,6 +208,7 @@ function toDetail(row: Record<string, unknown>, ruleFor: Map<string, string | nu
   const recordType = (row['RecordType'] as { Name?: string } | null)?.Name ?? null
   const whereToGo = row['sugati__SB_Where_to_go__r'] as { Name?: string } | null
   const supplier = row['sugati__SB_Supplier__r'] as Record<string, string | null> | null
+  const place = row['sugati__SB_What_to_do__r'] as Record<string, string | null> | null
   const summary = toSummary(row)
   return {
     ...summary,
@@ -214,6 +230,10 @@ function toDetail(row: Record<string, unknown>, ruleFor: Map<string, string | nu
     internalNotes: (row.sugati__SB_Notes__c as string) ?? null,
     supplierEmail: supplier?.sugati__S_Email__c ?? null,
     supplierPhone: supplier?.sugati__S_Phone__c || supplier?.sugati__S_Mobile__c || null,
+    tourMeetingPoint: (row.sugati__SB_Pickup_Point__c as string) ?? null,
+    tourContactPhone: (row.sugati__SB_Phone_No__c as string) ?? null,
+    libraryMeetingPoint: place?.Meeting_Point__c ?? null,
+    libraryGuideContact: place?.Guide_Partner_Contact__c ?? null,
   }
 }
 
@@ -353,6 +373,18 @@ export async function setConfirmation(client: SalesforceClient, bookingId: strin
     sugati__SB_Reservation_Ref__c: clean(edit.reservationRef, 100),
     sugati__SB_Ticket_No__c: clean(edit.ticketNo, 255),
     sugati__SB_PNR__c: clean(edit.pnr, 30),
+  })
+}
+
+/**
+ * A tour's confirmed meeting point and guide WhatsApp / phone for this trip: the same two line
+ * fields Build's "This tour" box writes (no new fields). Phone fields hold 40 characters.
+ */
+export async function setTourDetails(client: SalesforceClient, bookingId: string, change: { meetingPoint: string; contactPhone: string }): Promise<void> {
+  if (change.meetingPoint.trim().length > 255 || change.contactPhone.trim().length > 40) throw new RangeError('too long')
+  await write(client, bookingId, {
+    sugati__SB_Pickup_Point__c: change.meetingPoint.trim() || null,
+    sugati__SB_Phone_No__c: change.contactPhone.trim() || null,
   })
 }
 

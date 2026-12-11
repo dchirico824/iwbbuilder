@@ -83,3 +83,57 @@ export function mapPrecision(url: string): 'exact' | 'approximate' {
     return 'approximate'
   }
 }
+/**
+ * What the small inline map shows (meeting notes, Dec 10: "embed a map in Build so trip
+ * builders see where a place is relative to the rest of the day"): the place's coordinates
+ * as "lat,lng" when it has them, else its name, address and city as a search. Null when there
+ * is nothing to go on. Same order of sources as mapsUrl.
+ */
+export function mapQuery(...sources: ReadonlyArray<MapSource | null | undefined>): string | null {
+  for (const source of sources) {
+    const lat = coordinate(source?.latitude)
+    const lng = coordinate(source?.longitude)
+    if (lat !== null && lng !== null) return `${lat},${lng}`
+  }
+  for (const source of sources) {
+    if (!source?.name?.trim()) continue
+    const address = source.address?.trim() ?? ''
+    const city = source.city?.trim() && !address.toLowerCase().includes(source.city.trim().toLowerCase()) ? source.city.trim() : ''
+    return [source.name.trim(), address, city].filter(Boolean).join(', ')
+  }
+  return null
+}
+
+/** The coordinates in a mapQuery, or null when it is a name search. */
+export function queryPoint(query: string | null | undefined): { lat: number; lng: number } | null {
+  const match = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(query ?? '')
+  return match ? { lat: Number(match[1]), lng: Number(match[2]) } : null
+}
+
+/**
+ * Google Maps' keyless embed (the "Share > Embed a map" form, no API key): the place, or the
+ * walking route to it from `from` when given.
+ */
+export function mapEmbedUrl(query: string, from?: string | null): string {
+  if (from) {
+    return `https://maps.google.com/maps?saddr=${encodeURIComponent(from)}&daddr=${encodeURIComponent(query)}&dirflg=w&output=embed`
+  }
+  return `https://maps.google.com/maps?q=${encodeURIComponent(query)}&z=15&output=embed`
+}
+
+/** Straight-line distance in km between two mapQuery values, or null unless both have coordinates. */
+export function distanceKm(a: string | null | undefined, b: string | null | undefined): number | null {
+  const p = queryPoint(a)
+  const q = queryPoint(b)
+  if (!p || !q) return null
+  const rad = (deg: number) => (deg * Math.PI) / 180
+  const dLat = rad(q.lat - p.lat)
+  const dLng = rad(q.lng - p.lng)
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(p.lat)) * Math.cos(rad(q.lat)) * Math.sin(dLng / 2) ** 2
+  return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)))
+}
+
+/** "350 m" under a kilometre, else "1.2 km". */
+export function formatDistance(km: number): string {
+  return km < 1 ? `${Math.max(10, Math.round((km * 1000) / 10) * 10)} m` : `${km.toFixed(1)} km`
+}

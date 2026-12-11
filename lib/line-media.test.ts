@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { lineImageUrl, mapPrecision, mapsUrl } from './line-media'
+import { distanceKm, formatDistance, lineImageUrl, mapEmbedUrl, mapPrecision, mapQuery, mapsUrl, queryPoint } from './line-media'
 
 describe('line photo', () => {
   it('proxies Salesforce Files and keeps https external images', () => {
@@ -37,5 +37,30 @@ describe('map precision', () => {
     expect(mapPrecision(mapsUrl({ latitude: '41.9', longitude: '12.5' })!)).toBe('exact')
     expect(mapPrecision(mapsUrl({ name: 'Da Enzo', city: 'Rome' })!)).toBe('approximate')
     expect(mapPrecision('not a url')).toBe('approximate')
+  })
+})
+describe('inline map', () => {
+  it('uses coordinates first, else a name search, skipping a city the address already names', () => {
+    expect(mapQuery({ name: 'Roscioli', latitude: 41.894, longitude: 12.474 })).toBe('41.894,12.474')
+    expect(mapQuery({ name: 'Roscioli', latitude: 0, longitude: 0 }, { latitude: '41.9', longitude: '12.5' })).toBe('41.9,12.5')
+    expect(mapQuery({ name: 'Roscioli', address: 'Via dei Giubbonari 21, Rome', city: 'Rome' })).toBe('Roscioli, Via dei Giubbonari 21, Rome')
+    expect(mapQuery({ address: 'Somewhere' })).toBeNull()
+    expect(queryPoint('41.9,12.5')).toEqual({ lat: 41.9, lng: 12.5 })
+    expect(queryPoint('Roscioli, Rome')).toBeNull()
+  })
+
+  it('embeds the place, or the walking route from the previous stop', () => {
+    expect(mapEmbedUrl('41.9,12.5')).toBe('https://maps.google.com/maps?q=41.9%2C12.5&z=15&output=embed')
+    expect(mapEmbedUrl('B', 'A')).toBe('https://maps.google.com/maps?saddr=A&daddr=B&dirflg=w&output=embed')
+  })
+
+  it('measures distance between two coordinate queries', () => {
+    // Vatican Museums to Pantheon: about 2.1 km as the crow flies.
+    const km = distanceKm('41.9065,12.4536', '41.8986,12.4769')
+    expect(km).toBeGreaterThan(1.9)
+    expect(km).toBeLessThan(2.3)
+    expect(distanceKm('41.9,12.5', 'Roscioli')).toBeNull()
+    expect(formatDistance(0.347)).toBe('350 m')
+    expect(formatDistance(2.14)).toBe('2.1 km')
   })
 })

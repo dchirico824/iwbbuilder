@@ -65,6 +65,21 @@ export function voucherUrl(html: string | null): string | null {
 }
 
 /**
+ * The website in Salesforce's "Supplier Contact Details" text ("Phone = …, Email = …, Website =
+ * https://…"), if it is an http(s) link.
+ */
+export function websiteFrom(contact: string | null): string | null {
+  const match = /Website\s*=\s*(\S+)/i.exec(contact ?? '')?.[1]?.replace(/[,;]+$/, '') ?? null
+  if (!match) return null
+  const url = /^https?:\/\//i.test(match) ? match : `https://${match}`
+  try {
+    return new URL(url).protocol.startsWith('http') ? url : null
+  } catch {
+    return null
+  }
+}
+
+/**
  * A Salesforce validation message in the reader's language. IWB's rules are written
  * "English. / Italiano." so one message serves both teams; anything else is shown as is.
  */

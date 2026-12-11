@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { relatedKindOf, taskFields, taskProblem, type TaskInput } from './tasks'
+import { newTaskFields, relatedKindOf, taskFields, taskProblem, type TaskInput } from './tasks'
 import type { SalesforceClient } from './salesforce/client'
 import { listOpenTasks, listTasksFor } from './salesforce/tasks'
 
@@ -33,6 +33,14 @@ describe('task input', () => {
   })
 })
 
+describe('subtasks', () => {
+  it('a new subtask carries its parent; edits never change it', () => {
+    expect(newTaskFields({ ...ok, parentId: '00T000000000001AAA' })).toMatchObject({ Status: 'Not Started', IWB_Parent_Task_Id__c: '00T000000000001AAA' })
+    expect(taskFields({ ...ok, parentId: '00T000000000001AAA' })).not.toHaveProperty('IWB_Parent_Task_Id__c')
+    expect(taskProblem({ ...ok, parentId: '006P100000gIdkHIAS' })).toBe('related')
+  })
+})
+
 describe('task reads stay inside the subrequest budget', () => {
   function counting(rows: unknown[]) {
     const queries: string[] = []
@@ -58,18 +66,35 @@ describe('task reads stay inside the subrequest budget', () => {
     What: { Name: `Line ${i}` },
   }))
 
-  it('lists 200 open tasks in two calls (tasks, then the trips of line tasks)', async () => {
+  it('lists 200 open tasks in three calls (tasks; then line trips and the subtask family)', async () => {
     const { client, queries } = counting(rows)
     const tasks = await listOpenTasks(client, '005QH00000ANN23YAH')
     expect(tasks).toHaveLength(200)
-    expect(queries).toHaveLength(2)
+    expect(queries).toHaveLength(3)
     expect(tasks[0].relatedKind).toBe('trip')
     expect(tasks[0].tripId).toBe('006P100000gIdkHIAS')
   })
 
-  it('lists a trip and all its lines’ tasks in at most two calls', async () => {
+  it('lists a trip and all its lines’ tasks in at most three calls', async () => {
     const { client, queries } = counting(rows)
     await listTasksFor(client, ['006P100000gIdkHIAS', ...rows.map((r) => r.WhatId)])
-    expect(queries.length).toBeLessThanOrEqual(2)
+    expect(queries.length).toBeLessThanOrEqual(3)
+  })
+
+  it('fills in parent titles and open subtask counts from the one family query', async () => {
+    const parent = { ...rows[0], Id: '00T000000000001AAA', IWB_Parent_Task_Id__c: null, WhatId: null, What: null }
+    const child = { ...rows[0], Id: '00T000000000002AAA', Subject: 'Child', IWB_Parent_Task_Id__c: '00T000000000001AAA', WhatId: null, What: null }
+    const queries: string[] = []
+    const client = {
+      async soql<T>(query: string): Promise<T[]> {
+        queries.push(query)
+        if (query.includes('IWB_Parent_Task_Id__c IN') || query.includes('Id IN')) return [parent, child].map((t) => ({ ...t, IsClosed: false })) as T[]
+        return [parent, child] as T[]
+      },
+    } as unknown as SalesforceClient
+    const [p, c] = await listOpenTasks(client, null)
+    expect(p.openSubtasks).toBe(1)
+    expect(c.parentSubject).toBe('Task 0')
+    expect(queries).toHaveLength(2)
   })
 })

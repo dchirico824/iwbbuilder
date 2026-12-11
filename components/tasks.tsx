@@ -2,12 +2,12 @@
 
 import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 
-import { loadTaskAssigneesAction, loadTasksForAction, saveTaskAction, setTaskDoneAction, type TaskResult } from '@/app/task-actions'
+import { loadSubtasksAction, loadTaskAssigneesAction, loadTasksForAction, saveTaskAction, setTaskDoneAction, type TaskResult } from '@/app/task-actions'
 import { useWorking } from '@/components/working'
 import { useStrings } from '@/lib/i18n/client'
 import type { AppTask, TaskInput } from '@/lib/tasks'
-import { groupByBucket } from '@/lib/work-buckets'
 
 /** A record a new task can be related to, as the form offers it. */
 export interface RelatedChoice {
@@ -54,7 +54,7 @@ export function TaskPanel({
   onClose: () => void
   onSaved?: (task: AppTask | null) => void
   children?: React.ReactNode
-  defaults?: Partial<Pick<TaskInput, 'ownerId'>>
+  defaults?: Partial<Pick<TaskInput, 'ownerId' | 'parentId'>>
 }) {
   const t = useStrings().tasks
   const working = useWorking()
@@ -66,6 +66,7 @@ export function TaskPanel({
     dueDate: task?.dueDate ?? '',
     notes: task?.notes ?? '',
     relatedId: task ? task.relatedId : (related[0]?.id ?? null),
+    parentId: task ? null : (defaults?.parentId ?? null),
   })
   const [error, setError] = useState<string | null>(null)
   const ownerId = form.ownerId || assignees?.me || ''
@@ -102,13 +103,18 @@ export function TaskPanel({
         : t.relatedNone
     : null
 
-  return (
-    <div role="dialog" aria-modal="true" aria-label={task ? t.editTitle : t.addTitle} className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/30 p-4 pt-16">
+  const title = form.parentId ? t.addSubtaskTitle : task?.parentId ? t.subtaskTitle : task ? t.editTitle : t.addTitle
+  // Portalled to <body>: inside a list row, an ancestor's opacity or stacking context (the dimmed
+  // "not your booking" rows) made the panel see-through with rows painted over it (Peter, Dec 11).
+  if (typeof document === 'undefined') return null
+  return createPortal(
+    <div role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/30 p-4 pt-16">
       <div className="w-full max-w-lg rounded-3xl bg-white p-5 shadow-xl">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="font-display text-xl text-iwb-green">{task ? t.editTitle : t.addTitle}</h2>
+          <h2 className="font-display text-xl text-iwb-green">{title}</h2>
           {task?.closed && <span className="rounded-full bg-iwb-sand px-2 text-xs font-semibold text-iwb-green">{t.completed}</span>}
         </div>
+        {task?.parentSubject && <p className="mt-1 text-sm text-iwb-charcoal/70">↳ {task.parentSubject}</p>}
         <div className="mt-3 space-y-2.5 text-sm">
           <label className="block">
             <span className="text-[11px] uppercase tracking-wider text-iwb-charcoal/60">{t.subject}</span>
@@ -169,9 +175,74 @@ export function TaskPanel({
             {task ? t.close : t.cancel}
           </button>
         </div>
+        {/* One level deep: a top-level task lists its subtasks; a subtask has none. */}
+        {task && !task.parentId && <Subtasks parent={task} />}
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
+  )
+}
+
+/** A task's subtasks in its panel: tick to complete or reopen, and Add subtask. */
+function Subtasks({ parent }: { parent: AppTask }) {
+  const t = useStrings().tasks
+  const working = useWorking()
+  const [items, setItems] = useState<AppTask[] | null>(null)
+  const [adding, setAdding] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  function load() {
+    loadSubtasksAction(parent.id).then((list) => setItems(list ?? [])).catch(() => setItems([]))
+  }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(load, [parent.id])
+
+  function tick(task: AppTask) {
+    setError(null)
+    void working.run(t.save, async () => {
+      const result = await setTaskDoneAction(task.id, !task.closed)
+      if (!result.ok) setError(result.error)
+      load()
+    })
+  }
+
+  const related: RelatedChoice[] = [
+    {
+      id: parent.relatedId,
+      label: parent.relatedKind === 'trip' ? t.relatedTrip(parent.relatedName ?? '') : parent.relatedKind === 'line' ? t.relatedLine(parent.relatedName ?? '') : t.relatedNone,
+    },
+  ]
+
+  return (
+    <section aria-label={t.subtasks} className="mt-5 border-t border-iwb-sand pt-3 text-sm">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-xs font-semibold uppercase tracking-wider text-iwb-charcoal/70">
+          {t.subtasks}
+          {items ? ` (${items.filter((i) => !i.closed).length}/${items.length})` : ''}
+        </h3>
+        <button type="button" disabled={working.busy || parent.closed} onClick={() => setAdding(true)} className="rounded-full border border-iwb-sand px-3 py-1 font-button text-xs text-iwb-green hover:border-iwb-apricot disabled:opacity-50">
+          {t.addSubtask}
+        </button>
+      </div>
+      {error && <p className="mt-1 text-red-700">{error}</p>}
+      {items === null && <p className="mt-1 text-iwb-charcoal/60">{t.loading}</p>}
+      {items && items.length === 0 && <p className="mt-1 text-iwb-charcoal/60">{t.noSubtasks}</p>}
+      {items && items.length > 0 && (
+        <ul className="mt-1 space-y-1">
+          {items.map((item) => (
+            <li key={item.id} className="flex items-center gap-2">
+              <input type="checkbox" checked={item.closed} disabled={working.busy} onChange={() => tick(item)} aria-label={item.subject} className="h-4 w-4 accent-iwb-green" />
+              <span className={item.closed ? 'text-iwb-charcoal/50 line-through' : ''}>{item.subject}</span>
+              <span className="ml-auto text-xs text-iwb-charcoal/60">{[item.ownerName, item.dueDate].filter(Boolean).join(' · ')}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {adding && (
+        <TaskPanel task={null} related={related} defaults={{ ownerId: parent.ownerId, parentId: parent.id }} onClose={() => setAdding(false)} onSaved={load} />
+      )}
+    </section>
   )
 }
 
@@ -190,60 +261,27 @@ export function AddTaskButton({ related, className = '', onSaved }: { related: r
 }
 
 /** One task row: badge, title, due, who it's for, and the trip. */
-function TaskRow({ task, onOpen, showOwner }: { task: AppTask; onOpen: () => void; showOwner?: boolean }) {
+function TaskRow({ task, onOpen, showOwner, underLine = false }: { task: AppTask; onOpen: () => void; showOwner?: boolean; underLine?: boolean }) {
   const t = useStrings().tasks
   return (
     <button type="button" onClick={onOpen} className="flex min-h-[52px] w-full items-center gap-3 px-3.5 py-2 text-left text-sm hover:bg-iwb-canvas">
       <span className="shrink-0 rounded-md bg-iwb-green/10 px-1.5 py-1 text-[11px] font-bold text-iwb-green">{t.badge}</span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate font-semibold text-iwb-green">{task.subject}</span>
+        <span className="block truncate font-semibold text-iwb-green">
+          {task.subject}
+          {task.openSubtasks > 0 && (
+            <span className="ml-2 rounded-full bg-iwb-sand px-2 align-middle text-[11px] font-semibold text-iwb-green">{t.subtaskCount(task.openSubtasks)}</span>
+          )}
+        </span>
         <span className="flex flex-wrap gap-x-2 text-xs text-iwb-charcoal/70">
-          {task.relatedKind === 'line' && <span>{task.relatedName}</span>}
-          {task.tripName && <span>· {t.onTrip(task.tripName)}</span>}
+          {task.parentSubject && <span>↳ {task.parentSubject}</span>}
+          {task.relatedKind === 'line' && !underLine && <span>{task.relatedName}</span>}
+          {task.tripName && !underLine && <span>· {t.onTrip(task.tripName)}</span>}
           {showOwner && task.ownerName && <span>· {t.forWhom(task.ownerName)}</span>}
         </span>
       </span>
       {task.dueDate && <span className="shrink-0 whitespace-nowrap text-xs font-semibold text-iwb-charcoal/70">{task.dueDate}</span>}
     </button>
-  )
-}
-
-/** My tasks: open Tasks in the same due buckets as the booking queue, with Add task. */
-export function MyTaskList({ tasks, showOwner = false }: { tasks: readonly AppTask[]; showOwner?: boolean }) {
-  const all = useStrings()
-  const t = all.tasks
-  const [open, setOpen] = useState<AppTask | null>(null)
-  const groups = groupByBucket(tasks)
-  return (
-    <section className="mt-6" aria-labelledby="my-task-list">
-      <div className="flex items-center justify-between gap-2">
-        <h2 id="my-task-list" className="font-display text-lg text-iwb-green">
-          {t.title} ({tasks.length})
-        </h2>
-        <AddTaskButton related={[{ id: null, label: t.relatedNone }]} />
-      </div>
-      {tasks.length === 0 ? (
-        <p className="mt-2 text-sm text-iwb-charcoal/70">{t.none}</p>
-      ) : (
-        <div className="mt-2 space-y-3">
-          {groups.map(({ bucket, items }) => (
-            <div key={bucket}>
-              <h3 className={`mb-1 text-xs font-semibold uppercase tracking-wider ${bucket === 'overdue' ? 'text-red-700' : 'text-iwb-charcoal/70'}`}>
-                {all.buckets[bucket]} · {items.length}
-              </h3>
-              <ul className="overflow-hidden rounded-2xl border border-iwb-sand bg-white">
-                {items.map((task) => (
-                  <li key={task.id} className="border-t border-iwb-sand first:border-t-0">
-                    <TaskRow task={task} showOwner={showOwner} onOpen={() => setOpen(task)} />
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
-        </div>
-      )}
-      {open && <TaskPanel task={open} related={[]} onClose={() => setOpen(null)} />}
-    </section>
   )
 }
 
@@ -289,5 +327,47 @@ export function RelatedTasks({ relatedIds, choices }: { relatedIds: readonly str
       )}
       {open && <TaskPanel task={open} related={[]} onClose={() => setOpen(null)} onSaved={load} />}
     </section>
+  )
+}
+
+/**
+ * A task in the one My tasks list: the row (opens its panel), and its subtasks collapsed to a
+ * count, expanded on click (loaded then, one query).
+ */
+export function TaskItem({ task, showOwner = false, nested = false }: { task: AppTask; showOwner?: boolean; nested?: boolean }) {
+  const t = useStrings().tasks
+  const [open, setOpen] = useState<AppTask | null>(null)
+  const [expanded, setExpanded] = useState(false)
+  const [subtasks, setSubtasks] = useState<AppTask[] | null>(null)
+
+  function toggle() {
+    const next = !expanded
+    setExpanded(next)
+    if (next && subtasks === null) loadSubtasksAction(task.id).then((list) => setSubtasks(list ?? [])).catch(() => setSubtasks([]))
+  }
+
+  return (
+    <div className={nested ? 'border-t border-dashed border-iwb-sand/80 pl-10' : ''}>
+      <TaskRow task={task} showOwner={showOwner} underLine={nested} onOpen={() => setOpen(task)} />
+      {task.openSubtasks > 0 && (
+        <button type="button" onClick={toggle} aria-expanded={expanded} className="-mt-1 mb-1 ml-3.5 text-xs text-iwb-green hover:underline">
+          {expanded ? '▾' : '▸'} {t.subtaskCount(task.openSubtasks)}
+        </button>
+      )}
+      {expanded && (
+        <ul className="mb-2 ml-8 space-y-0.5 text-sm">
+          {subtasks === null && <li className="text-iwb-charcoal/60">{t.loading}</li>}
+          {subtasks?.map((sub) => (
+            <li key={sub.id}>
+              <button type="button" onClick={() => setOpen(sub)} className={`text-left hover:underline ${sub.closed ? 'text-iwb-charcoal/50 line-through' : 'text-iwb-green'}`}>
+                ↳ {sub.subject}
+              </button>
+              <span className="ml-2 text-xs text-iwb-charcoal/60">{[sub.ownerName, sub.dueDate].filter(Boolean).join(' · ')}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {open && <TaskPanel task={open} related={[]} onClose={() => setOpen(null)} />}
+    </div>
   )
 }

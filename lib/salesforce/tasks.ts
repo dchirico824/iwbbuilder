@@ -5,9 +5,9 @@
  */
 
 import { soqlString, type SalesforceClient } from './client'
-import { relatedKindOf, taskFields, type AppTask, type TaskInput } from '../tasks'
+import { newTaskFields, relatedKindOf, taskFields, type AppTask, type TaskInput } from '../tasks'
 
-const TASK_FIELDS = `Id, Subject, ActivityDate, Status, IsClosed, Description, OwnerId, Owner.Name, WhatId, What.Name`
+const TASK_FIELDS = `Id, Subject, ActivityDate, Status, IsClosed, Description, OwnerId, Owner.Name, WhatId, What.Name, IWB_Parent_Task_Id__c`
 
 /** Show at most this many open tasks in a list. */
 const LIMIT = 200
@@ -23,10 +23,41 @@ type Row = {
   Owner: { Name?: string } | null
   WhatId: string | null
   What: { Name?: string } | null
+  IWB_Parent_Task_Id__c: string | null
 }
 
-/** Rows → tasks, with each line task's trip filled in by one extra query for all of them. */
+/** 15- or 18-character Id → its 15-character key, for matching. */
+const key = (id: string | null) => (id ?? '').slice(0, 15)
+
+/**
+ * Rows → tasks. At most two more queries for all rows together: the trips of line tasks, and
+ * the subtask family (parents' titles, and open subtask counts).
+ */
 async function toTasks(client: SalesforceClient, rows: Row[]): Promise<AppTask[]> {
+  if (rows.length === 0) return []
+  const parentIds = [...new Set(rows.map((r) => r.IWB_Parent_Task_Id__c).filter((id): id is string => Boolean(id)))]
+  const ownIds = rows.filter((r) => !r.IWB_Parent_Task_Id__c).map((r) => r.Id)
+  const family = client.soql<{ Id: string; Subject: string | null; IsClosed: boolean; IWB_Parent_Task_Id__c: string | null }>(
+    `SELECT Id, Subject, IsClosed, IWB_Parent_Task_Id__c FROM Task
+     WHERE ${[
+       parentIds.length ? `Id IN (${parentIds.map(soqlString).join(',')})` : null,
+       ownIds.length ? `IWB_Parent_Task_Id__c IN (${ownIds.map(soqlString).join(',')})` : null,
+     ]
+       .filter(Boolean)
+       .join(' OR ')}`,
+  )
+  const [familyRows, tasks] = await Promise.all([family, toTasksWithTrips(client, rows)])
+  const subjects = new Map(familyRows.map((t) => [key(t.Id), t.Subject ?? '']))
+  const open = new Map<string, number>()
+  for (const t of familyRows) if (t.IWB_Parent_Task_Id__c && !t.IsClosed) open.set(key(t.IWB_Parent_Task_Id__c), (open.get(key(t.IWB_Parent_Task_Id__c)) ?? 0) + 1)
+  return tasks.map((task) => ({
+    ...task,
+    parentSubject: task.parentId ? (subjects.get(key(task.parentId)) ?? null) : null,
+    openSubtasks: open.get(key(task.id)) ?? 0,
+  }))
+}
+
+async function toTasksWithTrips(client: SalesforceClient, rows: Row[]): Promise<AppTask[]> {
   const lineIds = [...new Set(rows.map((r) => r.WhatId).filter((id): id is string => relatedKindOf(id) === 'line'))]
   const trips = new Map<string, { id: string; name: string | null }>()
   if (lineIds.length) {
@@ -55,6 +86,9 @@ async function toTasks(client: SalesforceClient, rows: Row[]): Promise<AppTask[]
       relatedKind: kind,
       tripId: trip?.id ?? null,
       tripName: trip?.name ?? null,
+      parentId: row.IWB_Parent_Task_Id__c,
+      parentSubject: null,
+      openSubtasks: 0,
     }
   })
 }
@@ -92,7 +126,16 @@ export async function getTask(client: SalesforceClient, taskId: string): Promise
 }
 
 export async function createTask(client: SalesforceClient, input: TaskInput): Promise<string> {
-  return client.create('Task', { ...taskFields(input), Status: 'Not Started' })
+  return client.create('Task', newTaskFields(input))
+}
+
+/** A task's subtasks, open and done, oldest first. */
+export async function listSubtasks(client: SalesforceClient, parentId: string): Promise<AppTask[]> {
+  const rows = await client.soql<Row>(
+    `SELECT ${TASK_FIELDS} FROM Task WHERE IWB_Parent_Task_Id__c IN (${[soqlString(parentId), soqlString(parentId.slice(0, 15))].join(',')})
+     ORDER BY CreatedDate LIMIT ${LIMIT}`,
+  )
+  return toTasksWithTrips(client, rows).then((tasks) => tasks.map((t) => ({ ...t })))
 }
 
 export async function updateTask(client: SalesforceClient, taskId: string, input: TaskInput): Promise<void> {
