@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { BookingSummary } from './salesforce/booking-types'
-import { componentIcon, isTbdSupplier, matchesFilter, stageNumber, stepper, workStats } from './my-work'
+import { componentIcon, isPause, isTbdSupplier, matchesFilter, pausedFrom, stageNumber, stepper, workStats } from './my-work'
 
 const NOW = new Date('2026-12-09T15:00:00Z')
 
@@ -65,5 +65,25 @@ describe('componentIcon and TBD', () => {
   it('spots the TBD placeholder suppliers', () => {
     expect(isTbdSupplier('Hotel – TBD')).toBe(true)
     expect(isTbdSupplier('Hotel Artemide')).toBe(false)
+  })
+})
+
+describe('pauses', () => {
+  it('finds the main stage a booking paused from, skipping chained pauses', () => {
+    expect(pausedFrom([{ oldValue: 'Confirm' }, { oldValue: 'Book' }])).toBe('Confirm')
+    expect(pausedFrom([{ oldValue: 'Waiting on Partner' }, { oldValue: 'Pay Deposit' }, { oldValue: 'Book' }])).toBe('Pay Deposit')
+    expect(pausedFrom([{ oldValue: null }])).toBeNull()
+    expect(pausedFrom([])).toBeNull()
+  })
+  it('knows the pause stages', () => {
+    expect(isPause('Modify')).toBe(true)
+    expect(isPause('On Hold')).toBe(true)
+    expect(isPause('Book')).toBe(false)
+  })
+  it('shows the steps before the paused-from stage as done', () => {
+    const steps = stepper('Waiting on Partner', 'Confirm')
+    expect(steps.filter((s) => s.state === 'done').map((s) => s.stage)).toEqual(['Research', 'Book', 'Pay Deposit', 'Complete Payment'])
+    expect(steps.some((s) => s.state === 'current')).toBe(false)
+    expect(stepper('Book', 'Confirm').find((s) => s.state === 'current')?.stage).toBe('Book')
   })
 })

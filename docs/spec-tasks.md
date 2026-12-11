@@ -368,6 +368,14 @@ After the task app prototype (`lib/my-work.ts`, tested; `app/my-work/work-list.t
   `GET /api/booking-files/<booking>/<version>` as the signed-in user, only for a file on that booking; PDFs and
   images open in the browser, anything else downloads. A booker can remove a file they added (it goes to the
   recycle bin). The list loads when the drawer opens.
+- **Pauses, Resume and Modify (Dec 11 2026):** a paused line (Waiting on Client / Partner, On Hold, Modify)
+  shows the main stage it paused from, read from `Booking_Stage__c` field history (the newest change whose old
+  value is a main stage, so a chain of pauses is skipped), in My tasks ("from Confirm") and in the drawer, where
+  **Resume at <stage>** moves it back (Book if the history has none; completion checks still apply). Choosing
+  **Modify** first asks what changed: `Modify: <date> <text>` is added to the note in the same save as the
+  stage (255-character limit, "shorten it first" if full), and Salesforce gives the trip owner a Task on the
+  booking quoting it (Apex `IWBBookingModify`, after-update trigger `IWBBookingModifyTrigger`; best effort,
+  never blocks the save). "Due today" for Modify is the due-date Flow's job, not the app's.
 ## Booking work at signing (built Dec 10 2026)
 
 Peter's Dec 8 book-by rules, plus capacity round robin (decision cards Dec 10: "Capacity round robin", "Approve, and block TBD").

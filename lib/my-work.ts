@@ -62,15 +62,36 @@ export function stageNumber(stage: string | null): number | null {
 export type StepState = 'done' | 'current' | 'todo'
 
 /**
- * The drawer's stepper. In a side state (waiting, on hold, modify) the main path shows no
- * current step: the record does not say which main stage it paused at.
+ * The drawer's stepper. In a side state (waiting, on hold, modify) no step is current; the steps
+ * before the stage it paused from (field history, see pausedFrom) show as done.
  */
-export function stepper(stage: string | null): Array<{ stage: string; state: StepState }> {
+export function stepper(stage: string | null, pausedAt: string | null = null): Array<{ stage: string; state: StepState }> {
   const at = MAIN_STAGES.indexOf((stage ?? '') as (typeof MAIN_STAGES)[number])
+  const paused = at < 0 ? MAIN_STAGES.indexOf((pausedAt ?? '') as (typeof MAIN_STAGES)[number]) : -1
   return MAIN_STAGES.map((name, index) => ({
     stage: name,
-    state: at < 0 ? 'todo' : index < at ? 'done' : index === at ? 'current' : 'todo',
+    state: at < 0 ? (index < paused ? 'done' : 'todo') : index < at ? 'done' : index === at ? 'current' : 'todo',
   }))
+}
+
+/** Waiting on Client / Partner, On Hold, Modify. */
+export function isPause(stage: string | null): boolean {
+  return (SIDE_STAGES as readonly string[]).includes(stage ?? '')
+}
+
+/** Where Resume goes when the history has no main stage (spec: back to Book). */
+export const RESUME_FALLBACK = 'Book'
+
+/**
+ * The main stage a paused booking paused from: the newest Booking_Stage__c history change whose
+ * old value is a main stage (a chain of pauses, e.g. Waiting on Partner → On Hold, is skipped
+ * over). `history` is newest first. Null when there is none.
+ */
+export function pausedFrom(history: ReadonlyArray<{ oldValue: string | null }>): string | null {
+  for (const change of history) {
+    if ((MAIN_STAGES as readonly string[]).includes(change.oldValue ?? '')) return change.oldValue
+  }
+  return null
 }
 
 export type ComponentIcon = 'stay' | 'car' | 'tour' | 'food' | 'train' | 'flight' | 'other'

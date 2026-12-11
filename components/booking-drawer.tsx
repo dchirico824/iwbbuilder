@@ -10,12 +10,12 @@ import { BookingFiles } from '@/components/booking-files'
 import type { BookingDetail, BookingStage, DrawerTraveller } from '@/lib/salesforce/booking-types'
 import { TOUR_TYPES, formatDob, missingDobs } from '@/lib/drawer-travellers'
 import { stripHtml } from '@/lib/html-text'
-import { SIDE_STAGES, componentIcon, isTbdSupplier, stepper } from '@/lib/my-work'
+import { RESUME_FALLBACK, SIDE_STAGES, componentIcon, isPause, isTbdSupplier, stepper } from '@/lib/my-work'
 import { ComponentIconTile } from '@/components/component-icon'
 import { useLocale, useStrings } from '@/lib/i18n/client'
 import { intlLocale } from '@/lib/i18n'
 import { allergiesChecked, isRestaurant, showsTickets, voucherUrl } from '@/lib/booking-confirm'
-import { checkAllergies, markConfirmed, moveStage, saveConfirmation, saveNote, type DrawerResult } from '@/app/my-work/actions'
+import { checkAllergies, markConfirmed, modify, moveStage, resume, saveConfirmation, saveNote, type DrawerResult } from '@/app/my-work/actions'
 
 /**
  * The booking drawer: where a booker moves a line through its stages. A side panel beside
@@ -50,6 +50,9 @@ export function BookingDrawer({
   const [error, setError] = useState<string | null>(null)
   /** A completion check that refused a stage move: shown in the drawer until the next save. */
   const [blocked, setBlocked] = useState<string | null>(null)
+  /** Moving to Modify asks what changed first (it goes in the note and the owner's Task). */
+  const [modifying, setModifying] = useState(false)
+  const [whatChanged, setWhatChanged] = useState('')
   const working = useWorking()
   const pending = working.busy
 
@@ -79,8 +82,26 @@ export function BookingDrawer({
 
   function changeStage(stage: BookingStage) {
     if (stage === current.stage) return
+    if (stage === 'Modify') {
+      setModifying(true)
+      return
+    }
     save(t.working.updatingStage, () => moveStage(current.id, stage), setBlocked)
   }
+
+  function submitModify() {
+    if (!whatChanged.trim()) return
+    save(t.working.updatingStage, () => modify(current.id, whatChanged).then((result) => {
+      if (result.ok) {
+        setModifying(false)
+        setWhatChanged('')
+      }
+      return result
+    }), setBlocked)
+  }
+
+  const paused = isPause(current.stage)
+  const resumeTo = current.pausedFrom ?? RESUME_FALLBACK
 
   function commitNote() {
     if (note === (current.note ?? '')) return
@@ -250,7 +271,7 @@ export function BookingDrawer({
       <div>
         <h3 className="text-xs font-semibold uppercase tracking-wider text-iwb-charcoal/70">{w.path}</h3>
         <ol className="ml-2 mt-2 border-l-2 border-iwb-sand">
-          {stepper(current.stage).map((step) => (
+          {stepper(current.stage, current.pausedFrom ?? null).map((step) => (
             <li key={step.stage}>
               <button
                 type="button"
@@ -277,6 +298,20 @@ export function BookingDrawer({
         </ol>
       </div>
 
+      {paused && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-50 px-3 py-2.5 text-sm text-amber-900">
+          <span>{current.pausedFrom ? w.pausedFrom(current.pausedFrom) : w.pausedUnknown}</span>
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => save(t.working.updatingStage, () => resume(current.id), setBlocked)}
+            className="rounded-full bg-iwb-green px-4 py-1.5 font-button text-sm text-iwb-cream hover:opacity-90 disabled:opacity-50"
+          >
+            {w.resume(resumeTo)}
+          </button>
+        </div>
+      )}
+
       <div>
         <h3 className="text-xs font-semibold uppercase tracking-wider text-iwb-charcoal/70">{w.sideStates}</h3>
         <div className="mt-2 flex flex-wrap gap-1.5">
@@ -294,6 +329,38 @@ export function BookingDrawer({
             </button>
           ))}
         </div>
+        {modifying && (
+          <div className="mt-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm">
+            <label htmlFor="what-changed" className="font-semibold text-amber-900">
+              {w.whatChanged}
+            </label>
+            <textarea
+              id="what-changed"
+              value={whatChanged}
+              disabled={pending}
+              autoFocus
+              maxLength={200}
+              rows={2}
+              onChange={(event) => setWhatChanged(event.target.value)}
+              placeholder={w.whatChangedPlaceholder}
+              className="mt-1 w-full rounded-xl border border-iwb-sand bg-white px-3 py-2"
+            />
+            <p className="text-xs text-amber-900/80">{w.whatChangedHint}</p>
+            <div className="mt-2 flex gap-2">
+              <button
+                type="button"
+                disabled={pending || !whatChanged.trim()}
+                onClick={submitModify}
+                className="rounded-full bg-iwb-green px-4 py-1.5 font-button text-sm text-iwb-cream hover:opacity-90 disabled:opacity-50"
+              >
+                {w.moveToModify}
+              </button>
+              <button type="button" onClick={() => setModifying(false)} className="rounded-full px-3 py-1.5 text-sm text-iwb-charcoal/70 hover:bg-white">
+                {w.cancel}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {blocked && (

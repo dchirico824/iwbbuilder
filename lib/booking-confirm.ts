@@ -37,8 +37,21 @@ export function allergiesChecked(note: string | null): boolean {
  * not fit in the field (the booker shortens the note first).
  */
 export function withAllergiesLine(note: string | null, date: string, who: string): string | null {
-  const line = `${ALLERGIES_MARKER} ${date} ${who}`.trim()
-  const next = note?.trim() ? `${note.trim()}\n${line}` : line
+  return withLine(note, `${ALLERGIES_MARKER} ${date} ${who}`)
+}
+
+/** The line IWBBookingModify quotes in the trip owner's Task. */
+export const MODIFY_MARKER = 'Modify:'
+
+/** The note with "Modify: <date> <what changed>" added, or null when it would not fit. */
+export function withModifyLine(note: string | null, date: string, whatChanged: string): string | null {
+  const text = whatChanged.replace(/\s+/g, ' ').trim()
+  return text ? withLine(note, `${MODIFY_MARKER} ${date} ${text}`) : null
+}
+
+/** A line added under the note (Salesforce keeps the 255-character text field on one line). */
+function withLine(note: string | null, line: string): string | null {
+  const next = note?.trim() ? `${note.trim()}\n${line.trim()}` : line.trim()
   return next.length <= NOTE_MAX ? next : null
 }
 

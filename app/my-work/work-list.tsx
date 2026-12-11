@@ -160,7 +160,10 @@ export function WorkList({
                       <span className="min-w-0 flex-1">
                         <span className="block truncate font-semibold text-iwb-green">{booking.taskTitle ?? booking.name}</span>
                         <span className="flex flex-wrap items-center gap-x-2 text-xs text-iwb-charcoal/70">
-                          <span>{booking.stage}</span>
+                          <span>
+                            {booking.stage}
+                            {booking.pausedFrom && <span className="text-amber-800"> · {w.fromStage(booking.pausedFrom)}</span>}
+                          </span>
                           {booking.tripName && <span>· {booking.tripName}</span>}
                           {booking.serviceDate && <span>· {w.serviceOn(booking.serviceDate)}</span>}
                           {booking.needsResearch && (

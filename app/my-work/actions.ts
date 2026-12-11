@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache'
 
 import { getSession } from '@/lib/auth/session'
-import { refusedBecause, ruleMessage, withAllergiesLine } from '@/lib/booking-confirm'
+import { refusedBecause, ruleMessage, withAllergiesLine, withModifyLine } from '@/lib/booking-confirm'
 import { getLocale } from '@/lib/i18n/server'
 import { strings } from '@/lib/i18n'
 import {
@@ -12,6 +12,8 @@ import {
   setBookingStage,
   setConfirmation,
   setReservationConfirmed,
+  resumeBooking,
+  startModify,
   type BookingDetail,
   type BookingStage,
   type ConfirmationEdit,
@@ -74,6 +76,25 @@ export async function saveNote(bookingId: string, note: string): Promise<DrawerR
 
 export async function saveConfirmation(bookingId: string, edit: ConfirmationEdit): Promise<DrawerResult> {
   return drawerSave(bookingId, (session) => setConfirmation(session.sf, bookingId, edit))
+}
+
+/** Back to the main stage the booking paused from (field history), or Book. */
+export async function resume(bookingId: string): Promise<DrawerResult> {
+  return drawerSave(bookingId, (session) => resumeBooking(session.sf, bookingId).then(() => undefined))
+}
+
+/**
+ * Move to Modify, with what changed added to the note in the same save. Salesforce
+ * (IWBBookingModify) gives the trip owner a Task quoting it.
+ */
+export async function modify(bookingId: string, whatChanged: string): Promise<DrawerResult> {
+  return drawerSave(bookingId, async (session) => {
+    if (!whatChanged.trim()) throw new RangeError('empty')
+    const current = await getBookingDetail(session.sf, bookingId)
+    const note = withModifyLine(current?.note ?? null, new Date().toISOString().slice(0, 10), whatChanged)
+    if (note === null) throw new NoteFullError()
+    await startModify(session.sf, bookingId, note)
+  })
 }
 
 /** The "Confirmed" tick: stamps now, or clears. */

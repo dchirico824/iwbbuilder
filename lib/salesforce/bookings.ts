@@ -15,6 +15,7 @@ import { soqlString, type SalesforceClient } from './client'
 import { assertNoDueDateWrite, assertNoPriceFields } from './guards'
 import type { BookingDetail, BookingStage, BookingSummary, ConfirmationEdit } from './booking-types'
 import { OPEN_BOOKING_STAGES, type BookerRow } from '../team-load'
+import { RESUME_FALLBACK, isPause, pausedFrom } from '../my-work'
 
 export const SUPPLIER_BOOKING = 'sugati__Supplier_Booking__c'
 
@@ -44,6 +45,39 @@ function toSummary(row: Record<string, unknown>): BookingSummary {
 }
 
 /**
+ * For paused lines: the main stage each paused from, read from Booking_Stage__c field history
+ * in one query (spec: history is on). Lines with no main stage in their history are left out.
+ */
+export async function loadPausedFrom(client: SalesforceClient, bookingIds: readonly string[]): Promise<Record<string, string>> {
+  if (bookingIds.length === 0) return {}
+  const rows = await client.soql<{ ParentId: string; OldValue: string | null }>(
+    `SELECT ParentId, OldValue FROM sugati__Supplier_Booking__History
+     WHERE Field = 'Booking_Stage__c' AND ParentId IN (${bookingIds.map(soqlString).join(',')})
+     ORDER BY CreatedDate DESC, Id DESC`,
+  )
+  const byLine = new Map<string, Array<{ oldValue: string | null }>>()
+  for (const row of rows) {
+    const list = byLine.get(row.ParentId) ?? []
+    list.push({ oldValue: typeof row.OldValue === 'string' ? row.OldValue : null })
+    byLine.set(row.ParentId, list)
+  }
+  const result: Record<string, string> = {}
+  for (const [id, history] of byLine) {
+    const from = pausedFrom(history)
+    if (from) result[id] = from
+  }
+  return result
+}
+
+/** Adds `pausedFrom` to the paused rows (one history query for all of them). */
+async function withPausedFrom<T extends BookingSummary>(client: SalesforceClient, rows: T[]): Promise<T[]> {
+  const paused = rows.filter((row) => isPause(row.stage)).map((row) => row.id)
+  if (paused.length === 0) return rows
+  const from = await loadPausedFrom(client, paused)
+  return rows.map((row) => (isPause(row.stage) ? { ...row, pausedFrom: from[row.id] ?? null } : row))
+}
+
+/**
  * A booker's queue: their bookings, soonest first.
  *
  * Booking Complete is excluded — it is the terminal stage and the daily sweep moves lines
@@ -61,7 +95,7 @@ export async function listMyWork(
        AND Booking_Stage__c != 'Booking Complete'
      ORDER BY Booking_Action_By__c NULLS LAST, sugati__SB_From_Date__c NULLS LAST`,
   )
-  return rows.map(toSummary)
+  return withPausedFrom(client, rows.map(toSummary))
 }
 
 /**
@@ -97,6 +131,9 @@ export async function getBookingDetail(
      WHERE Id = ${soqlString(bookingId)}`,
   )
   if (!row) return null
+  const pausedAt = isPause((row.Booking_Stage__c as string) ?? null)
+    ? ((await loadPausedFrom(client, [row.Id as string]))[row.Id as string] ?? null)
+    : null
   // The Book by rule behind the due date (IWB_Book_By_Rule__mdt), shown read-only in the drawer.
   const recordType = (row['RecordType'] as { Name?: string } | null)?.Name ?? null
   const [rule] = recordType
@@ -108,6 +145,7 @@ export async function getBookingDetail(
   const supplier = row['sugati__SB_Supplier__r'] as Record<string, string | null> | null
   return {
     ...toSummary(row),
+    pausedFrom: pausedAt,
     note: (row.Booking_Note__c as string) ?? null,
     supplierContact: (row.Supplier_Contact_Details__c as string) ?? null,
     finalDetails: (row.Final_Details_Draft__c as string) ?? null,
@@ -168,6 +206,28 @@ export async function setBookingNote(
   note: string,
 ): Promise<void> {
   await write(client, bookingId, { Booking_Note__c: note })
+}
+
+/**
+ * Resume a paused booking at the main stage it paused from (field history), or Book if the
+ * history has none. Completion checks still apply to the move. Returns the stage it went to.
+ */
+export async function resumeBooking(client: SalesforceClient, bookingId: string): Promise<string> {
+  const [row] = await client.soql<{ Booking_Stage__c: string | null }>(
+    `SELECT Booking_Stage__c FROM ${SUPPLIER_BOOKING} WHERE Id = ${soqlString(bookingId)}`,
+  )
+  if (!row || !isPause(row.Booking_Stage__c)) throw new RangeError('not paused')
+  const to = (await loadPausedFrom(client, [bookingId]))[bookingId] ?? RESUME_FALLBACK
+  await write(client, bookingId, { Booking_Stage__c: to })
+  return to
+}
+
+/**
+ * Move to Modify with what changed: the note (with its "Modify:" line) and the stage in one
+ * save, so IWBBookingModify's Task for the trip owner quotes it.
+ */
+export async function startModify(client: SalesforceClient, bookingId: string, note: string): Promise<void> {
+  await write(client, bookingId, { Booking_Stage__c: 'Modify', Booking_Note__c: note })
 }
 
 /**

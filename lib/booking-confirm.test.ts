@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { NOTE_MAX, voucherUrl, allergiesChecked, isRestaurant, refusedBecause, ruleMessage, showsTickets, withAllergiesLine } from './booking-confirm'
+import { NOTE_MAX, withModifyLine, voucherUrl, allergiesChecked, isRestaurant, refusedBecause, ruleMessage, showsTickets, withAllergiesLine } from './booking-confirm'
 import { SalesforceError } from './salesforce/client'
 
 describe('which fields a line shows', () => {
@@ -33,6 +33,16 @@ describe('allergies line in the note', () => {
     expect(allergiesChecked(withAllergiesLine('Table for 4', '2026-12-11', 'Gino'))).toBe(true)
     expect(allergiesChecked('Allergies: none mentioned')).toBe(false)
     expect(allergiesChecked(null)).toBe(false)
+  })
+})
+
+describe('modify line in the note', () => {
+  it('adds what changed, dated, on its own line', () => {
+    expect(withModifyLine('Window table', '2026-12-11', '  4 people,\n not 2 ')).toBe('Window table\nModify: 2026-12-11 4 people, not 2')
+  })
+  it('needs some text, and must fit', () => {
+    expect(withModifyLine(null, '2026-12-11', '   ')).toBeNull()
+    expect(withModifyLine('x'.repeat(NOTE_MAX - 5), '2026-12-11', 'more')).toBeNull()
   })
 })
 

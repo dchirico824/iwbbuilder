@@ -36,6 +36,8 @@ export interface BookingSummary {
   tripStage: string | null
   serviceDate: string | null
   needsResearch: boolean
+  /** For a paused line: the main stage it paused from (field history), if known. */
+  pausedFrom?: string | null
 }
 
 export interface BookingDetail extends BookingSummary {
