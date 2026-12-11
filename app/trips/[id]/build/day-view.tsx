@@ -1127,6 +1127,86 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
             <p className="text-xs text-iwb-charcoal/60">{p.includedTextHint}</p>
           </section>
         )}
+
+        {row && first && (
+          <section>
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-iwb-charcoal/70">{p.when}</h3>
+            <div className="mt-2 grid grid-cols-[3rem_1fr_9.5rem] items-center gap-2">
+              <span className="text-xs text-iwb-charcoal/70">{p.from}</span>
+              <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} aria-label={`${p.from} ${p.date}`} className="rounded-full border border-iwb-sand px-3 py-1.5" />
+              <input
+                type="time"
+                value={departure}
+                onChange={(e) => {
+                  setDeparture(e.target.value)
+                  checkTime('from')(e)
+                }}
+                onBlur={checkTime('from')}
+                onKeyUp={checkTime('from')}
+                aria-label={`${p.from} ${p.time}`}
+                aria-invalid={unfinishedTime.from}
+                className={`w-full rounded-full border px-3 py-1.5 ${unfinishedTime.from ? 'border-red-500' : 'border-iwb-sand'}`}
+              />
+              <span className="text-xs text-iwb-charcoal/70">{p.to}</span>
+              <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} aria-label={`${p.to} ${p.date}`} className="rounded-full border border-iwb-sand px-3 py-1.5" />
+              <input
+                type="time"
+                value={toTime}
+                onChange={(e) => {
+                  setToTime(e.target.value)
+                  checkTime('to')(e)
+                }}
+                onBlur={checkTime('to')}
+                onKeyUp={checkTime('to')}
+                aria-label={`${p.to} ${p.time}`}
+                aria-invalid={unfinishedTime.to}
+                className={`w-full rounded-full border px-3 py-1.5 ${unfinishedTime.to ? 'border-red-500' : 'border-iwb-sand'}`}
+              />
+            </div>
+            {timeUnfinished ? (
+              <p role="alert" className="mt-2 text-xs text-red-700">{p.timeUnfinished}</p>
+            ) : whenProblem ? (
+              <p role="alert" className="mt-2 text-xs text-red-700">{p.whenErrors[whenProblem]}</p>
+            ) : (
+              <p className="mt-2 text-xs text-iwb-charcoal/60">{p.whenHint}</p>
+            )}
+          </section>
+        )}
+
+        {row && row.lines.length > 0 && (
+          <section>
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-iwb-charcoal/70">
+              <span aria-hidden>🔒 </span>
+              {p.notes}
+            </h3>
+            {row.lines.length > 1 && (
+              // A row can hold many lines (a day's places, a stay's options): pick the line, one box.
+              <select
+                value={noteLine}
+                onChange={(e) => setNoteLine(e.target.value)}
+                aria-label={p.notesFor}
+                className="mt-2 w-full rounded-full border border-iwb-sand px-3 py-1.5 text-xs"
+              >
+                {row.lines.map((line) => (
+                  <option key={line.id} value={line.id}>
+                    {(notes[line.id] ?? '').trim() ? '● ' : ''}
+                    {lineLabel(line)}
+                  </option>
+                ))}
+              </select>
+            )}
+            <textarea
+              key={noteLine}
+              value={notes[noteLine] ?? ''}
+              onChange={(e) => setNotes({ ...notes, [noteLine]: e.target.value })}
+              rows={3}
+              aria-label={p.notes}
+              className="mt-2 w-full rounded-2xl border border-dashed border-iwb-sand bg-iwb-canvas/40 px-4 py-2"
+            />
+            <p className="mt-1 text-xs text-iwb-charcoal/60">{p.notesHint}</p>
+          </section>
+        )}
+
         {priced && (
           <section>
             <h3 className="text-xs font-semibold uppercase tracking-wide text-iwb-charcoal/70">{p.choices}</h3>
@@ -1311,50 +1391,6 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
           </section>
         )}
 
-        {row && first && (
-          <section>
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-iwb-charcoal/70">{p.when}</h3>
-            <div className="mt-2 grid grid-cols-[3rem_1fr_9.5rem] items-center gap-2">
-              <span className="text-xs text-iwb-charcoal/70">{p.from}</span>
-              <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} aria-label={`${p.from} ${p.date}`} className="rounded-full border border-iwb-sand px-3 py-1.5" />
-              <input
-                type="time"
-                value={departure}
-                onChange={(e) => {
-                  setDeparture(e.target.value)
-                  checkTime('from')(e)
-                }}
-                onBlur={checkTime('from')}
-                onKeyUp={checkTime('from')}
-                aria-label={`${p.from} ${p.time}`}
-                aria-invalid={unfinishedTime.from}
-                className={`w-full rounded-full border px-3 py-1.5 ${unfinishedTime.from ? 'border-red-500' : 'border-iwb-sand'}`}
-              />
-              <span className="text-xs text-iwb-charcoal/70">{p.to}</span>
-              <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} aria-label={`${p.to} ${p.date}`} className="rounded-full border border-iwb-sand px-3 py-1.5" />
-              <input
-                type="time"
-                value={toTime}
-                onChange={(e) => {
-                  setToTime(e.target.value)
-                  checkTime('to')(e)
-                }}
-                onBlur={checkTime('to')}
-                onKeyUp={checkTime('to')}
-                aria-label={`${p.to} ${p.time}`}
-                aria-invalid={unfinishedTime.to}
-                className={`w-full rounded-full border px-3 py-1.5 ${unfinishedTime.to ? 'border-red-500' : 'border-iwb-sand'}`}
-              />
-            </div>
-            {timeUnfinished ? (
-              <p role="alert" className="mt-2 text-xs text-red-700">{p.timeUnfinished}</p>
-            ) : whenProblem ? (
-              <p role="alert" className="mt-2 text-xs text-red-700">{p.whenErrors[whenProblem]}</p>
-            ) : (
-              <p className="mt-2 text-xs text-iwb-charcoal/60">{p.whenHint}</p>
-            )}
-          </section>
-        )}
 
         {row && first && transport && (
           <section className="space-y-3">
@@ -1470,39 +1506,6 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
           </section>
         )}
 
-        {row && row.lines.length > 0 && (
-          <section>
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-iwb-charcoal/70">
-              <span aria-hidden>🔒 </span>
-              {p.notes}
-            </h3>
-            {row.lines.length > 1 && (
-              // A row can hold many lines (a day's places, a stay's options): pick the line, one box.
-              <select
-                value={noteLine}
-                onChange={(e) => setNoteLine(e.target.value)}
-                aria-label={p.notesFor}
-                className="mt-2 w-full rounded-full border border-iwb-sand px-3 py-1.5 text-xs"
-              >
-                {row.lines.map((line) => (
-                  <option key={line.id} value={line.id}>
-                    {(notes[line.id] ?? '').trim() ? '● ' : ''}
-                    {lineLabel(line)}
-                  </option>
-                ))}
-              </select>
-            )}
-            <textarea
-              key={noteLine}
-              value={notes[noteLine] ?? ''}
-              onChange={(e) => setNotes({ ...notes, [noteLine]: e.target.value })}
-              rows={3}
-              aria-label={p.notes}
-              className="mt-2 w-full rounded-2xl border border-dashed border-iwb-sand bg-iwb-canvas/40 px-4 py-2"
-            />
-            <p className="mt-1 text-xs text-iwb-charcoal/60">{p.notesHint}</p>
-          </section>
-        )}
 
         {row && (
           <section>
