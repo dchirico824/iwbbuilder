@@ -29,6 +29,9 @@ import { checkAllergies, markConfirmed, modify, moveStage, resume, saveConfirmat
  * the stage on save, so after a stage change this takes the re-read record the server
  * action returns rather than updating optimistically — the booker sees the rule's answer,
  * not the app's guess.
+ *
+ * On wide screens it stays in view beside the list and scrolls on its own (capped to the window
+ * height), so its lower half is reachable without scrolling the whole queue (Peter, Dec 11).
  */
 export function BookingDrawer({
   booking,
@@ -156,7 +159,7 @@ export function BookingDrawer({
   return (
     <aside
       aria-label={current.taskTitle ?? current.name}
-      className="flex w-full min-w-0 flex-[1_1_380px] flex-col gap-4 rounded-3xl border border-iwb-sand bg-white p-5 lg:sticky lg:top-4 lg:max-w-[520px]"
+      className="flex w-full min-w-0 flex-[1_1_380px] flex-col gap-4 rounded-3xl border border-iwb-sand bg-white p-5 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:max-w-[520px] lg:overflow-y-auto lg:overscroll-contain"
     >
       <div className="flex items-center justify-between gap-2">
         <span className="flex items-center gap-2">
