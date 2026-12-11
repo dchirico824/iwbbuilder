@@ -422,3 +422,16 @@ export function weekdayDate(iso: string, locale: 'en' | 'it', style: 'short' | '
     timeZone: 'UTC',
   })
 }
+
+/**
+ * The line of a multi-pick slot (several lunch / aperitivo places on one day) whose client text
+ * the itinerary shows: Journey shows the option with the lowest Order, so the panel edits that
+ * line's title and text.
+ */
+export function clientTextLine<T extends { id: string; order?: number | null }>(lines: readonly T[]): T | null {
+  return (
+    [...lines].sort(
+      (a, b) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER) || compareIds(a.id, b.id),
+    )[0] ?? null
+  )
+}

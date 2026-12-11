@@ -214,3 +214,12 @@ describe('weekdayDate', () => {
     expect(weekdayDate('2027-03-11', 'it')).toMatch(/^gio/)
   })
 })
+
+describe('clientTextLine', () => {
+  it('is the pick the itinerary shows: lowest Order, then oldest', async () => {
+    const { clientTextLine } = await import('./day-view')
+    expect(clientTextLine([{ id: 'a2', order: 81 }, { id: 'a1', order: 80 }])?.id).toBe('a1')
+    expect(clientTextLine([{ id: 'b', order: null }, { id: 'a', order: null }])?.id).toBe('a')
+    expect(clientTextLine([])).toBeNull()
+  })
+})

@@ -22,6 +22,7 @@ import {
   type RowKind,
   rowMissingEnds,
   weekdayDate,
+  clientTextLine,
 } from '@/lib/day-view'
 import type { LibraryPlace } from '@/lib/salesforce/day-lines'
 import type { SupplierOption } from '@/lib/salesforce/suppliers'
@@ -714,6 +715,9 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
   const placeKind = PLACE_KINDS.includes(kind)
   // Peter's Dec 11 review: a hotel's options can be opened too, not only the included one.
   const first = (panel.lineId ? row?.lines.find((line) => line.id === panel.lineId) : null) ?? row?.lines[0] ?? null
+  // The line whose client text the panel edits: for a slot with several picks, the one the
+  // itinerary shows (lowest Order; Peter's Dec 11 review: no text box for aperitivo).
+  const textLine = placeKind && row && row.lines.length > 1 ? clientTextLine(row.lines) : first
 
   // Library (priced and place rows)
   const [cityId, setCityId] = useState(slot.whereToGoId ?? '')
@@ -817,8 +821,8 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
   const [queue, setQueue] = useState(first?.needsResearch ?? true)
 
   // Notes
-  const [title, setTitle] = useState(decodeEntities(first?.title ?? ''))
-  const [text, setText] = useState(stripHtml(first?.description ?? null))
+  const [title, setTitle] = useState(decodeEntities(textLine?.title ?? ''))
+  const [text, setText] = useState(stripHtml(textLine?.description ?? null))
   // Room type (stays): free text with the hotel's Sugati room types as suggestions; blank = Standard.
   const initialRoomType = first?.roomType?.trim() || DEFAULT_ROOM_TYPE
   const [roomType, setRoomType] = useState(initialRoomType)
@@ -924,18 +928,18 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
   // option). Rows of several places keep each place's own Sugati text.
   // Trains too (meeting notes, Dec 10): the itinerary shows their text, so Build must as well.
   // Saved to this trip's line only.
-  const editsText = Boolean(first) && (!placeKind || (row?.lines.length ?? 0) === 1)
-  const textChanged = editsText && first !== null && (title !== decodeEntities(first.title ?? '') || text !== stripHtml(first.description ?? null))
+  const editsText = Boolean(textLine)
+  const textChanged = editsText && textLine !== null && (title !== decodeEntities(textLine.title ?? '') || text !== stripHtml(textLine.description ?? null))
   // "This trip only" (default) or "This trip and the library" (meeting notes, Dec 11 2026): only
   // for a line with a real place behind it, and only once the client text itself changed.
-  const descriptionChanged = editsText && first !== null && text.trim() !== '' && text !== stripHtml(first.description ?? null)
-  const canSaveToLibrary = Boolean(first && (first.supplierId || first.activityId) && row?.status.kind !== 'tbd')
+  const descriptionChanged = editsText && textLine !== null && text.trim() !== '' && text !== stripHtml(textLine.description ?? null)
+  const canSaveToLibrary = Boolean(textLine && (textLine.supplierId || textLine.activityId) && row?.status.kind !== 'tbd')
   const [textToLibrary, setTextToLibrary] = useState(false)
 
   /** This line's library text (any type). Text edited by hand is replaced only after asking. */
   function refreshText() {
-    if (!first) return
-    const lineId = first.id
+    if (!textLine) return
+    const lineId = textLine.id
     run(async () => {
       let result = await refreshLineText(tripId, lineId)
       if (!result.ok && result.error === 'edited') {
@@ -956,7 +960,7 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
     if (whenProblem || transportProblem || timeUnfinished) return
     // Saving to the library changes every later trip with this place (Peter, Dec 11 2026): ask again.
     const toLibrary = textChanged && descriptionChanged && canSaveToLibrary && textToLibrary
-    if (toLibrary && first && !window.confirm(p.textScopeConfirm(first.activityName ?? first.supplierName ?? lineLabel(first)))) return
+    if (toLibrary && textLine && !window.confirm(p.textScopeConfirm(textLine.activityName ?? textLine.supplierName ?? lineLabel(textLine)))) return
     // The When, the notes and the transport details (each one bulk update) are saved first, then
     // the section's own fields.
     const extras: Array<() => Promise<EditResult>> = []
@@ -964,8 +968,8 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
     if (notesChanged) extras.push(() => saveNotes(tripId, notesToSave))
     if (transportChanged && row) extras.push(() => saveTransport(tripId, row.lineIds, transportChange))
     // Only when the client text was edited: re-saving would turn its HTML into plain paragraphs.
-    if (textChanged && first)
-      extras.push(() => saveText(tripId, first.id, title, text ? toHtml(text) : '', toLibrary))
+    if (textChanged && textLine)
+      extras.push(() => saveText(tripId, textLine.id, title, text ? toHtml(text) : '', toLibrary))
     if (tourContactChanged && first) extras.push(() => saveTourContact(tripId, first.id, pickupPoint, contactPhone))
     if (roomTypeChanged && first) {
       const match = roomTypes.find((type) => type.name.toLowerCase() === roomType.trim().toLowerCase())
@@ -1498,6 +1502,9 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
 
         {editsText && !priced && (
           <section className="space-y-3">
+            {placeKind && textLine && row && row.lines.length > 1 && (
+              <p className="text-xs text-iwb-charcoal/60">{p.slotTextHint(textLine.activityName ?? lineLabel(textLine))}</p>
+            )}
             <label className="block">
               <span className="text-xs text-iwb-charcoal/70">{p.title}</span>
               <input value={title} onChange={(e) => setTitle(e.target.value)} className="mt-1 w-full rounded-full border border-iwb-sand px-4 py-1.5" />
@@ -1507,7 +1514,7 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
               <textarea value={text} onChange={(e) => setText(e.target.value)} rows={6} className="mt-1 w-full rounded-2xl border border-iwb-sand px-4 py-2" />
             </label>
             {descriptionChanged && canSaveToLibrary && (
-              <TextScope toLibrary={textToLibrary} onChange={setTextToLibrary} rich={hasRichFormatting(first?.description)} />
+              <TextScope toLibrary={textToLibrary} onChange={setTextToLibrary} rich={hasRichFormatting(textLine?.description)} />
             )}
             <RefreshTextButton label={p.refreshText} disabled={busy} onClick={refreshText} />
           </section>

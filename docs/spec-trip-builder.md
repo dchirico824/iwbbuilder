@@ -648,5 +648,9 @@ unused) Supplier Booking record type **Day Summary**: its Itinerary Title is the
   **Open**, which shows that option's details in the panel (photo, map, library details, client
   text, room type, supplier) and edits it; a banner says which option is shown, with **Back to
   option 1**.
+- Slots with several picks (lunch, aperitivo, gelato, walk-in dinner; Peter's Dec 11 review): the
+  panel shows the title and client text of the pick the itinerary shows (lowest Order,
+  `clientTextLine`) and says which pick that is. Edits, Refresh and "This trip and the library" act
+  on that line.
 - Dates: the outline and the day header show the weekday ("Thu 11 Mar", "Thursday 11 March"), and
   so do the line dates in a row (Peter's Dec 11 review).
