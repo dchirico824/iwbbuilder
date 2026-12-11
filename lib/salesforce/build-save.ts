@@ -109,11 +109,12 @@ export async function addOption(
 ): Promise<string> {
   const choiceId = await ensureChoiceGroup(client, baseLineId)
   const optionNumber = await nextOptionNumber(client, choiceId)
-  // An alternative shares its slot's Order, as the planner's options do (spec, Dec 9 2026).
+  // An alternative sits one above its slot's Order, so the client itinerary shows the included
+  // option in the day (ALTERNATIVE_ORDER_OFFSET).
   const [base] = await client.soql<{ sugati__SB_Order__c: number | null }>(
     `SELECT sugati__SB_Order__c FROM ${SUPPLIER_BOOKING} WHERE Id = ${soqlString(baseLineId)}`,
   )
-  const order = base?.sugati__SB_Order__c ?? (await nextOrder(client, option.tripId))
+  const order = (base?.sugati__SB_Order__c ?? (await nextOrder(client, option.tripId))) + ALTERNATIVE_ORDER_OFFSET
 
   const fields = {
     ...lineToFields(option, order),
@@ -123,6 +124,34 @@ export async function addOption(
   assertNoPriceFields(fields)
   return client.create(SUPPLIER_BOOKING, fields)
 }
+
+/**
+ * The client itinerary shows, in the day, the option of a slot with the LOWEST Order, and options
+ * that share an Order come out in no fixed order (tested on the Dec 10 test trip, Dec 11 2026:
+ * with every option on one Order, Journey showed option 2 in the day on day 9, and a different
+ * pick each time on day 2). So an alternative sits one above its slot's Order, and the included
+ * option (the oldest line, which the Build tab and the trip total also treat as included) is the
+ * one the client sees. Alternatives are nested under it, so their own Order places nothing.
+ */
+export const ALTERNATIVE_ORDER_OFFSET = 1
+
+/**
+ * The Order for each line of a row placed at `order`: the oldest line of each choice group (and
+ * every line not in one) gets `order`, the other options `order + 1`.
+ */
+export function slotOrders(lines: ReadonlyArray<{ Id: string; choiceId?: string | null }>, order: number): Map<string, number> {
+  const oldest = new Map<string, string>()
+  for (const line of lines) {
+    if (!line.choiceId) continue
+    const current = oldest.get(line.choiceId)
+    if (!current || compareIds(line.Id, current) < 0) oldest.set(line.choiceId, line.Id)
+  }
+  return new Map(
+    lines.map((line) => [line.Id, line.choiceId && oldest.get(line.choiceId) !== line.Id ? order + ALTERNATIVE_ORDER_OFFSET : order]),
+  )
+}
+
+const compareIds = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 
 /** Lines per insert call: Sugati's trigger and the IWB Flows run per batch, so keep it modest. */
 const BATCH = 200
@@ -135,7 +164,7 @@ const BATCH = 200
  * sObject Collections, and option groups are written in two passes: every included option
  * (the oldest template line in its group) first, the alternatives after — creation order is
  * what makes a line the included one, and it cannot be changed later (spec, Dec 9 2026).
- * Alternatives share their slot's Order, as the planner's do. Prices are never copied.
+ * Alternatives sit one above their slot's Order (ALTERNATIVE_ORDER_OFFSET). Prices are never copied.
  */
 export async function createPlannedLines(
   client: SalesforceClient,
@@ -197,7 +226,8 @@ export async function createPlannedLines(
   for (const item of planned) {
     const alternative = alternativeOf.get(item.line.id)
     if (!alternative) continue
-    const fields = toFields(item, orderOfSlot.get(alternative.group) ?? next++)
+    const slot = orderOfSlot.get(alternative.group)
+    const fields = toFields(item, slot !== undefined ? slot + ALTERNATIVE_ORDER_OFFSET : next++)
     fields.sugati__S_SB_Supplier_Booking_Choice__c = choiceIds[alternative.group]
     fields.sugati__S_SB_Option_Number__c = alternative.optionNumber
     secondPass.push(fields)
@@ -334,6 +364,7 @@ export async function reorderDay(
 interface OwnedLine {
   Id: string
   sugati__SB_Order__c: number | null
+  sugati__S_SB_Supplier_Booking_Choice__c?: string | null
   sugati__SB_Day__c: number | null
   sugati__SB_From_Date__c: string | null
   sugati__SB_To_Date__c: string | null
@@ -342,7 +373,7 @@ interface OwnedLine {
 async function ownedLines(client: SalesforceClient, tripId: string, lineIds: readonly string[]): Promise<OwnedLine[]> {
   if (lineIds.length === 0) return []
   const rows = await client.soql<OwnedLine>(
-    `SELECT Id, sugati__SB_Order__c, sugati__SB_Day__c, sugati__SB_From_Date__c, sugati__SB_To_Date__c FROM ${SUPPLIER_BOOKING}
+    `SELECT Id, sugati__SB_Order__c, sugati__S_SB_Supplier_Booking_Choice__c, sugati__SB_Day__c, sugati__SB_From_Date__c, sugati__SB_To_Date__c FROM ${SUPPLIER_BOOKING}
      WHERE sugati__SB_Opportunity__c = ${soqlString(tripId)} AND Id IN (${lineIds.map(soqlString).join(',')})`,
   )
   if (rows.length !== new Set(lineIds).size) throw new Error('Some lines are not on this trip')
@@ -365,7 +396,7 @@ function shiftDate(isoDate: string | null, days: number): string | null {
 
 /**
  * Move lines to another day (any city, decision 13). Dates shift by the same number of days,
- * and the lines go to the end of their new day, keeping one Order so options stay one slot.
+ * and the lines go to the end of their new day as one slot (alternatives one above, slotOrders).
  */
 export async function moveLines(
   client: SalesforceClient,
@@ -375,11 +406,12 @@ export async function moveLines(
 ): Promise<void> {
   const rows = await ownedLines(client, tripId, lineIds)
   const order = await nextOrder(client, tripId)
+  const orders = slotOrders(rows.map((row) => ({ Id: row.Id, choiceId: row.sugati__S_SB_Supplier_Booking_Choice__c })), order)
   await updateLines(
     client,
     rows.map((row) => {
       const delta = toDay - (row.sugati__SB_Day__c ?? toDay)
-      const fields: Record<string, unknown> = { sugati__SB_Day__c: toDay, sugati__SB_Order__c: order }
+      const fields: Record<string, unknown> = { sugati__SB_Day__c: toDay, sugati__SB_Order__c: orders.get(row.Id) ?? order }
       const from = shiftDate(row.sugati__SB_From_Date__c, delta)
       const to = shiftDate(row.sugati__SB_To_Date__c, delta)
       if (from) fields.sugati__SB_From_Date__c = from
@@ -436,7 +468,7 @@ export async function updateLineText(
  * are; new ones are added; unticked ones are removed. Then the slot's places become ONE slot
  * with options, as Sugati's own options are (Peter and Derek, Dec 10 2026): the oldest line is
  * option 1 — the one the client itinerary shows in the day — and the rest are options 2..n, in
- * the order they were picked, all on option 1's Order. Before, every pick was its own line and
+ * the order they were picked. Before, every pick was its own line and
  * the itinerary listed seven aperitivo bars one after another. Returns how many lines were added
  * and removed.
  */
@@ -480,13 +512,12 @@ export async function setPlaces(
   return { added: toAdd.length, removed: toRemove.length }
 }
 
-const compareIds = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
-
 /**
  * Make these lines one slot with options: one Supplier Booking Choice, option 1 the oldest line
  * (creation order decides the included option, docs/spec-trip-builder.md), the rest 2..n by
- * creation, all on option 1's Order. Only lines whose fields change are written. A single line is
- * left as it is. Returns how many lines were written.
+ * creation, one above option 1's Order so the client itinerary shows option 1 in the day
+ * (ALTERNATIVE_ORDER_OFFSET). Only lines whose fields change are written. A single line is left
+ * as it is. Returns how many lines were written.
  */
 export async function groupAsOptions(client: SalesforceClient, tripId: string, lineIds: readonly string[]): Promise<number> {
   if (lineIds.length < 2) return 0
@@ -512,7 +543,8 @@ export async function groupAsOptions(client: SalesforceClient, tripId: string, l
       const fields: Record<string, unknown> = {}
       if (row.sugati__S_SB_Supplier_Booking_Choice__c !== choiceId) fields.sugati__S_SB_Supplier_Booking_Choice__c = choiceId
       if (row.sugati__S_SB_Option_Number__c !== index + 1) fields.sugati__S_SB_Option_Number__c = index + 1
-      if (row.sugati__SB_Order__c !== order) fields.sugati__SB_Order__c = order
+      const wanted = index === 0 ? order : order + ALTERNATIVE_ORDER_OFFSET
+      if (row.sugati__SB_Order__c !== wanted) fields.sugati__SB_Order__c = wanted
       return { id: row.Id, fields }
     })
     .filter((change) => Object.keys(change.fields).length > 0)
@@ -539,8 +571,9 @@ export async function setLinesDescription(
 }
 
 /**
- * Reorder a day's rows (Move up / Move down). Each row gets one Order for all its lines, so
- * the options of a slot stay together; rows are renumbered from the day's lowest Order.
+ * Reorder a day's rows (Move up / Move down). Each row gets one Order (its alternatives one
+ * above, slotOrders), so the options of a slot stay together; rows are renumbered from the day's
+ * lowest Order.
  */
 export async function reorderRows(
   client: SalesforceClient,
@@ -555,9 +588,13 @@ export async function reorderRows(
   // Only lines whose Order changes are written: fewer records through Sugati's triggers,
   // so a drag saves faster.
   const now = new Map(current.map((r) => [r.Id, r.sugati__SB_Order__c]))
-  const changes = rows.flatMap((lineIds, index) =>
-    lineIds.filter((id) => now.get(id) !== base + index).map((id) => ({ id, fields: { sugati__SB_Order__c: base + index } })),
-  )
+  const choiceOf = new Map(current.map((r) => [r.Id, r.sugati__S_SB_Supplier_Booking_Choice__c ?? null]))
+  const changes = rows.flatMap((lineIds, index) => {
+    const orders = slotOrders(lineIds.map((id) => ({ Id: id, choiceId: choiceOf.get(id) })), base + index)
+    return lineIds
+      .filter((id) => now.get(id) !== orders.get(id))
+      .map((id) => ({ id, fields: { sugati__SB_Order__c: orders.get(id) } }))
+  })
   if (changes.length > 0) await updateLines(client, changes)
 }
 

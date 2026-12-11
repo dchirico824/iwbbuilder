@@ -148,6 +148,12 @@ costs more, `Save €1,000.00` when it costs less.
 The renderer is `sugati_journey.AlternativeOptionsController`. Its body is `(hidden)` managed
 package source, which is why this was established by experiment rather than by reading it.
 
+> **Update, Dec 11 2026:** for *unpriced* options the client itinerary does not use creation
+> order. It shows, in the day, the option with the **lowest `SB_Order__c`**; options that share an
+> Order come out in no fixed order. See "Client itinerary output" at the end. The app now puts
+> alternatives one above their slot's Order, so the oldest line is still the included one
+> everywhere (Build tab, trip total, client itinerary).
+
 ### The rule for the Build tab
 
 **The included option is the oldest line in its choice group, so the app must insert the
@@ -468,3 +474,72 @@ Peter lifted the hold on this (Lead auto-convert stays parked). "+ New trip" on 
   - No email, task, client group or background job.
   - The ATOL workflow rule is inactive.
   - `External_Tour_Booking_With_No_Payment_Expiry_Timer` is managed and meant for tour bookings; no effect was seen.
+
+## Client itinerary output (Dec 11 2026)
+
+From the Dec 10 meeting: trips built in the app looked thin in Sugati's client itinerary. Tested on
+`006P100000gIMpvIAG` (Peter Test LarsonTEst - Italy) against the live digital itinerary.
+
+### Library text (`lib/itinerary-text.ts`)
+
+Sugati's "Refresh all" copies the place's Itinerary Text (`sugati__Itinerary_Text__c.IT_Message__c`,
+Approved, keyed by Supplier / What to do / Transfer Option) into `SB_Itinerary_Description__c`. Hotel
+texts carry "Why consider this stay", Highlights and an "Explore the property" link; template copies
+carried older text without them. The itinerary uses the line's own text for stays
+(`Day_By_Day_Accom_Description_Source__c` = Current on the trip's settings).
+
+- New lines: a stay or tour put on a day ("Include", "+ Client option") gets its place's library
+  text; template hotels get it in the Start step (other template lines keep the template's
+  trip-specific wording); switching a hotel's supplier takes the new hotel's text unless the text
+  was edited; each newly ticked place gets its own text.
+- **Refresh text from library**: trip-wide (Build tab, under "+ Add line") for **stays and tours
+  only** — the library texts for trains, transfers and the lunch / aperitivo slots are generic
+  ("Trenitalia…") while the template's are about this trip, so refreshing them would make the
+  itinerary worse. Per line from the details card, any type.
+- **Never over hand-edited text**: `SB_Itinerary_Description__c` has field history. A change more
+  than a minute after the line was created (Sugati fills text in the insert's own save) counts as an
+  edit — in the app, in the planner, or by an earlier refresh. The trip-wide refresh skips those and
+  says how many it kept; the details card asks first. If the history cannot be read, every line with
+  text counts as edited.
+
+### Grouped recommendation picks
+
+The places ticked for one slot on one day are one slot with options (one Supplier Booking Choice,
+option 1 = oldest line, options 2..n in pick order), not one line per place. The Build tab is
+unchanged: a place row still lists every place, ticks reflect what is on the day, unticking removes.
+
+How the client itinerary shows it: the included pick in the day with its text, then "N additional
+options" listing the others with their text ("Option 2 · Barnum — A hip coffee…"). This does **not**
+depend on `Show_Alternative_Options__c`: with it off (as Send pricing sets it) the options still
+show in the day; that flag governs the separate Alternative Options section that prices them.
+
+**Which option shows in the day: the lowest Order.** With every option on one Order (what the app and
+the planner did), Journey showed option 2 in the day on day 9 and a different pick on day 2 each
+time Orders were touched; swapping Option Numbers changed nothing. Giving option 1 a lower Order than
+its alternatives made it the one shown, every time. So the app now writes alternatives one above
+their slot's Order (`ALTERNATIVE_ORDER_OFFSET` in `lib/salesforce/build-save.ts`) everywhere it sets
+Order: + Client option, the Start step, grouped picks, Move up/down and Move to day. Alternatives are
+nested under option 1, so their Order places nothing in the day.
+
+Not covered: lines the IWBCityRecommendations Apex creates ("Add the city's bundle") are still one
+line per place; that is Salesforce metadata, for a later PR.
+
+### Journey summary (`lib/trip-summary.ts`)
+
+`Itinerary_Configuration__c.Trip_Summary_Content__c` ("Journey Summary" at the top of the
+itinerary) was IWB's generic text on every trip. The app writes an overview of the trip instead:
+
+> Your 11-day journey through Italy: 3 nights in Rome, 3 in Florence and 3 in Venice.
+> **Day 1 · Tue, 20 April 2027**: Check in for your flights
+> **3 nights in Rome**: Donna Camilla Savelli Hotel. Private Rome Guided Driving Tour, … and Private Vatican Tour.
+> …
+> **Day 11 · Fri, 30 April 2027**: Private water taxi: hotel → Marco Polo Airport
+
+Stays from the included Accommodation lines (city, nights, hotel), each stay's included tours and
+excursions, and the first and last day's transfer or first titled line. Written just before Send
+itinerary emails, and from "Write trip summary" on Preview. The stored text starts with an invisible
+`<!-- iwb-trip-summary:hash -->` marker, so the app can tell its own text from a hand edit: an empty
+summary, IWB's default (the `Is_Default__c` configuration's text) or the app's own unchanged text is
+replaced; anything else is kept by Send itinerary and replaced from Preview only after the builder
+confirms. A trip with no itinerary settings yet is told so; the app never creates them.
+

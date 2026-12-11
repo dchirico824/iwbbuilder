@@ -18,7 +18,9 @@ import {
   setLinesDescription,
   updateLineText,
   reorderDay,
+  reorderRows,
   setResearchFlag,
+  slotOrders,
 } from './build-save'
 import { ensureChoiceGroup, nextOptionNumber, nextOrder } from './stamping'
 import type { StartLine } from './templates'
@@ -155,8 +157,8 @@ describe('addOption', () => {
     expect(writes).toHaveLength(1)
     expect(writes[0].fields.sugati__S_SB_Supplier_Booking_Choice__c).toBe('a1pCHOICE')
     expect(writes[0].fields.sugati__S_SB_Option_Number__c).toBe(2)
-    // Shares the slot's Order rather than taking the next one.
-    expect(writes[0].fields.sugati__SB_Order__c).toBe(71)
+    // One above the slot's Order, so the client itinerary shows the included option in the day.
+    expect(writes[0].fields.sugati__SB_Order__c).toBe(72)
   })
 
   it('creates the choice group when the base line has none, as Sugati never does', async () => {
@@ -295,7 +297,7 @@ describe('createPlannedLines (Start step)', () => {
     // The template's own wording is copied; empty text fields are not sent at all.
     expect([second.sugati__SB_Itinerary_Title__c, second.Booking_Note__c]).toEqual(['Lunch — Trastevere', 'Book for 1pm'])
     expect('sugati__SB_Itinerary_Description__c' in second).toBe(false)
-    expect([alternative.sugati__SB_Supplier__c, alternative.sugati__S_SB_Option_Number__c, alternative.sugati__SB_Order__c]).toEqual(['HOTEL_B', 2, 8])
+    expect([alternative.sugati__SB_Supplier__c, alternative.sugati__S_SB_Option_Number__c, alternative.sugati__SB_Order__c]).toEqual(['HOTEL_B', 2, 9])
     expect(alternative.sugati__S_SB_Supplier_Booking_Choice__c).toBe(first.sugati__S_SB_Supplier_Booking_Choice__c)
     for (const write of writes) expect(() => assertNoPriceFields(write.fields)).not.toThrow()
     expect(first.sugati__SB_Opportunity__c).toBe('006TRIP')
@@ -371,7 +373,7 @@ describe('step 2 edits', () => {
         'update',
         'sugati__Supplier_Booking__c',
         'new-2',
-        { sugati__S_SB_Supplier_Booking_Choice__c: 'new-3', sugati__S_SB_Option_Number__c: 2, sugati__SB_Order__c: 4 },
+        { sugati__S_SB_Supplier_Booking_Choice__c: 'new-3', sugati__S_SB_Option_Number__c: 2, sugati__SB_Order__c: 5 },
       ],
     ])
   })
@@ -568,24 +570,24 @@ describe('groupAsOptions (grouped recommendation picks)', () => {
     sugati__S_SB_Option_Number__c: option,
   })
 
-  it('makes the oldest line option 1 and the rest 2..n on its Order, in one choice group', async () => {
+  it('makes the oldest line option 1 and the rest 2..n one above its Order, in one choice group', async () => {
     // Day 2 of the Dec 10 test trip: the template's aperitivo line plus seven separate picks.
     const { client, writes } = fakeClient([[row('a1rB', 266), row('a1rA', 207), row('a1rC', 267)]])
     expect(await groupAsOptions(client, '006TRIP', ['a1rA', 'a1rB', 'a1rC'])).toBe(3)
     expect(writes.map((w) => [w.kind, w.id, w.fields])).toEqual([
       ['create', undefined, {}],
       ['update', 'a1rA', { sugati__S_SB_Supplier_Booking_Choice__c: 'new-1' }],
-      ['update', 'a1rB', { sugati__S_SB_Supplier_Booking_Choice__c: 'new-1', sugati__S_SB_Option_Number__c: 2, sugati__SB_Order__c: 207 }],
-      ['update', 'a1rC', { sugati__S_SB_Supplier_Booking_Choice__c: 'new-1', sugati__S_SB_Option_Number__c: 3, sugati__SB_Order__c: 207 }],
+      ['update', 'a1rB', { sugati__S_SB_Supplier_Booking_Choice__c: 'new-1', sugati__S_SB_Option_Number__c: 2, sugati__SB_Order__c: 208 }],
+      ['update', 'a1rC', { sugati__S_SB_Supplier_Booking_Choice__c: 'new-1', sugati__S_SB_Option_Number__c: 3, sugati__SB_Order__c: 208 }],
     ])
   })
 
   it("reuses option 1's choice group and writes only what changed", async () => {
-    const { client, writes } = fakeClient([[row('a1rA', 5, 'CH1', 1), row('a1rB', 5, 'CH1', 3), row('a1rC', 9)]])
+    const { client, writes } = fakeClient([[row('a1rA', 5, 'CH1', 1), row('a1rB', 6, 'CH1', 3), row('a1rC', 9)]])
     expect(await groupAsOptions(client, '006TRIP', ['a1rA', 'a1rB', 'a1rC'])).toBe(2)
     expect(writes.map((w) => [w.id, w.fields])).toEqual([
       ['a1rB', { sugati__S_SB_Option_Number__c: 2 }],
-      ['a1rC', { sugati__S_SB_Supplier_Booking_Choice__c: 'CH1', sugati__S_SB_Option_Number__c: 3, sugati__SB_Order__c: 5 }],
+      ['a1rC', { sugati__S_SB_Supplier_Booking_Choice__c: 'CH1', sugati__S_SB_Option_Number__c: 3, sugati__SB_Order__c: 6 }],
     ])
   })
 
@@ -622,5 +624,41 @@ describe('setLinesDescription', () => {
     const { client, writes } = fakeClient([[]])
     await expect(setLinesDescription(client, '006TRIP', [{ lineId: 'X', description: 'x' }])).rejects.toThrow('not on this trip')
     expect(writes).toEqual([])
+  })
+})
+
+describe('slotOrders: the client itinerary shows the option with the lowest Order', () => {
+  it('puts each choice group’s oldest line on the Order and its alternatives one above', () => {
+    const orders = slotOrders(
+      [
+        { Id: 'a1rB', choiceId: 'CH' },
+        { Id: 'a1rA', choiceId: 'CH' },
+        { Id: 'a1rC', choiceId: 'CH' },
+        { Id: 'a1rD', choiceId: null },
+      ],
+      40,
+    )
+    expect(Object.fromEntries(orders)).toEqual({ a1rA: 40, a1rB: 41, a1rC: 41, a1rD: 40 })
+  })
+
+  it('reorderRows and moveLines keep alternatives one above their slot', async () => {
+    const lines = [
+      { Id: 'a1rA', sugati__SB_Order__c: 9, sugati__S_SB_Supplier_Booking_Choice__c: 'CH', sugati__SB_Day__c: 2, sugati__SB_From_Date__c: null, sugati__SB_To_Date__c: null },
+      { Id: 'a1rB', sugati__SB_Order__c: 9, sugati__S_SB_Supplier_Booking_Choice__c: 'CH', sugati__SB_Day__c: 2, sugati__SB_From_Date__c: null, sugati__SB_To_Date__c: null },
+      { Id: 'a1rN', sugati__SB_Order__c: 5, sugati__S_SB_Supplier_Booking_Choice__c: null, sugati__SB_Day__c: 2, sugati__SB_From_Date__c: null, sugati__SB_To_Date__c: null },
+    ]
+    const reorder = fakeClient([lines])
+    await reorderRows(reorder.client, '006TRIP', [['a1rB', 'a1rA'], ['a1rN']])
+    expect(reorder.writes.map((w) => [w.id, w.fields.sugati__SB_Order__c])).toEqual([
+      ['a1rB', 6],
+      ['a1rA', 5],
+      ['a1rN', 6],
+    ])
+    const move = fakeClient([lines.slice(0, 2), [{ expr0: 70 }]])
+    await moveLines(move.client, '006TRIP', ['a1rA', 'a1rB'], 4)
+    expect(move.writes.map((w) => [w.id, w.fields.sugati__SB_Order__c])).toEqual([
+      ['a1rA', 71],
+      ['a1rB', 72],
+    ])
   })
 })

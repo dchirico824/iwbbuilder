@@ -33,6 +33,9 @@ itinerary is approved, and stays usable.
   trip, linked from the Opportunity) get `Show_Pricing__c = false` before sending. The site creates that record
   the first time the link is opened (as the Digital Itinerary Site Guest User, with IWB's defaults, pricing
   already off), so the panel asks to open the itinerary once if the trip has none; the app doesn't create it.
+- **Journey summary**: just before the email, the trip's overview is written to the itinerary's
+  `Trip_Summary_Content__c` (docs/spec-trip-builder.md, "Journey summary"), unless someone edited it by
+  hand. It never blocks the send.
 - Then the trip moves to **Itinerary Sent** (never backwards).
 
 ## Quote Pending
