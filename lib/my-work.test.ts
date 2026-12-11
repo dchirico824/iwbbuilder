@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { BookingSummary } from './salesforce/booking-types'
-import { componentIcon, showsPayments, isPause, ownerOptions, isTbdSupplier, matchesFilter, pausedFrom, stageNumber, stepper, workStats } from './my-work'
+import { componentIcon, pauseTone, showsPayments, isPause, ownerOptions, isTbdSupplier, matchesFilter, pausedFrom, stageNumber, stepper, workStats } from './my-work'
 
 const NOW = new Date('2026-12-09T15:00:00Z')
 
@@ -113,5 +113,14 @@ describe('supplier payment ticks', () => {
     expect(showsPayments('Waiting on Partner', 'Complete Payment')).toBe(true)
     expect(showsPayments('Waiting on Partner', 'Book')).toBe(false)
     expect(showsPayments('On Hold', null)).toBe(false)
+  })
+})
+
+describe('pause labels', () => {
+  it('colour Modify apart from the waiting states', () => {
+    expect(pauseTone('Modify')).toBe('modify')
+    expect(pauseTone('On Hold')).toBe('waiting')
+    expect(pauseTone('Waiting on Partner')).toBe('waiting')
+    expect(pauseTone('Book')).toBeNull()
   })
 })

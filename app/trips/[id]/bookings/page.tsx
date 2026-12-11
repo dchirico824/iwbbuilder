@@ -15,6 +15,8 @@ import { ReassignLine, ReassignWholeTrip } from '@/components/reassign'
 import { RelatedTasks } from '@/components/tasks'
 import { CancelTrip } from '@/components/cancel-trip'
 import { CATEGORY_ORDER, categoryOf } from '@/lib/by-trip'
+import { PauseLabel } from '@/components/pause-label'
+import { pauseTone } from '@/lib/my-work'
 
 export const dynamic = 'force-dynamic'
 
@@ -143,7 +145,7 @@ export default async function TripBookingsPage({ params }: { params: Promise<{ i
                   <TravelerFlagRow flags={flagsForLine(travelerFlags, row.sugati__SB_Component_Name__c)} className="ml-2 align-middle" />
                 </td>
                 <td className="py-2 pr-3 text-iwb-charcoal/80">
-                  {row.Booking_Stage__c}
+                  {pauseTone(row.Booking_Stage__c) ? <PauseLabel stage={row.Booking_Stage__c} /> : row.Booking_Stage__c}
                   {row.sugati__SB_Booking_Status__c === 'Cancelled' && (
                     <span className="ml-2 rounded-full bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700">{t.booking.cancel.cancelled}</span>
                   )}

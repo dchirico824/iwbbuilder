@@ -673,6 +673,10 @@ export const it: Strings = {
   work: {
     viewLabel: 'Mostra attività',
     expand: 'Ingrandisci',
+    expandAll: 'Apri tutte le attività',
+    collapseAll: 'Chiudi tutte le attività',
+    nestedTasks: (n: number) => (n === 1 ? '1 attività' : `${n} attività`),
+    overdueCount: (n: number) => `${n} scadute`,
     backToSide: 'Torna di lato',
     smaller: 'Più piccolo',
     views: { due: 'Per scadenza', trip: 'Per viaggio' },

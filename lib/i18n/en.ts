@@ -669,6 +669,10 @@ export const en = {
   work: {
     viewLabel: 'Show tasks',
     expand: 'Expand',
+    expandAll: 'Expand all tasks',
+    collapseAll: 'Collapse all tasks',
+    nestedTasks: (n: number) => (n === 1 ? '1 task' : `${n} tasks`),
+    overdueCount: (n: number) => `${n} overdue`,
     backToSide: 'Back to side',
     smaller: 'Smaller',
     views: { due: 'By due date', trip: 'By trip' },
