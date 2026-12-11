@@ -14,6 +14,7 @@ import { loadBookerOptions } from '@/lib/salesforce/bookings'
 import { ReassignLine, ReassignWholeTrip } from '@/components/reassign'
 import { RelatedTasks } from '@/components/tasks'
 import { CancelTrip } from '@/components/cancel-trip'
+import { CATEGORY_ORDER, categoryOf } from '@/lib/by-trip'
 
 export const dynamic = 'force-dynamic'
 
@@ -110,8 +111,18 @@ export default async function TripBookingsPage({ params }: { params: Promise<{ i
             <th className="py-2 font-medium">{t.bookings.research}</th>
           </tr>
         </thead>
-        <tbody>
-          {rows.map((row) => {
+        {/* Grouped by category, as the team groups bookings (Lodging, Car services, Trains…). */}
+        {CATEGORY_ORDER.map((category) => {
+          const inCategory = rows.filter((row) => categoryOf(row.sugati__SB_Component_Name__c) === category)
+          if (inCategory.length === 0) return null
+          return (
+        <tbody key={category}>
+          <tr>
+            <th colSpan={5} className="pb-1 pt-4 text-left text-xs font-semibold uppercase tracking-wider text-iwb-green">
+              {t.work.categories[category]} · {inCategory.length}
+            </th>
+          </tr>
+          {inCategory.map((row) => {
             const rowFlags = flagsByBooking.get(row.Id) ?? []
             return (
               <tr key={row.Id} className="border-b border-iwb-sand/60 align-top">
@@ -166,6 +177,8 @@ export default async function TripBookingsPage({ params }: { params: Promise<{ i
             )
           })}
         </tbody>
+          )
+        })}
       </table>
       </div>
       <div className="iwb-card mt-6">

@@ -658,6 +658,12 @@ export const it: Strings = {
     },
   },
   work: {
+    viewLabel: 'Mostra attività',
+    views: { due: 'Per scadenza', trip: 'Per viaggio' },
+    travelDates: (from: string | null, to: string | null) => (from ? (to ? `${from} – ${to}` : `dal ${from}`) : 'Date di viaggio mancanti'),
+    bookers: (names: string) => `Prenotazioni: ${names}`,
+    openCount: (n: number) => `${n} aperte`,
+    categories: { lodging: 'Alloggi', cars: 'Auto e transfer', trains: 'Treni', restaurants: 'Ristoranti', tours: 'Tour ed esperienze', flights: 'Voli e traghetti', other: 'Altro' },
     pausedFrom: (stage: string) => `In pausa da ${stage}`,
     pausedUnknown: 'In pausa (nessuna fase precedente trovata: Riprendi torna a Book)',
     fromStage: (stage: string) => `da ${stage}`,

@@ -654,6 +654,12 @@ export const en = {
     },
   },
   work: {
+    viewLabel: 'Show tasks',
+    views: { due: 'By due date', trip: 'By trip' },
+    travelDates: (from: string | null, to: string | null) => (from ? (to ? `${from} – ${to}` : `from ${from}`) : 'No travel dates'),
+    bookers: (names: string) => `Booker: ${names}`,
+    openCount: (n: number) => `${n} open`,
+    categories: { lodging: 'Lodging', cars: 'Car services', trains: 'Trains', restaurants: 'Restaurants', tours: 'Tours & experiences', flights: 'Flights & ferries', other: 'Other' },
     pausedFrom: (stage: string) => `Paused from ${stage}`,
     pausedUnknown: 'Paused (no earlier stage found: Resume goes to Book)',
     fromStage: (stage: string) => `from ${stage}`,
