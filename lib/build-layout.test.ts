@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  blankStays,
   cityStartDays,
   defaultPlan,
   deriveSegments,
@@ -190,5 +191,19 @@ describe('groupOptions', () => {
     expect(singles.map((s) => s.line.id)).toEqual([single.id])
     expect(groups[0].included.line.id).toBe('a0X000000000000001')
     expect(groups[0].alternatives.map((s) => s.line.id)).toEqual(['a0X000000000000002', 'a0X000000000000003'])
+  })
+})
+
+describe('blankStays (start without a template)', () => {
+  it('lays the cities back to back from day 1, with dates from the departure', () => {
+    const plan = [
+      { segment: null, whereToGoId: 'ROME', whereToGoName: 'Rome', nights: 3 },
+      { segment: null, whereToGoId: 'FLOR', whereToGoName: 'Florence', nights: 2 },
+    ]
+    expect(blankStays(plan, '2027-06-01')).toEqual([
+      { whereToGoId: 'ROME', day: 1, nights: 3, fromDate: '2027-06-01', toDate: '2027-06-04' },
+      { whereToGoId: 'FLOR', day: 4, nights: 2, fromDate: '2027-06-04', toDate: '2027-06-06' },
+    ])
+    expect(blankStays(plan, null)[1]).toMatchObject({ day: 4, fromDate: null, toDate: null })
   })
 })

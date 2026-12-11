@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache'
 
 import { getSession } from '@/lib/auth/session'
-import { layoutTrip, type PlanCity } from '@/lib/build-layout'
+import { blankStays, layoutTrip, type PlanCity } from '@/lib/build-layout'
 import {
   addOption,
   createLine,
@@ -105,6 +105,56 @@ export async function buildDays(tripId: string, templateId: string, plan: PlanCi
     return { ok: true, created }
   } catch (error) {
     console.error('buildDays failed', error)
+    return { ok: false, error: 'failed', detail: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+/**
+ * "Start without a template" (Peter, Dec 11 2026): the cities and nights the builder chose, each a
+ * TBD hotel stay back to back from day 1, plus each city's Recommendations bundle. Needs the
+ * trip's departure date (the stays' dates give Sugati their nights). Refuses a trip with lines.
+ */
+export async function buildBlankDays(tripId: string, plan: PlanCity[]): Promise<BuildDaysResult> {
+  const session = await getSession()
+  if (!session.can.build || !SF_ID.test(tripId)) return { ok: false, error: 'invalid' }
+  const valid =
+    Array.isArray(plan) &&
+    plan.length > 0 &&
+    plan.length <= 20 &&
+    plan.every((city) => Number.isInteger(city.nights) && city.nights >= 1 && city.nights <= 30 && SF_ID.test(city.whereToGoId))
+  if (!valid) return { ok: false, error: 'invalid' }
+
+  const client = session.sf
+  const [trip, [existing]] = await Promise.all([
+    getTripHeader(client, tripId),
+    client.soql<{ expr0: number }>(
+      `SELECT COUNT(Id) FROM sugati__Supplier_Booking__c WHERE sugati__SB_Opportunity__c = ${soqlString(tripId)}`,
+    ),
+  ])
+  if (!trip) return { ok: false, error: 'invalid' }
+  if (!trip.departureDate) return { ok: false, error: 'invalid', detail: 'NO_DEPARTURE' }
+  if ((existing?.expr0 ?? 0) > 0) return { ok: false, error: 'notEmpty' }
+
+  try {
+    const [stayType, tbdHotel] = await Promise.all([recordTypeId(client, RECORD_TYPE_FOR_KIND.stay), tbdSupplierId(client, 'stay')])
+    let created = 0
+    for (const stay of blankStays(plan, trip.departureDate)) {
+      await createLine(client, {
+        tripId,
+        recordTypeId: stayType,
+        day: stay.day,
+        fromDate: stay.fromDate ?? undefined,
+        toDate: stay.toDate ?? undefined,
+        whereToGoId: stay.whereToGoId,
+        ...(tbdHotel ? { supplierId: tbdHotel } : {}),
+      })
+      created++
+    }
+    for (const cityId of new Set(plan.map((city) => city.whereToGoId))) await addCityBundle(client, tripId, cityId)
+    revalidatePath(`/trips/${tripId}`, 'layout')
+    return { ok: true, created }
+  } catch (error) {
+    console.error('buildBlankDays failed', error)
     return { ok: false, error: 'failed', detail: error instanceof Error ? error.message : String(error) }
   }
 }

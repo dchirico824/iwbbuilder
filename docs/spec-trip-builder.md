@@ -483,6 +483,15 @@ Peter lifted the hold on this (Lead auto-convert stays parked). "+ New trip" on 
   - The ATOL workflow rule is inactive.
   - `External_Tour_Booking_With_No_Payment_Expiry_Timer` is managed and meant for tour bookings; no effect was seen.
 
+### Dates required, and Build without a template (Peter, Dec 11 2026)
+
+- New trip: departure and return dates are **required** (they were optional). Build lays days out
+  from the departure date.
+- Build's start step: besides picking a template, **Start without a template**. The builder adds
+  cities in order with nights; "Build days" creates one TBD hotel stay (Accommodation, supplier
+  "Hotel – TBD") per city with its dates, back to back from day 1, plus each city's Recommendations
+  bundle. Everything else is added on the days. Needs the trip's departure date.
+
 ## Client itinerary output (Dec 11 2026)
 
 From the Dec 10 meeting: trips built in the app looked thin in Sugati's client itinerary. Tested on
