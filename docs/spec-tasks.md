@@ -145,6 +145,9 @@ Send invoice = stage, not task. Referral gift → monthly report (drop Q-0075). 
 
 Ad hoc tasks related to a Supplier or nothing (vetting, partner updates). Suppliers editable from the app.
 
+
+**Built Dec 11 2026 (Peter: "allow users to add new tasks"):** **Add task** on My tasks, in the booking drawer and on a trip's Bookings tab. A task is a standard Salesforce **Task** (no new fields): Subject (title), OwnerId (who it's for: any active IWB user, default me), ActivityDate (due), Description (notes), WhatId (related to the trip, one booking line, or nothing), Status Not Started. My tasks lists the person's open Tasks (All tasks: everyone's) in the same due buckets as the booking queue, with a "Task" badge; clicking one opens a panel to edit it, **Mark complete** (Status Completed) or **Reopen**. The drawer lists open Tasks on that line; the Bookings tab lists open Tasks on the trip and on any of its lines. Each list is one query (plus one for the trips of line tasks), loaded with the page or when the drawer opens, to stay inside the 50-subrequest limit. Code: `lib/tasks.ts`, `lib/salesforce/tasks.ts`, `app/task-actions.ts`, `components/tasks.tsx`.
+
 ## Open questions
 
 | # | Question | Owner |

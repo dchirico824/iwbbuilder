@@ -12,6 +12,7 @@ import { ResearchToggle } from './research-toggle'
 import { cantBookYet } from '@/lib/salesforce/booking-types'
 import { loadBookerOptions } from '@/lib/salesforce/bookings'
 import { ReassignLine, ReassignWholeTrip } from '@/components/reassign'
+import { RelatedTasks } from '@/components/tasks'
 
 export const dynamic = 'force-dynamic'
 
@@ -151,6 +152,17 @@ export default async function TripBookingsPage({ params }: { params: Promise<{ i
           })}
         </tbody>
       </table>
+      </div>
+      <div className="iwb-card mt-6">
+        {/* Open tasks on the trip and on its lines; a new one can be for the trip, a line, or neither. */}
+        <RelatedTasks
+          relatedIds={[id, ...rows.map((row) => row.Id)]}
+          choices={[
+            { id, label: t.tasks.relatedTrip(trip?.name ?? '') },
+            ...rows.map((row) => ({ id: row.Id, label: t.tasks.relatedLine(row.Task_Title__c ?? row.Name) })),
+            { id: null, label: t.tasks.relatedNone },
+          ]}
+        />
       </div>
     </main>
   )

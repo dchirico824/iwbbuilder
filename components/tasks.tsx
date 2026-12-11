@@ -1,0 +1,293 @@
+'use client'
+
+import { useRouter } from 'next/navigation'
+import { useEffect, useState } from 'react'
+
+import { loadTaskAssigneesAction, loadTasksForAction, saveTaskAction, setTaskDoneAction, type TaskResult } from '@/app/task-actions'
+import { useWorking } from '@/components/working'
+import { useStrings } from '@/lib/i18n/client'
+import type { AppTask, TaskInput } from '@/lib/tasks'
+import { groupByBucket } from '@/lib/work-buckets'
+
+/** A record a new task can be related to, as the form offers it. */
+export interface RelatedChoice {
+  id: string | null
+  label: string
+}
+
+const field = 'mt-0.5 w-full rounded-xl border border-iwb-sand px-3 py-1.5 text-sm disabled:opacity-50'
+const primary = 'rounded-full bg-iwb-green px-4 py-1.5 font-button text-sm text-iwb-cream hover:opacity-90 disabled:opacity-50'
+const quiet = 'rounded-full px-3 py-1.5 text-sm text-iwb-charcoal/70 hover:bg-iwb-canvas'
+
+let assigneesCache: Promise<{ people: Array<{ id: string; name: string }>; me: string }> | null = null
+function useAssignees() {
+  const [data, setData] = useState<{ people: Array<{ id: string; name: string }>; me: string } | null>(null)
+  useEffect(() => {
+    assigneesCache ??= loadTaskAssigneesAction().catch((error) => {
+      assigneesCache = null
+      throw error
+    })
+    let live = true
+    assigneesCache.then((d) => live && setData(d)).catch(() => undefined)
+    return () => {
+      live = false
+    }
+  }, [])
+  return data
+}
+
+/**
+ * A task in a panel over the page: the form (new or edit) and, for an existing task, Complete or
+ * Reopen. `children` is where a task's own content goes below the form (subtasks).
+ */
+export function TaskPanel({
+  task,
+  related,
+  onClose,
+  onSaved,
+  children,
+  defaults,
+}: {
+  task: AppTask | null
+  /** For a new task: what it can be related to (first is the default). */
+  related: readonly RelatedChoice[]
+  onClose: () => void
+  onSaved?: (task: AppTask | null) => void
+  children?: React.ReactNode
+  defaults?: Partial<Pick<TaskInput, 'ownerId'>>
+}) {
+  const t = useStrings().tasks
+  const working = useWorking()
+  const router = useRouter()
+  const assignees = useAssignees()
+  const [form, setForm] = useState<TaskInput>({
+    subject: task?.subject ?? '',
+    ownerId: task?.ownerId ?? defaults?.ownerId ?? '',
+    dueDate: task?.dueDate ?? '',
+    notes: task?.notes ?? '',
+    relatedId: task ? task.relatedId : (related[0]?.id ?? null),
+  })
+  const [error, setError] = useState<string | null>(null)
+  const ownerId = form.ownerId || assignees?.me || ''
+  const busy = working.busy
+
+  function finish(result: TaskResult, toast: string) {
+    if (!result.ok) {
+      setError(result.error)
+      working.toast(result.error, 'error')
+      return
+    }
+    working.toast(toast)
+    onSaved?.(result.task)
+    router.refresh()
+    onClose()
+  }
+
+  function save() {
+    setError(null)
+    void working.run(t.save, async () => finish(await saveTaskAction(task?.id ?? null, { ...form, ownerId }), t.saved))
+  }
+
+  function done(next: boolean) {
+    if (!task) return
+    setError(null)
+    void working.run(t.save, async () => finish(await setTaskDoneAction(task.id, next), next ? t.done : t.reopened))
+  }
+
+  const relatedLabel = task
+    ? task.relatedKind === 'trip'
+      ? t.relatedTrip(task.relatedName ?? '')
+      : task.relatedKind === 'line'
+        ? t.relatedLine(task.relatedName ?? '')
+        : t.relatedNone
+    : null
+
+  return (
+    <div role="dialog" aria-modal="true" aria-label={task ? t.editTitle : t.addTitle} className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/30 p-4 pt-16">
+      <div className="w-full max-w-lg rounded-3xl bg-white p-5 shadow-xl">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="font-display text-xl text-iwb-green">{task ? t.editTitle : t.addTitle}</h2>
+          {task?.closed && <span className="rounded-full bg-iwb-sand px-2 text-xs font-semibold text-iwb-green">{t.completed}</span>}
+        </div>
+        <div className="mt-3 space-y-2.5 text-sm">
+          <label className="block">
+            <span className="text-[11px] uppercase tracking-wider text-iwb-charcoal/60">{t.subject}</span>
+            <input value={form.subject} maxLength={255} autoFocus disabled={busy} onChange={(e) => setForm({ ...form, subject: e.target.value })} className={field} />
+          </label>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block">
+              <span className="text-[11px] uppercase tracking-wider text-iwb-charcoal/60">{t.assignee}</span>
+              <select value={ownerId} disabled={busy || !assignees} onChange={(e) => setForm({ ...form, ownerId: e.target.value })} className={field}>
+                {!assignees && <option value={ownerId}>{t.loading}</option>}
+                {assignees?.people.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.id === assignees.me ? `${p.name} (${t.me})` : p.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block">
+              <span className="text-[11px] uppercase tracking-wider text-iwb-charcoal/60">{t.due}</span>
+              <input type="date" value={form.dueDate ?? ''} disabled={busy} onChange={(e) => setForm({ ...form, dueDate: e.target.value })} className={field} />
+            </label>
+          </div>
+          <label className="block">
+            <span className="text-[11px] uppercase tracking-wider text-iwb-charcoal/60">{t.related}</span>
+            {task ? (
+              <p className="mt-0.5">{relatedLabel}</p>
+            ) : (
+              <select
+                value={form.relatedId ?? ''}
+                disabled={busy || related.length < 2}
+                onChange={(e) => setForm({ ...form, relatedId: e.target.value || null })}
+                className={field}
+              >
+                {related.map((r) => (
+                  <option key={r.id ?? 'none'} value={r.id ?? ''}>
+                    {r.label}
+                  </option>
+                ))}
+              </select>
+            )}
+          </label>
+          <label className="block">
+            <span className="text-[11px] uppercase tracking-wider text-iwb-charcoal/60">{t.notes}</span>
+            <textarea value={form.notes} rows={3} disabled={busy} onChange={(e) => setForm({ ...form, notes: e.target.value })} className={field} />
+          </label>
+          {error && <p className="text-red-700">{error}</p>}
+        </div>
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <button type="button" disabled={busy || !form.subject.trim() || !ownerId} onClick={save} className={primary}>
+            {task ? t.save : t.create}
+          </button>
+          {task && (
+            <button type="button" disabled={busy} onClick={() => done(!task.closed)} className="rounded-full border border-iwb-green px-4 py-1.5 font-button text-sm text-iwb-green hover:bg-iwb-canvas disabled:opacity-50">
+              {task.closed ? t.reopen : t.complete}
+            </button>
+          )}
+          <button type="button" onClick={onClose} className={`ml-auto ${quiet}`}>
+            {task ? t.close : t.cancel}
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>
+  )
+}
+
+/** "+ Add task" and its panel. */
+export function AddTaskButton({ related, className = '', onSaved }: { related: readonly RelatedChoice[]; className?: string; onSaved?: (task: AppTask | null) => void }) {
+  const t = useStrings().tasks
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} className={`rounded-full border border-iwb-sand px-3 py-1 font-button text-xs text-iwb-green hover:border-iwb-apricot ${className}`}>
+        {t.add}
+      </button>
+      {open && <TaskPanel task={null} related={related} onClose={() => setOpen(false)} onSaved={onSaved} />}
+    </>
+  )
+}
+
+/** One task row: badge, title, due, who it's for, and the trip. */
+function TaskRow({ task, onOpen, showOwner }: { task: AppTask; onOpen: () => void; showOwner?: boolean }) {
+  const t = useStrings().tasks
+  return (
+    <button type="button" onClick={onOpen} className="flex min-h-[52px] w-full items-center gap-3 px-3.5 py-2 text-left text-sm hover:bg-iwb-canvas">
+      <span className="shrink-0 rounded-md bg-iwb-green/10 px-1.5 py-1 text-[11px] font-bold text-iwb-green">{t.badge}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate font-semibold text-iwb-green">{task.subject}</span>
+        <span className="flex flex-wrap gap-x-2 text-xs text-iwb-charcoal/70">
+          {task.relatedKind === 'line' && <span>{task.relatedName}</span>}
+          {task.tripName && <span>· {t.onTrip(task.tripName)}</span>}
+          {showOwner && task.ownerName && <span>· {t.forWhom(task.ownerName)}</span>}
+        </span>
+      </span>
+      {task.dueDate && <span className="shrink-0 whitespace-nowrap text-xs font-semibold text-iwb-charcoal/70">{task.dueDate}</span>}
+    </button>
+  )
+}
+
+/** My tasks: open Tasks in the same due buckets as the booking queue, with Add task. */
+export function MyTaskList({ tasks, showOwner = false }: { tasks: readonly AppTask[]; showOwner?: boolean }) {
+  const all = useStrings()
+  const t = all.tasks
+  const [open, setOpen] = useState<AppTask | null>(null)
+  const groups = groupByBucket(tasks)
+  return (
+    <section className="mt-6" aria-labelledby="my-task-list">
+      <div className="flex items-center justify-between gap-2">
+        <h2 id="my-task-list" className="font-display text-lg text-iwb-green">
+          {t.title} ({tasks.length})
+        </h2>
+        <AddTaskButton related={[{ id: null, label: t.relatedNone }]} />
+      </div>
+      {tasks.length === 0 ? (
+        <p className="mt-2 text-sm text-iwb-charcoal/70">{t.none}</p>
+      ) : (
+        <div className="mt-2 space-y-3">
+          {groups.map(({ bucket, items }) => (
+            <div key={bucket}>
+              <h3 className={`mb-1 text-xs font-semibold uppercase tracking-wider ${bucket === 'overdue' ? 'text-red-700' : 'text-iwb-charcoal/70'}`}>
+                {all.buckets[bucket]} · {items.length}
+              </h3>
+              <ul className="overflow-hidden rounded-2xl border border-iwb-sand bg-white">
+                {items.map((task) => (
+                  <li key={task.id} className="border-t border-iwb-sand first:border-t-0">
+                    <TaskRow task={task} showOwner={showOwner} onOpen={() => setOpen(task)} />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      )}
+      {open && <TaskPanel task={open} related={[]} onClose={() => setOpen(null)} />}
+    </section>
+  )
+}
+
+/**
+ * Open tasks on a booking line or a trip (and its lines), loaded when shown, with Add task.
+ * `relatedIds` are what to list; `choices` are what a new task can be related to.
+ */
+export function RelatedTasks({ relatedIds, choices }: { relatedIds: readonly string[]; choices: readonly RelatedChoice[] }) {
+  const t = useStrings().tasks
+  const [tasks, setTasks] = useState<AppTask[] | null>(null)
+  const [failed, setFailed] = useState(false)
+  const [open, setOpen] = useState<AppTask | null>(null)
+  const key = relatedIds.join(',')
+
+  function load() {
+    loadTasksForAction([...relatedIds])
+      .then((list) => (list ? setTasks(list) : setFailed(true)))
+      .catch(() => setFailed(true))
+  }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(load, [key])
+
+  return (
+    <section aria-label={t.title} className="text-sm">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-xs font-semibold uppercase tracking-wider text-iwb-charcoal/70">
+          {t.title}
+          {tasks ? ` (${tasks.length})` : ''}
+        </h3>
+        <AddTaskButton related={choices} onSaved={load} />
+      </div>
+      {tasks === null && !failed && <p className="mt-1 text-iwb-charcoal/60">{t.loading}</p>}
+      {failed && <p className="mt-1 text-red-700">{t.loadFailed}</p>}
+      {tasks && tasks.length === 0 && <p className="mt-1 text-iwb-charcoal/60">{t.none}</p>}
+      {tasks && tasks.length > 0 && (
+        <ul className="mt-1 divide-y divide-iwb-sand/60 rounded-xl border border-iwb-sand">
+          {tasks.map((task) => (
+            <li key={task.id}>
+              <TaskRow task={task} showOwner onOpen={() => setOpen(task)} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {open && <TaskPanel task={open} related={[]} onClose={() => setOpen(null)} onSaved={load} />}
+    </section>
+  )
+}
