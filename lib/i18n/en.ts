@@ -357,6 +357,10 @@ export const en = {
     add: { stay: 'Stay', car: 'Private transfer', tour: 'Experience', lunch: 'Lunch', drinks: 'Aperitivo', gelato: 'Gelato', dinner: 'Walk-in dinner', rail: 'Train', checkOut: 'Check out', freeTime: 'Free time' },
     panel: {
       choices: 'Choices for the client',
+      showOption: 'Open',
+      showingOption: 'Showing',
+      viewingOption: (n: number, included: string) => `You are looking at option ${n}. The included choice is ${included}.`,
+      backToIncluded: 'Back to option 1',
       includedOption: 'Option 1 · included',
       option: (n: number) => `Option ${n}`,
       includedHint: 'The first option created is the one the client sees as included. To change it, use the Sugati planner.',

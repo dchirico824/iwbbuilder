@@ -644,5 +644,9 @@ unused) Supplier Booking record type **Day Summary**: its Itinerary Title is the
   listed as an item at the top of the day; whether Journey uses it as the day heading is not known).
   Checked Dec 11: Journey's day cards show "Day N" and the day's service record-type names only, so
   the title is not on the card. Where it shows inside the day (READ MORE) is still to be seen.
+- Hotel and tour options (Peter's Dec 11 review): each option in a row's **Choices** list has
+  **Open**, which shows that option's details in the panel (photo, map, library details, client
+  text, room type, supplier) and edits it; a banner says which option is shown, with **Back to
+  option 1**.
 - Dates: the outline and the day header show the weekday ("Thu 11 Mar", "Thursday 11 March"), and
   so do the line dates in a row (Peter's Dec 11 review).

@@ -116,7 +116,8 @@ const TILE_COLOURS: Record<RowKind, string> = {
   note: 'bg-iwb-sand text-iwb-charcoal',
 }
 
-type Panel = { anchor: string; day: number; kind: RowKind; recordTypeName?: string }
+/** lineId: the option shown in a priced row's panel (default the included one). */
+type Panel = { anchor: string; day: number; kind: RowKind; recordTypeName?: string; lineId?: string }
 
 // Client text: HTML in Salesforce, plain text in the box (lib/html-text.ts, tested).
 
@@ -576,7 +577,7 @@ export function DayView({ tripId, lines, departureDate, glutenFree, travelerFlag
       {panel && (
         <LinePanel
           // Remount when the row first appears (after "+ Add line" refreshes), so its fields fill in.
-          key={`${panel.anchor}-${panel.day}-${panelRow ? 'row' : 'new'}`}
+          key={`${panel.anchor}-${panel.day}-${panelRow ? 'row' : 'new'}-${panel.lineId ?? ''}`}
           tripId={tripId}
           panel={panel}
           row={panelRow}
@@ -592,6 +593,7 @@ export function DayView({ tripId, lines, departureDate, glutenFree, travelerFlag
           busy={busy}
           run={run}
           onAnchor={(anchor) => setPanel({ ...panel, anchor })}
+          onShowOption={(lineId) => setPanel({ ...panel, lineId })}
           onClose={() => setPanel(null)}
         />
       )}
@@ -699,17 +701,19 @@ interface PanelProps {
   busy: boolean
   run: (action: () => Promise<EditResult>, after?: (result: EditResult & { ok: true }) => void) => void
   onAnchor: (anchor: string) => void
+  onShowOption: (lineId: string) => void
   onClose: () => void
 }
 
-function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree, travelerFlags, salesforceUrl, onReorder, callNotes, busy, run, onAnchor, onClose }: PanelProps) {
+function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree, travelerFlags, salesforceUrl, onReorder, callNotes, busy, run, onAnchor, onShowOption, onClose }: PanelProps) {
   const all = useStrings()
   const t = all.dayView
   const p = t.panel
   const kind = row?.kind ?? panel.kind
   const priced = PRICED_KINDS.includes(kind)
   const placeKind = PLACE_KINDS.includes(kind)
-  const first = row?.lines[0] ?? null
+  // Peter's Dec 11 review: a hotel's options can be opened too, not only the included one.
+  const first = (panel.lineId ? row?.lines.find((line) => line.id === panel.lineId) : null) ?? row?.lines[0] ?? null
 
   // Library (priced and place rows)
   const [cityId, setCityId] = useState(slot.whereToGoId ?? '')
@@ -1004,7 +1008,7 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
       <header className="flex items-center gap-3 border-b border-iwb-sand px-5 py-4">
         <span className={`rounded-lg px-2 py-1 text-[10px] font-semibold tracking-wide ${TILE_COLOURS[kind]}`}>{t.tiles[kind]}</span>
         <h2 className="min-w-0 flex-1 truncate font-display text-base text-iwb-green">
-          {row ? (row.included ? lineLabel(row.included) : placeKind ? row.recordTypeName : row.label) : panel.recordTypeName ?? ''}
+          {row ? (row.included ? lineLabel(first ?? row.included) : placeKind ? row.recordTypeName : row.label) : panel.recordTypeName ?? ''}
         </h2>
         <RoundButton label={p.close} onClick={onClose}>
           ×
@@ -1012,6 +1016,14 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
       </header>
 
       <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4 text-sm">
+        {row?.included && first && first.id !== row.included.id && (
+          <p className="flex items-center gap-2 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            <span className="flex-1">{p.viewingOption(row.lines.indexOf(first) + 1, lineLabel(row.included))}</span>
+            <button type="button" className="font-semibold underline" onClick={() => onShowOption(row.included!.id)}>
+              {p.backToIncluded}
+            </button>
+          </p>
+        )}
         {first?.imageUrl && (
           // eslint-disable-next-line @next/next/no-img-element -- proxied Salesforce File
           <img src={first.imageUrl} alt={first.supplierName ?? first.activityName ?? ''} className="h-40 w-full rounded-2xl object-cover" />
@@ -1284,6 +1296,18 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
                 <li key={line.id} className="flex items-center gap-2 rounded-xl bg-iwb-canvas px-3 py-2">
                   <span className="text-xs text-iwb-charcoal/60">{index === 0 ? p.includedOption : p.option(index + 1)}</span>
                   <span className="min-w-0 flex-1 truncate">{lineLabel(line)}</span>
+                  {line.id === first?.id ? (
+                    <span className="text-xs font-semibold text-iwb-green">{p.showingOption}</span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="text-xs text-iwb-green hover:underline disabled:opacity-40"
+                      disabled={busy}
+                      onClick={() => onShowOption(line.id)}
+                    >
+                      {p.showOption}
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="text-xs text-red-700 hover:underline disabled:opacity-40"
