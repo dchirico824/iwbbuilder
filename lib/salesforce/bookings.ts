@@ -163,7 +163,8 @@ const DETAIL_FIELDS = `${SUMMARY_FIELDS}, Booking_Note__c, Supplier_Contact_Deta
             sugati__SB_What_to_do__r.Meeting_Point__c, sugati__SB_What_to_do__r.Guide_Partner_Contact__c,
             sugati__SB_Room_Type__c, sugati__SB_From_Time__c, sugati__SB_To_Time__c,
             sugati__SB_Opportunity__r.sugati__O_Pax__c, sugati__SB_Opportunity__r.sugati__O_Reference_Number__c,
-            sugati__SB_Booking_Status__c, sugati__SB_Cancellation_Amt__c`
+            sugati__SB_Booking_Status__c, sugati__SB_Cancellation_Amt__c,
+            IWB_Deposit_Paid_On__c, IWB_Balance_Paid_On__c`
 
 export async function getBookingDetail(
   client: SalesforceClient,
@@ -246,6 +247,8 @@ function toDetail(row: Record<string, unknown>, ruleFor: Map<string, string | nu
     tripReference: ((row['sugati__SB_Opportunity__r'] as Record<string, unknown> | null)?.sugati__O_Reference_Number__c as string) ?? null,
     bookingStatus: (row.sugati__SB_Booking_Status__c as string) ?? null,
     cancellationAmount: (row.sugati__SB_Cancellation_Amt__c as number) ?? null,
+    depositPaidOn: (row.IWB_Deposit_Paid_On__c as string) ?? null,
+    balancePaidOn: (row.IWB_Balance_Paid_On__c as string) ?? null,
   }
 }
 
@@ -432,6 +435,22 @@ export async function cancelTripLines(client: SalesforceClient, tripId: string, 
   }
   await client.updateMany(SUPPLIER_BOOKING, records)
   return rows.length
+}
+
+/** Record (a date) or clear (null) the supplier deposit or the final payment. */
+export async function setSupplierPaid(client: SalesforceClient, bookingId: string, which: 'deposit' | 'balance', on: string | null): Promise<void> {
+  if (on !== null && !/^\d{4}-\d{2}-\d{2}$/.test(on)) throw new RangeError('not a date')
+  await write(client, bookingId, { [which === 'deposit' ? 'IWB_Deposit_Paid_On__c' : 'IWB_Balance_Paid_On__c']: on })
+}
+
+/**
+ * The booker changes the current step's due date (Peter, Dec 11 2026). The one place the app
+ * writes Booking_Action_By__c: every other write still goes through assertNoDueDateWrite. The
+ * due-date flow recalculates on the next stage change, so the change lasts for this step only.
+ */
+export async function setBookingDueDate(client: SalesforceClient, bookingId: string, due: string): Promise<void> {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(due)) throw new RangeError('not a date')
+  await client.update(SUPPLIER_BOOKING, bookingId, { Booking_Action_By__c: due })
 }
 
 /** The "Confirmed" tick: stamps when (now), or clears it. */

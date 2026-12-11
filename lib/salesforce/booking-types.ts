@@ -84,6 +84,9 @@ export interface BookingDetail extends BookingSummary {
   bookingStatus: string | null
   /** Supplier cancellation amount (sugati__SB_Cancellation_Amt__c). */
   cancellationAmount: number | null
+  /** Supplier payments recorded by the booker (YYYY-MM-DD), or null. */
+  depositPaidOn: string | null
+  balancePaidOn: string | null
 }
 
 /** A traveller as the booking drawer lists them. */

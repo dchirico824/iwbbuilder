@@ -77,9 +77,13 @@ export const en = {
     saving: 'Saving…',
     // The due date is deliberately read-only: a Salesforce Flow owns it (decision #4).
     dueDateOwnedBySalesforce: 'Set automatically from the stage',
+    dueDateEditable: 'Set from the stage; you can change it for this step. It is set again at the next stage.',
+    dueByHand: (rule: string) => `Changed by hand (the rule says ${rule})`,
+    stepDateKinds: { reached: 'reached', due: 'due', expected: 'due if moved today' },
     confirmations: 'Confirmation',
     website: 'Website',
     emailPartner: 'Email partner',
+    paid: { deposit: 'Deposit paid to supplier', balance: 'Balance paid to supplier', on: 'Paid on' },
     cancel: {
       open: 'Cancel booking…',
       title: 'Cancel this booking',

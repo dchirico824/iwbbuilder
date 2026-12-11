@@ -14,6 +14,8 @@ import {
   setReservationConfirmed,
   resumeBooking,
   cancelBooking,
+  setSupplierPaid,
+  setBookingDueDate,
   cancelTripLines,
   setTourDetails,
   startModify,
@@ -21,6 +23,7 @@ import {
   type BookingStage,
   type ConfirmationEdit,
 } from '@/lib/salesforce/bookings'
+import { loadStepDates, type StepDates } from '@/lib/salesforce/step-dates'
 import { listBookingFiles, removeBookingFile, sameUser, type BookingFile } from '@/lib/salesforce/booking-files'
 
 class NoteFullError extends Error {}
@@ -154,6 +157,29 @@ export async function cancelTrip(tripId: string, reason: string): Promise<{ ok: 
   } catch (error) {
     console.error('[my-work] cancel trip failed', error instanceof Error ? error.message : error)
     return { ok: false, error: t.errors.saveFailed }
+  }
+}
+
+/** "Deposit paid" / "Balance paid": a date (ticking fills in today), or null to clear. */
+export async function markSupplierPaid(bookingId: string, which: 'deposit' | 'balance', on: string | null): Promise<DrawerResult> {
+  if (which !== 'deposit' && which !== 'balance') return { ok: false, error: (await getStrings()).errors.saveFailed }
+  return drawerSave(bookingId, (session) => setSupplierPaid(session.sf, bookingId, which, on))
+}
+
+/** Change the current step's due date (lasts until the next stage change). */
+export async function changeDueDate(bookingId: string, due: string): Promise<DrawerResult> {
+  return drawerSave(bookingId, (session) => setBookingDueDate(session.sf, bookingId, due))
+}
+
+/** Every step's date (reached / due / expected), loaded when a drawer opens. One Apex call. */
+export async function loadStepDatesAction(bookingId: string): Promise<StepDates | null> {
+  if (!SF_ID.test(bookingId)) return null
+  const session = await getSession()
+  try {
+    return await loadStepDates(session.sf, bookingId)
+  } catch (error) {
+    console.error('[my-work] step dates failed', error instanceof Error ? error.message : error)
+    return null
   }
 }
 

@@ -55,6 +55,12 @@ Verified on a throwaway trip with `scripts/verify-phase2a.mjs`: 11/11 stage rule
 
 **Known duplication:** the record-type lead-day ladder (Accommodation 90, Rail 60, Dinner 14…) now exists in both `IWB_New_Booking_Row_Starts_at_Research` and `IWB_Booking_Stage_Due_Date`. The create-time flow is live on real data, so it was left alone rather than refactored to share a formula. Consolidation candidate — if the ladder changes, change both.
 
+### Decision (Peter, Dec 11 2026): due dates are seen and editable
+
+"The due dates should be seen and editable." The flow still sets `Booking_Action_By__c` on every stage change, but the booker can now change the **current step's** date in the drawer; it lasts until the next stage change, when the flow sets the next step's date as before (a typed date does not carry over, so the next step never inherits a wrong date). The app writes the field in exactly one place, `setBookingDueDate()`; every other write still goes through `assertNoDueDateWrite`. The drawer marks a date that differs from the rule's ("Changed by hand (the rule says …)").
+
+**Every step's date** shows beside the booking path: steps reached show the day they were reached (field history), the current step its due date, later steps the date the rule would give if the booking moved there today. Those come from Apex `IWBDueDates` (an invocable action, one call when a drawer opens), which runs the **real flow** inside a savepoint and rolls back, so the dates are never a copy of the formulas. It walks later steps first and then back to the current one, through On Hold, so the "leaving Book" completion checks don't refuse the preview; a hotel with no reservation ref gets a placeholder ref inside the savepoint only. Cost: about 14 queries per step walked (the booking automation), so at most ~6 steps per call, under the 100-query limit. A step whose rule gives no date of its own (e.g. Pay Deposit when the supplier has no payment terms) shows none.
+
 ### Decision (Peter, Dec 8 2026): the sweep runs as specified
 
 Every booking whose service date has passed goes to Booking Complete, **including ones still in Research**. A Research-stage booking whose date passed was never booked, so this records a completion that did not happen — accepted, because all current data is test data. Measured Dec 8 2026 the first run hits **77 bookings**, all in Research, mostly on test trips. They can be changed or ignored.
@@ -226,6 +232,10 @@ lost — if they ever need different leads, Rail needs splitting or a field to d
 | `Experience_Book_By_Days` | 2 | Days after Contract Signed by which an experience must be booked |
 | `Status_Amber_Days` | 3 | A due date this close shows amber; past due shows red |
 | `Lane_Fallback_Booker` | `marianne@italywithbella.com` | Assigned when no lane matches |
+
+### Supplier payments (Dec 11 2026, new fields approved by Peter)
+
+No Sugati field or object records a supplier payment (Payment Log is client card payments; Supplier Payment Due Date is a formula), so two Date fields on Supplier Booking: **`IWB_Deposit_Paid_On__c`** ("Deposit Paid On") and **`IWB_Balance_Paid_On__c`** ("Balance Paid On"), FLS in `IWB_Team_App_Access`. The drawer shows "Deposit paid to supplier" and "Balance paid to supplier" ticks from Pay Deposit onward (or on a line paused from there): ticking fills in today, the date can be changed, unticking clears it. The Payment_Due alert now treats a line as paid when Balance Paid On has a date (Sugati's due date is the final payment's), replacing the old guess "Confirm or later = paid".
 
 ### Red flags — `IWB_Deadline_Alert__mdt`
 
