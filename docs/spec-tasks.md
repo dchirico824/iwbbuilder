@@ -129,6 +129,9 @@ Drawer fields (existing Sugati fields, Dec 11 2026): Reservation ref (all lines)
 
 Email the partner from the booking (Sugati template, pre-filled dates) → logged + sets Waiting on Partner automatically. Booking conversations go to **Slack** (already set up on Supplier Booking). Time in Waiting on Partner = partner response metric.
 
+
+**Built Dec 11 2026 (Email partner):** the drawer's **Email partner** button opens the booker's own mail (mailto:, nothing is sent from Salesforce: partner and client email from Salesforce stays restricted to +livetest for now) with the subject "Booking request – <client surname> – <service> – <date>" and a body in Italian or English per the EN | IT switch: service, dates, times, number of travellers, room type, the client text, and the IWB reference (`sugati__O_Reference_Number__c`). It then logs a completed Email Task ("Emailed partner: …") on the line and moves the line to **Waiting on Partner**; field history keeps the stage it came from, so Resume works. Built in `lib/partner-email.ts` (tested). The Sugati template email and the time-in-Waiting metric are not built.
+
 ## G. Red flags
 
 Today: long text `Contact.Red_Flags__c` + Google sheet. Target: multi-select picklist + optional comment, on trip **and** traveler. Icons on relevant bookings. Daily report: departing in 7 days + red flags. Values (draft): high maintenance, nervous traveler, first timer, mobility/accessibility, large group, neurodiverse, booked own components.
@@ -136,6 +139,9 @@ Today: long text `Contact.Red_Flags__c` + Google sheet. Target: multi-select pic
 ## H. Cancellation
 
 One event: Cancelled → cancellation task to booking owner; booker enters supplier refund; trip builder enters client refund (`sugati__SB_Cancellation_Amt__c`). Whole trip: one action → all bookings Cancelled + task per owner.
+
+
+**Built Dec 11 2026.** One line: the drawer's **Cancel booking…** asks for the supplier cancellation charge (`sugati__SB_Cancellation_Amt__c`, typed "120" or "120,50") and a reason, then saves status **Cancelled** (`sugati__SB_Booking_Status__c`), the amount and a `Cancelled: <date> <reason>` line in the note in one save (the stage is left as it was). Whole trip: **Cancel whole trip…** on the Bookings tab (liaison and owners) cancels every open line with the reason (the oldest note text is trimmed if a note is full). In Salesforce (Apex `IWBBookingCancel`, after-update trigger `IWBBookingCancelTrigger`): one **Client refund** Task per trip for the trip owner listing each cancelled line with its charge and reason, and one **Supplier cancellation** Task per booker holding cancelled lines (other than the person who cancelled). Cancelled lines leave My tasks, All tasks, the team load and reassigning. The client refund amount and Sugati's own cancellation totals are not touched.
 
 ## I. Checklist changes
 

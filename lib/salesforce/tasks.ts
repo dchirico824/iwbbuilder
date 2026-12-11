@@ -154,3 +154,18 @@ export async function loadTaskAssignees(client: SalesforceClient): Promise<Array
   )
   return rows.map((row) => ({ id: row.Id, name: row.Name }))
 }
+
+/**
+ * "Emailed partner": a completed Email task on the line, so the booking's history shows when the
+ * request went out (the email itself is sent from the booker's own mail).
+ */
+export async function logPartnerEmail(client: SalesforceClient, bookingId: string, ownerId: string, subject: string): Promise<string> {
+  return client.create('Task', {
+    Subject: `Emailed partner: ${subject}`.slice(0, 255),
+    TaskSubtype: 'Email',
+    Status: 'Completed',
+    WhatId: bookingId,
+    OwnerId: ownerId,
+    ActivityDate: new Date().toISOString().slice(0, 10),
+  })
+}

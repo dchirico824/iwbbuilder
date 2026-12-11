@@ -74,6 +74,16 @@ export interface BookingDetail extends BookingSummary {
   /** Tours: the library's usual meeting point and guide contact (read only here). */
   libraryMeetingPoint: string | null
   libraryGuideContact: string | null
+  /** For the partner email: room type, times, the trip's party size and IWB reference. */
+  roomType: string | null
+  fromTime: string | null
+  toTime: string | null
+  tripPax: number | null
+  tripReference: string | null
+  /** sugati__SB_Booking_Status__c: Booked / On Hold / Cancelled / Reconfirmed. */
+  bookingStatus: string | null
+  /** Supplier cancellation amount (sugati__SB_Cancellation_Amt__c). */
+  cancellationAmount: number | null
 }
 
 /** A traveller as the booking drawer lists them. */

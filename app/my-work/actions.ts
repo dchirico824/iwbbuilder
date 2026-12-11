@@ -3,8 +3,8 @@
 import { revalidatePath } from 'next/cache'
 
 import { getSession } from '@/lib/auth/session'
-import { refusedBecause, ruleMessage, withAllergiesLine, withModifyLine } from '@/lib/booking-confirm'
-import { getLocale } from '@/lib/i18n/server'
+import { parseAmount, refusedBecause, ruleMessage, withAllergiesLine, withCancelLine, withCancelLineForced, withModifyLine } from '@/lib/booking-confirm'
+import { getLocale, getStrings } from '@/lib/i18n/server'
 import { strings } from '@/lib/i18n'
 import {
   getBookingDetail,
@@ -13,6 +13,8 @@ import {
   setConfirmation,
   setReservationConfirmed,
   resumeBooking,
+  cancelBooking,
+  cancelTripLines,
   setTourDetails,
   startModify,
   type BookingDetail,
@@ -101,6 +103,58 @@ export async function modify(bookingId: string, whatChanged: string): Promise<Dr
 /** A tour's meeting point and guide WhatsApp / phone for this trip. */
 export async function saveTourDetails(bookingId: string, change: { meetingPoint: string; contactPhone: string }): Promise<DrawerResult> {
   return drawerSave(bookingId, (session) => setTourDetails(session.sf, bookingId, change))
+}
+
+/**
+ * After "Email partner" opened the booker's mail: log a completed Email task on the line and
+ * move it to Waiting on Partner (field history keeps the stage it came from, so Resume works).
+ */
+export async function emailedPartner(bookingId: string, subject: string): Promise<DrawerResult> {
+  return drawerSave(bookingId, async (session) => {
+    const { logPartnerEmail } = await import('@/lib/salesforce/tasks')
+    await logPartnerEmail(session.sf, bookingId, session.salesforceUserId, subject)
+    const current = await getBookingDetail(session.sf, bookingId)
+    if (current && current.stage !== 'Waiting on Partner') await setBookingStage(session.sf, bookingId, 'Waiting on Partner')
+  })
+}
+
+/**
+ * Cancel this line: supplier cancellation amount, reason (a "Cancelled:" line in the note), status
+ * Cancelled. Salesforce gives the trip owner a client-refund Task. The line leaves My tasks.
+ */
+export async function cancelLine(bookingId: string, amountText: string, reason: string): Promise<DrawerResult> {
+  const t = (await getStrings()).booking.cancel
+  if (!reason.trim()) return { ok: false, error: t.needReason }
+  const amount = parseAmount(amountText)
+  if (amount === 'bad') return { ok: false, error: t.badAmount }
+  return drawerSave(bookingId, async (session) => {
+    const current = await getBookingDetail(session.sf, bookingId)
+    const note = withCancelLine(current?.note ?? null, new Date().toISOString().slice(0, 10), reason)
+    if (note === null) throw new NoteFullError()
+    await cancelBooking(session.sf, bookingId, { amount, note })
+  })
+}
+
+/**
+ * Cancel the whole trip (liaison and owners): every open line Cancelled with the reason in its
+ * note. Salesforce tasks the trip owner (client refund) and each booker (supplier side).
+ */
+export async function cancelTrip(tripId: string, reason: string): Promise<{ ok: true; cancelled: number } | { ok: false; error: string }> {
+  const t = await getStrings()
+  if (!SF_ID.test(tripId)) return { ok: false, error: t.errors.notFound }
+  if (!reason.trim()) return { ok: false, error: t.booking.cancel.needReason }
+  const session = await getSession()
+  if (!session.can.reassign) return { ok: false, error: t.booking.cancel.notAllowed }
+  try {
+    const day = new Date().toISOString().slice(0, 10)
+    const cancelled = await cancelTripLines(session.sf, tripId, (note) => withCancelLineForced(note, day, reason))
+    revalidatePath('/my-work')
+    revalidatePath(`/trips/${tripId}/bookings`)
+    return { ok: true, cancelled }
+  } catch (error) {
+    console.error('[my-work] cancel trip failed', error instanceof Error ? error.message : error)
+    return { ok: false, error: t.errors.saveFailed }
+  }
 }
 
 /** The "Confirmed" tick: stamps now, or clears. */
