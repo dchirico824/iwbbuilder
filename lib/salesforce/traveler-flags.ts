@@ -64,7 +64,7 @@ function toTraveler(row: Record<string, unknown>): FlaggableTraveler {
   return {
     id: row.Id as string,
     name,
-    fullName: ((row.sugati__GM_Name__c as string) || [first, last].filter(Boolean).join(' ')).trim() || name,
+    fullName: ((row.sugati__GM_Name__c as string) || [first, last].filter(Boolean).join(' ')).replace(/\s+/g, ' ').trim() || name,
     dob: (row.sugati__GM_DOB__c as string) ?? null,
     mobilityRequirements: (row.sugati__S_GM_Mobility_Requirements__c as string) ?? null,
     dietaryRequirements:
