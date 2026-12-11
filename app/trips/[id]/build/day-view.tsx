@@ -35,6 +35,7 @@ import {
 import type { Locale } from '@/lib/i18n'
 import { useLocale, useStrings } from '@/lib/i18n/client'
 import { decodeEntities, stripHtml, toHtml } from '@/lib/html-text'
+import { hasRichFormatting } from '@/lib/itinerary-text'
 import { distanceKm, formatDistance, mapEmbedUrl, mapPrecision, mapsUrl } from '@/lib/line-media'
 import { appendParagraph, tourContactText } from '@/lib/tour-contact'
 import { flagsForLine, type RaisedTravelerFlag } from '@/lib/traveler-flags'
@@ -877,6 +878,11 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
   // Saved to this trip's line only.
   const editsText = Boolean(first) && (!placeKind || (row?.lines.length ?? 0) === 1)
   const textChanged = editsText && first !== null && (title !== decodeEntities(first.title ?? '') || text !== stripHtml(first.description ?? null))
+  // "This trip only" (default) or "This trip and the library" (meeting notes, Dec 11 2026): only
+  // for a line with a real place behind it, and only once the client text itself changed.
+  const descriptionChanged = editsText && first !== null && text.trim() !== '' && text !== stripHtml(first.description ?? null)
+  const canSaveToLibrary = Boolean(first && (first.supplierId || first.activityId) && row?.status.kind !== 'tbd')
+  const [textToLibrary, setTextToLibrary] = useState(false)
 
   /** This line's library text (any type). Text edited by hand is replaced only after asking. */
   function refreshText() {
@@ -903,7 +909,8 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
     if (notesChanged) extras.push(() => saveNotes(tripId, notesToSave))
     if (transportChanged && row) extras.push(() => saveTransport(tripId, row.lineIds, transportChange))
     // Only when the client text was edited: re-saving would turn its HTML into plain paragraphs.
-    if (textChanged && first) extras.push(() => saveText(tripId, first.id, title, text ? toHtml(text) : ''))
+    if (textChanged && first)
+      extras.push(() => saveText(tripId, first.id, title, text ? toHtml(text) : '', descriptionChanged && canSaveToLibrary && textToLibrary))
     if (tourContactChanged && first) extras.push(() => saveTourContact(tripId, first.id, pickupPoint, contactPhone))
     if (roomTypeChanged && first) {
       const match = roomTypes.find((type) => type.name.toLowerCase() === roomType.trim().toLowerCase())
@@ -1131,6 +1138,9 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
               <span className="text-xs text-iwb-charcoal/70">{p.text}</span>
               <textarea value={text} onChange={(e) => setText(e.target.value)} rows={5} className="mt-1 w-full rounded-2xl border border-iwb-sand px-4 py-2" />
             </label>
+            {descriptionChanged && canSaveToLibrary && (
+              <TextScope toLibrary={textToLibrary} onChange={setTextToLibrary} rich={hasRichFormatting(first?.description)} />
+            )}
             <RefreshTextButton label={p.refreshText} disabled={busy} onClick={refreshText} />
             <p className="text-xs text-iwb-charcoal/60">{p.includedTextHint}</p>
           </section>
@@ -1412,6 +1422,9 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
               <span className="text-xs text-iwb-charcoal/70">{p.text}</span>
               <textarea value={text} onChange={(e) => setText(e.target.value)} rows={6} className="mt-1 w-full rounded-2xl border border-iwb-sand px-4 py-2" />
             </label>
+            {descriptionChanged && canSaveToLibrary && (
+              <TextScope toLibrary={textToLibrary} onChange={setTextToLibrary} rich={hasRichFormatting(first?.description)} />
+            )}
             <RefreshTextButton label={p.refreshText} disabled={busy} onClick={refreshText} />
           </section>
         )}
@@ -2120,6 +2133,28 @@ function SupplierRow({
     </div>
   )
 }
+
+/** Where an edited client text goes: this trip's line only (default), or the place's library text too. */
+function TextScope({ toLibrary, onChange, rich }: { toLibrary: boolean; onChange: (value: boolean) => void; rich: boolean }) {
+  const p = useStrings().dayView.panel
+  return (
+    <fieldset className="space-y-1 rounded-xl bg-iwb-canvas px-3 py-2 text-xs">
+      <legend className="sr-only">{p.textScope}</legend>
+      <p className="text-iwb-charcoal/70">{p.textScope}</p>
+      <label className="flex items-center gap-2">
+        <input type="radio" name="text-scope" checked={!toLibrary} onChange={() => onChange(false)} />
+        {p.textScopeTrip}
+      </label>
+      <label className="flex items-center gap-2">
+        <input type="radio" name="text-scope" checked={toLibrary} onChange={() => onChange(true)} />
+        {p.textScopeLibrary}
+      </label>
+      <p className="text-iwb-charcoal/60">{p.textScopeHint}</p>
+      {toLibrary && rich && <p className="rounded-lg bg-amber-50 px-2 py-1 text-amber-900">{p.textScopeRich}</p>}
+    </fieldset>
+  )
+}
+
 
 function RefreshTextButton({ label, disabled, onClick }: { label: string; disabled: boolean; onClick: () => void }) {
   return (

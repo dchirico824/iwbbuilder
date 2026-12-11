@@ -23,7 +23,7 @@ import {
   updateLineText,
 } from '@/lib/salesforce/build-save'
 import { libraryTextFor, withHotelTexts, type TextSource } from '@/lib/itinerary-text'
-import { loadLibraryTexts, planLibraryRefresh } from '@/lib/salesforce/itinerary-text'
+import { loadLibraryTexts, planLibraryRefresh, saveLibraryText } from '@/lib/salesforce/itinerary-text'
 import { swappedInCities } from '@/lib/city-recommendations'
 import { PLACE_KINDS, PRICED_KINDS, RECORD_TYPE_FOR_KIND, type RowKind } from '@/lib/day-view'
 import {
@@ -283,9 +283,36 @@ export async function savePlaces(
   })
 }
 
-export async function saveText(tripId: string, lineId: string, title: string, description: string) {
+/**
+ * Save a line's title and client text. With `alsoLibrary` ("This trip and the library", meeting
+ * notes Dec 11 2026) the new text also becomes the place's library text, so later trips get it;
+ * the default is this trip only. The library place is read from the line here, not trusted from
+ * the browser.
+ */
+export async function saveText(tripId: string, lineId: string, title: string, description: string, alsoLibrary = false) {
   return attempt(tripId, async (client) => {
-    await updateLineText(client, tripId, ids([lineId])[0], { title: title.slice(0, 255), description })
+    const [id] = ids([lineId])
+    await updateLineText(client, tripId, id, { title: String(title).slice(0, 255), description: String(description) })
+    if (alsoLibrary !== true || !String(description).trim()) return
+    const [line] = await client.soql<Record<string, unknown>>(
+      `SELECT RecordType.Name, sugati__SB_Supplier__c, sugati__SB_Supplier__r.Name, sugati__SB_What_to_do__c, sugati__SB_Transfer_Car_Hire_Option__c, sugati__SB_Where_to_go__c
+       FROM sugati__Supplier_Booking__c WHERE Id = ${soqlString(id)} AND sugati__SB_Opportunity__c = ${soqlString(tripId)}`,
+    )
+    if (!line) throw new Error('That line is not on this trip')
+    // A TBD placeholder supplier is not a place: its text must never become library text.
+    const tbd = /\bTBD\b/i.test(((line.sugati__SB_Supplier__r as { Name?: string } | null)?.Name as string) ?? '')
+    const saved = await saveLibraryText(
+      client,
+      {
+        recordTypeName: ((line.RecordType as { Name?: string } | null)?.Name as string) ?? '',
+        supplierId: tbd ? null : ((line.sugati__SB_Supplier__c as string) ?? null),
+        activityId: (line.sugati__SB_What_to_do__c as string) ?? null,
+        transferOptionId: (line.sugati__SB_Transfer_Car_Hire_Option__c as string) ?? null,
+        whereToGoId: (line.sugati__SB_Where_to_go__c as string) ?? null,
+      },
+      String(description),
+    )
+    if (!saved) throw new Error('NO_LIBRARY_PLACE')
   })
 }
 

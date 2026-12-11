@@ -417,6 +417,11 @@ export const en = {
       refreshText: 'Refresh text from library',
       refreshEdited: 'This text was edited after the line was created. Replace it with the library text?',
       refreshNoText: 'This place has no library text yet.',
+      textScope: 'Save this text to',
+      textScopeTrip: 'This trip only',
+      textScopeLibrary: 'This trip and the library',
+      textScopeHint: 'The library text is what later trips get for this place. Leave it on this trip only for anything about this client.',
+      textScopeRich: 'The library text has links or bold headings. Saving from this box turns it into plain paragraphs, in the library too.',
       refreshUnchanged: 'The text already matches the library.',
       moveDown: 'Move down',
       thisLine: (n: number, delta: number) =>

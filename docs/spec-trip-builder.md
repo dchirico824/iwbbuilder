@@ -501,6 +501,14 @@ carried older text without them. The itinerary uses the line's own text for stay
   edit — in the app, in the planner, or by an earlier refresh. The trip-wide refresh skips those and
   says how many it kept; the details card asks first. If the history cannot be read, every line with
   text counts as edited.
+- **This trip and the library** (Peter, Dec 11 2026): when a builder edits a line's client text,
+  the panel asks where it goes: **This trip only** (default) or **This trip and the library**. The
+  library choice writes the same HTML to the place's own Itinerary Text (`libraryKey`: a stay's
+  supplier, otherwise the transfer option, activity, then supplier; never a fallback, so a tour's
+  edit never rewrites its operator's text). It updates the row Build reads (`pickRows`: Approved,
+  no language before English, newest), or creates an Approved row on Holiday Type "Generic" when the
+  place has none. Not offered for TBD lines or rows of several places. The edit box is plain text,
+  so a library text with links or bold headings loses them: the panel warns before saving.
 
 ### Grouped recommendation picks
 

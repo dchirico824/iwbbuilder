@@ -421,6 +421,11 @@ export const it: Strings = {
       refreshText: 'Aggiorna il testo dalla libreria',
       refreshEdited: 'Questo testo è stato modificato dopo la creazione della riga. Sostituirlo con il testo della libreria?',
       refreshNoText: 'Questo luogo non ha ancora un testo in libreria.',
+      textScope: 'Salva questo testo in',
+      textScopeTrip: 'Solo questo viaggio',
+      textScopeLibrary: 'Questo viaggio e la libreria',
+      textScopeHint: 'Il testo della libreria è quello che i prossimi viaggi ricevono per questo luogo. Lascia solo questo viaggio per tutto ciò che riguarda questo cliente.',
+      textScopeRich: 'Il testo della libreria ha link o titoli in grassetto. Salvando da questo riquadro diventa testo semplice, anche nella libreria.',
       refreshUnchanged: 'Il testo corrisponde già alla libreria.',
       moveDown: 'Sposta giù',
       thisLine: (n: number, delta: number) =>

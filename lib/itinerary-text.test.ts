@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest'
 
 import {
   editedAfterCreation,
+  hasRichFormatting,
   inTripRefresh,
   libraryKey,
+  libraryRowToUpdate,
   libraryTextFor,
   pickTexts,
   planRefresh,
@@ -139,5 +141,38 @@ describe('withHotelTexts (Start step)', () => {
       texts,
     )
     expect(lines.map((l) => l.itineraryDescription)).toEqual([HOTEL_TEXT, 'keep me', 'Frecciarossa: Roma Termini → Firenze'])
+  })
+})
+
+describe('libraryRowToUpdate ("update the library too")', () => {
+  it('updates the row Build reads: no-language first, then newest', () => {
+    const rows = [
+      row({ id: 'IT-en', activityId: 'A', language: 'English', lastModified: '2026-12-09' }),
+      row({ id: 'IT-old', activityId: 'A', lastModified: '2026-01-01' }),
+      row({ id: 'IT-new', activityId: 'A', lastModified: '2026-06-01' }),
+      row({ id: 'IT-variant', activityId: 'A', variant: true, lastModified: '2026-12-10' }),
+    ]
+    expect(libraryRowToUpdate({ field: 'activity', id: 'A' }, rows)?.id).toBe('IT-new')
+  })
+
+  it('never picks a fallback place: a tour with no text of its own gets a new row', () => {
+    const rows = [row({ id: 'IT-operator', supplierId: 'OPERATOR' })]
+    const key = libraryKey({ recordTypeName: 'Excursion', supplierId: 'OPERATOR', activityId: 'TOUR' })!
+    expect(key).toEqual({ field: 'activity', id: 'TOUR' })
+    expect(libraryRowToUpdate(key, rows)).toBeNull()
+  })
+
+  it('matches 15- and 18-character ids', () => {
+    const rows = [row({ id: 'IT-1', supplierId: HOTEL })]
+    expect(libraryRowToUpdate({ field: 'supplier', id: HOTEL.slice(0, 15) }, rows)?.id).toBe('IT-1')
+  })
+})
+
+describe('hasRichFormatting', () => {
+  it('spots links and bold that the plain-text box drops', () => {
+    expect(hasRichFormatting(HOTEL_TEXT)).toBe(true)
+    expect(hasRichFormatting('<p><strong>Highlights</strong></p>')).toBe(true)
+    expect(hasRichFormatting('<p>Plain</p><p>Two<br>lines</p>')).toBe(false)
+    expect(hasRichFormatting(null)).toBe(false)
   })
 })
