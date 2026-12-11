@@ -139,6 +139,7 @@ export const en = {
     generic: 'Sign-in did not complete. Try again.',
   },
   trip: {
+    digitalItinerary: 'Open digital itinerary',
     tabs: {
       build: 'Build',
       bookings: 'Bookings',
@@ -367,6 +368,15 @@ export const en = {
       day: 'Day',
       moveUp: 'Move up',
       openMap: 'Open in Google Maps',
+      mapOfPlace: (name: string) => `Map of ${name}`,
+      mapFromStop: (distance: string, name: string) => `${distance} from ${name}`,
+      mapWalkFrom: (name: string) => `Walking route from ${name}`,
+      mapPlaceOnly: 'Show the place only',
+      mapBack: 'Back to this line',
+      mapDayStopHint: 'The day’s previous stop. Tap 📍 beside a place to see it here.',
+      showOnMap: (name: string) => `Show ${name} on the map`,
+      nearest: 'Nearest first',
+      nearestHint: (name: string) => `Sort by distance from ${name}`,
       mapExact: 'Exact',
       tour: {
         fromLibrary: 'From the library',

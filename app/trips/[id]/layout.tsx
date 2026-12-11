@@ -10,6 +10,7 @@ import { loadTravelerFlagConfig, loadTravelersForFlags } from '@/lib/salesforce/
 import { TravelerFlagRow } from '@/components/traveler-flag-row'
 import { getStrings } from '@/lib/i18n/server'
 import { loadWorkflow } from '@/lib/salesforce/workflow'
+import { digitalItineraryUrl } from '@/lib/workflow'
 import { WorkflowBar } from './workflow-bar'
 
 export const dynamic = 'force-dynamic'
@@ -63,6 +64,16 @@ export default async function TripLayout({
           <h1 className="font-display text-2xl text-iwb-green">{trip.name}</h1>
           <TravelerFlagRow flags={travelerFlags} labels />
           <Link href={`/trips/${id}/travelers`} className="text-xs text-iwb-green underline underline-offset-2 hover:text-iwb-apricot">{t.travelerFlags.edit}</Link>
+          {/* The client's digital itinerary, on every trip tab (Peter, Dec 11 2026). The URL comes with the
+              workflow row already loaded here, so it costs no extra Salesforce call. */}
+          <a
+            href={workflow?.itineraryUrl ?? digitalItineraryUrl(id, null)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="ml-auto shrink-0 rounded-full border border-iwb-green px-4 py-1.5 text-xs text-iwb-green hover:bg-iwb-green hover:text-iwb-canvas"
+          >
+            {t.trip.digitalItinerary} ↗
+          </a>
         </div>
         <p className="mt-1 text-sm text-iwb-charcoal/80">
           {trip.stage}

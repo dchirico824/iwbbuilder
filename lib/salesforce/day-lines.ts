@@ -10,7 +10,7 @@ import type { PreviewLine } from '../preview'
 import { fromSalesforceTime } from '../line-times'
 import { isTransport, TRANSPORT_SOQL, transportFromRow, type TransportPlace } from '../line-transport'
 import { normalise } from '../place-expansion'
-import { LINE_MEDIA_SOQL, lineImageUrl, mapsUrl, type LineImageRecord } from '../line-media'
+import { LINE_MEDIA_SOQL, lineImageUrl, mapQuery, mapsUrl, type LineImageRecord } from '../line-media'
 
 export async function loadDayLines(client: SalesforceClient, tripId: string): Promise<DayLine[]> {
   return queryLines(client, tripId, '')
@@ -88,12 +88,29 @@ async function queryLines(client: SalesforceClient, tripId: string, extraWhere: 
   }))
 }
 
-function media(row: Record<string, unknown>): Pick<DayLine, 'imageUrl' | 'mapUrl' | 'placeAddress' | 'supplierPhone' | 'supplierEmail' | 'supplierWebsite'> {
+function media(row: Record<string, unknown>): Pick<DayLine, 'imageUrl' | 'mapUrl' | 'mapQuery' | 'placeAddress' | 'supplierPhone' | 'supplierEmail' | 'supplierWebsite'> {
   const activity = (row.sugati__SB_What_to_do__r as Record<string, unknown> | null) ?? null
   const supplier = (row.sugati__SB_Supplier__r as Record<string, unknown> | null) ?? null
   const images = (row.sugati__SupplierBookingImages__r as { records?: LineImageRecord[] } | null)?.records ?? []
   const city = ((row.sugati__SB_Where_to_go__r as { Name?: string } | null)?.Name as string) ?? null
   const text = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null)
+  const sources = [
+    activity && {
+      googleMapUrl: activity.sugati_journey__WH_Google_Map_URL__c as string,
+      latitude: activity.sugati__WH_Location__Latitude__s as number,
+      longitude: activity.sugati__WH_Location__Longitude__s as number,
+      address: activity.Address__c as string,
+      name: activity.Name as string,
+      city,
+    },
+    supplier && {
+      latitude: supplier.sugati__S_Latitude__c as string,
+      longitude: supplier.sugati__S_Longitude__c as string,
+      address: [supplier.sugati__S_Street__c, supplier.sugati__S_City__c].filter(Boolean).join(', '),
+      name: supplier.Name as string,
+      city,
+    },
+  ]
   const supplierAddress = [supplier?.sugati__S_Street__c, supplier?.sugati__S_City__c].map(text).filter(Boolean).join(', ')
   return {
     placeAddress: text(activity?.Address__c) ?? (supplierAddress || null),
@@ -101,23 +118,8 @@ function media(row: Record<string, unknown>): Pick<DayLine, 'imageUrl' | 'mapUrl
     supplierEmail: text(supplier?.sugati__S_Email__c),
     supplierWebsite: text(supplier?.sugati__S_Website__c),
     imageUrl: lineImageUrl(images[0]),
-    mapUrl: mapsUrl(
-      activity && {
-        googleMapUrl: activity.sugati_journey__WH_Google_Map_URL__c as string,
-        latitude: activity.sugati__WH_Location__Latitude__s as number,
-        longitude: activity.sugati__WH_Location__Longitude__s as number,
-        address: activity.Address__c as string,
-        name: activity.Name as string,
-        city,
-      },
-      supplier && {
-        latitude: supplier.sugati__S_Latitude__c as string,
-        longitude: supplier.sugati__S_Longitude__c as string,
-        address: [supplier.sugati__S_Street__c, supplier.sugati__S_City__c].filter(Boolean).join(', '),
-        name: supplier.Name as string,
-        city,
-      },
-    ),
+    mapUrl: mapsUrl(...sources),
+    mapQuery: mapQuery(...sources),
   }
 }
 
@@ -206,6 +208,8 @@ export interface LibraryPlace {
   supplierId: string | null
   /** Google Maps link for places and experiences. */
   mapUrl?: string | null
+  /** What the inline map shows: "lat,lng" or a name search (lib/line-media.ts). */
+  mapQuery?: string | null
   /** Position in IWB's curated city list (IWB_City_Bundle_Item__mdt), 1 = first; null = not on it. */
   iwbPick?: number | null
 }
@@ -328,5 +332,6 @@ async function loadLibraryRaw(client: SalesforceClient, whereToGoId: string, kin
       field: 'activity',
       supplierId: p.supplierId,
       mapUrl: p.mapUrl,
+      mapQuery: p.mapQuery,
     }))
 }

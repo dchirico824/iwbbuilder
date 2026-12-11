@@ -143,6 +143,7 @@ export const it: Strings = {
     generic: "L'accesso non è andato a buon fine. Riprova.",
   },
   trip: {
+    digitalItinerary: 'Apri l’itinerario digitale',
     tabs: {
       build: 'Costruisci',
       bookings: 'Prenotazioni',
@@ -371,6 +372,15 @@ export const it: Strings = {
       day: 'Giorno',
       moveUp: 'Sposta su',
       openMap: 'Apri in Google Maps',
+      mapOfPlace: (name: string) => `Mappa di ${name}`,
+      mapFromStop: (distance: string, name: string) => `${distance} da ${name}`,
+      mapWalkFrom: (name: string) => `Percorso a piedi da ${name}`,
+      mapPlaceOnly: 'Mostra solo il luogo',
+      mapBack: 'Torna a questa riga',
+      mapDayStopHint: 'La tappa precedente del giorno. Tocca 📍 accanto a un luogo per vederlo qui.',
+      showOnMap: (name: string) => `Mostra ${name} sulla mappa`,
+      nearest: 'Più vicini prima',
+      nearestHint: (name: string) => `Ordina per distanza da ${name}`,
       mapExact: 'Esatta',
       tour: {
         fromLibrary: 'Dalla libreria',

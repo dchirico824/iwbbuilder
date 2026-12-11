@@ -35,7 +35,7 @@ import {
 import type { Locale } from '@/lib/i18n'
 import { useLocale, useStrings } from '@/lib/i18n/client'
 import { decodeEntities, stripHtml, toHtml } from '@/lib/html-text'
-import { mapPrecision, mapsUrl } from '@/lib/line-media'
+import { distanceKm, formatDistance, mapEmbedUrl, mapPrecision, mapsUrl } from '@/lib/line-media'
 import { appendParagraph, tourContactText } from '@/lib/tour-contact'
 import { flagsForLine, type RaisedTravelerFlag } from '@/lib/traveler-flags'
 import { TravelerFlagRow } from '@/components/traveler-flag-row'
@@ -825,6 +825,11 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
     .filter((place) =>
       !chip ? true : chip === 'call' ? fromCall(place) : chip.endsWith('★') ? place.rating?.startsWith(chip[0]) : place.tags.includes(chip),
     )
+    .sort((a, b) =>
+      nearest && stopBefore
+        ? (distanceKm(stopBefore.query, a.mapQuery) ?? Infinity) - (distanceKm(stopBefore.query, b.mapQuery) ?? Infinity)
+        : 0,
+    )
     .slice(0, 80)
 
   const included = row?.included ?? null
@@ -845,6 +850,17 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
     : row?.lineIds.length ?? 0
   const delta = lineCount - (row?.lineIds.length ?? 0)
   const rowIndex = row ? rows.findIndex((r) => r.key === row.key) : -1
+
+  // Inline map (meeting notes, Dec 10): where this place is, and how far from the day's stop
+  // before it (lunch near the Vatican after the Vatican tour). A new row counts as the last.
+  const stopBefore = previousStop(rows, rowIndex >= 0 ? rowIndex : rows.length)
+  const [preview, setPreview] = useState<{ name: string; query: string } | null>(null)
+  const [nearest, setNearest] = useState(false)
+  const ownStop = first?.mapQuery ? { name: first.activityName ?? lineLabel(first), query: first.mapQuery } : null
+  const awayFromStop = (query: string | null | undefined) => {
+    const km = stopBefore ? distanceKm(stopBefore.query, query) : null
+    return km === null || !stopBefore ? null : p.mapFromStop(formatDistance(km), stopBefore.name)
+  }
 
   function moveWithinDay(by: -1 | 1) {
     if (rowIndex < 0) return
@@ -938,27 +954,19 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
       </header>
 
       <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4 text-sm">
-        {(first?.imageUrl || first?.mapUrl) && (
-          <section className="space-y-2">
-            {first?.imageUrl && (
-              // eslint-disable-next-line @next/next/no-img-element -- proxied Salesforce File
-              <img src={first.imageUrl} alt={first.supplierName ?? first.activityName ?? ''} className="h-40 w-full rounded-2xl object-cover" />
-            )}
-            {first?.mapUrl && (
-              <span className="flex flex-wrap items-center gap-2">
-                <a
-                  href={first.mapUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-sm text-iwb-green underline underline-offset-2 hover:text-iwb-apricot"
-                >
-                  <span aria-hidden>📍</span>
-                  {p.openMap}
-                </a>
-                <MapPrecision url={first.mapUrl} />
-              </span>
-            )}
-          </section>
+        {first?.imageUrl && (
+          // eslint-disable-next-line @next/next/no-img-element -- proxied Salesforce File
+          <img src={first.imageUrl} alt={first.supplierName ?? first.activityName ?? ''} className="h-40 w-full rounded-2xl object-cover" />
+        )}
+        {(preview ?? ownStop ?? stopBefore) && (
+          <InlineMap
+            key={(preview ?? ownStop ?? stopBefore)!.query}
+            place={(preview ?? ownStop ?? stopBefore)!}
+            from={preview || ownStop ? stopBefore : null}
+            mapUrl={preview ? null : first?.mapUrl ?? null}
+            onClearPreview={preview ? () => setPreview(null) : null}
+            dayStopOnly={!preview && !ownStop}
+          />
         )}
         {flagsForLine(travelerFlags, row?.recordTypeName ?? panel.recordTypeName).length > 0 && (
           <section aria-label={all.travelerFlags.label}>
@@ -1272,6 +1280,18 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
                   {value === 'call' ? p.fromCall : value}
                 </button>
               ))}
+              {stopBefore && (
+                <button
+                  type="button"
+                  onClick={() => setNearest(!nearest)}
+                  title={p.nearestHint(stopBefore.name)}
+                  className={`rounded-full border px-2 py-0.5 text-xs ${
+                    nearest ? 'border-iwb-green bg-iwb-green text-iwb-canvas' : 'border-iwb-sand hover:border-iwb-apricot'
+                  }`}
+                >
+                  {p.nearest}
+                </button>
+              )}
               {placeKind && ticked.size > 0 && (
                 <button type="button" onClick={() => setTicked(new Map())} className="ml-auto text-xs text-iwb-charcoal/70 underline">
                   {p.clear}
@@ -1295,9 +1315,10 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
                     key={place.id}
                     id={place.id}
                     name={place.name}
-                    detail={[place.detail, ...place.tags.slice(0, 2)].filter(Boolean).join(' · ')}
+                    detail={[awayFromStop(place.mapQuery), place.detail, ...place.tags.slice(0, 2)].filter(Boolean).join(' · ')}
                     pick={place.iwbPick ?? null}
                     mapUrl={place.mapUrl ?? null}
+                    onShowMap={place.mapQuery ? () => setPreview({ name: place.name, query: place.mapQuery! }) : undefined}
                     ticked={ticked}
                     setTicked={setTicked}
                   />
@@ -1309,10 +1330,14 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
                         {place.iwbPick && <IwbPick rank={place.iwbPick} />}
                       </span>
                       <span className="block truncate text-xs text-iwb-charcoal/60">
-                        {[place.rating && `${place.rating}★`, place.detail, ...place.tags.slice(0, 2), fromCall(place) && p.fromCall].filter(Boolean).join(' · ')}
+                        {[awayFromStop(place.mapQuery), place.rating && `${place.rating}★`, place.detail, ...place.tags.slice(0, 2), fromCall(place) && p.fromCall].filter(Boolean).join(' · ')}
                       </span>
                     </span>
-                    {place.mapUrl && <MapPin href={place.mapUrl} name={place.name} />}
+                    {place.mapQuery ? (
+                      <ShowOnMap name={place.name} onClick={() => setPreview({ name: place.name, query: place.mapQuery! })} />
+                    ) : (
+                      place.mapUrl && <MapPin href={place.mapUrl} name={place.name} />
+                    )}
                     <button
                       type="button"
                       disabled={busy}
@@ -1694,12 +1719,103 @@ function MapPin({ href, name }: { href: string; name: string }) {
   )
 }
 
+/** Row kinds that sit at a real place, so a map can show them (not trains, transfers or notes). */
+const MAPPED_KINDS: readonly RowKind[] = ['stay', 'tour', 'lunch', 'drinks', 'gelato', 'dinner']
+
+/** The nearest row before `index` on the day that has a place on the map. */
+function previousStop(rows: readonly Row[], index: number): { name: string; query: string } | null {
+  for (let i = Math.min(index, rows.length) - 1; i >= 0; i--) {
+    const row = rows[i]
+    if (!MAPPED_KINDS.includes(row.kind)) continue
+    const line = row.included ?? row.lines.find((l) => l.mapQuery) ?? null
+    if (line?.mapQuery) return { name: line.activityName ?? lineLabel(line), query: line.mapQuery }
+  }
+  return null
+}
+
+/**
+ * A small Google map inside the panel (keyless embed, lib/line-media.ts): the place, with a
+ * switch to the walking route from the day's previous stop.
+ */
+function InlineMap({
+  place,
+  from,
+  mapUrl,
+  onClearPreview,
+  dayStopOnly,
+}: {
+  dayStopOnly: boolean
+  place: { name: string; query: string }
+  from: { name: string; query: string } | null
+  mapUrl: string | null
+  onClearPreview: (() => void) | null
+}) {
+  const t = useStrings().dayView.panel
+  const [route, setRoute] = useState(false)
+  const km = from ? distanceKm(from.query, place.query) : null
+  const showRoute = route && from !== null
+  const open = mapUrl ?? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place.query)}`
+  return (
+    <section className="space-y-2" aria-label={t.mapOfPlace(place.name)}>
+      <iframe
+        title={t.mapOfPlace(place.name)}
+        src={showRoute ? mapEmbedUrl(place.query, from!.query) : mapEmbedUrl(place.query)}
+        loading="lazy"
+        referrerPolicy="no-referrer-when-downgrade"
+        className="h-48 w-full rounded-2xl border border-iwb-sand"
+      />
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <span className="min-w-0 flex-1 truncate font-semibold text-iwb-green">{place.name}</span>
+        {mapUrl && <MapPrecision url={mapUrl} />}
+        <a href={open} target="_blank" rel="noopener noreferrer" className="text-iwb-green underline underline-offset-2 hover:text-iwb-apricot">
+          {t.openMap}
+        </a>
+        {onClearPreview && (
+          <button type="button" onClick={onClearPreview} className="text-iwb-charcoal/70 underline">
+            {t.mapBack}
+          </button>
+        )}
+      </div>
+      {from && from.query !== place.query && (
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          {km !== null && <span className="text-iwb-charcoal/70">{t.mapFromStop(formatDistance(km), from.name)}</span>}
+          <button type="button" onClick={() => setRoute(!route)} className="ml-auto text-iwb-green underline underline-offset-2">
+            {route ? t.mapPlaceOnly : t.mapWalkFrom(from.name)}
+          </button>
+        </div>
+      )}
+      {dayStopOnly && <p className="text-xs text-iwb-charcoal/60">{t.mapDayStopHint}</p>}
+    </section>
+  )
+}
+
+/** In Build's panel: show this place on the inline map. */
+function ShowOnMap({ name, onClick }: { name: string; onClick: () => void }) {
+  const t = useStrings().dayView.panel
+  return (
+    <button
+      type="button"
+      onClick={(event) => {
+        event.preventDefault()
+        event.stopPropagation()
+        onClick()
+      }}
+      aria-label={t.showOnMap(name)}
+      title={t.showOnMap(name)}
+      className="shrink-0 text-xs hover:opacity-70"
+    >
+      📍
+    </button>
+  )
+}
+
 function PlaceTick({
   id,
   name,
   detail,
   pick = null,
   mapUrl = null,
+  onShowMap,
   ticked,
   setTicked,
 }: {
@@ -1708,6 +1824,8 @@ function PlaceTick({
   detail: string | null
   pick?: number | null
   mapUrl?: string | null
+  /** Build's panel: the pin shows the place on the inline map instead of opening a tab. */
+  onShowMap?: () => void
   ticked: Map<string, string>
   setTicked: (next: Map<string, string>) => void
 }) {
@@ -1731,7 +1849,7 @@ function PlaceTick({
           </span>
           {detail && <span className="block truncate text-xs text-iwb-charcoal/60">{detail}</span>}
         </span>
-        {mapUrl && <MapPin href={mapUrl} name={name} />}
+        {onShowMap ? <ShowOnMap name={name} onClick={onShowMap} /> : mapUrl && <MapPin href={mapUrl} name={name} />}
       </label>
     </li>
   )
