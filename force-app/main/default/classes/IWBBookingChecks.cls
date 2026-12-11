@@ -2,8 +2,7 @@
  * Completion checks on Supplier Bookings that a validation rule cannot express
  * (docs/spec-tasks.md section E, Dec 11 2026).
  *
- * Tickets need every traveller's date of birth: a Rail, flight or Ferry line, or a Tour with a
- * ticket number (a ticketed tour), cannot move on from Book to Pay Deposit, Complete Payment,
+ * Tickets need every traveller's date of birth: a Rail, flight or Ferry line cannot move on from Book to Pay Deposit, Complete Payment,
  * Confirm or Final Details while any traveller on the trip has no date of birth, or the trip has
  * no travellers yet. Pauses and Booking Complete (the daily service-date sweep) are not blocked.
  *
@@ -26,9 +25,9 @@ public without sharing class IWBBookingChecks {
             sugati__Supplier_Booking__c before = oldMap.get(line.Id);
             if (before == null || before.Booking_Stage__c != 'Book' || !FORWARD_FROM_BOOK.contains(line.Booking_Stage__c)) continue;
             if (line.sugati__SB_Opportunity__c == null || line.RecordTypeId == null) continue;
+            // Tours and Excursions are never blocked (Peter, Dec 11 2026): the drawer only warns.
             String type = types.get(line.RecordTypeId)?.getDeveloperName();
-            Boolean ticketedTour = type == 'Tour' && String.isNotBlank(line.sugati__SB_Ticket_No__c);
-            if (!TICKETED_TYPES.contains(type) && !ticketedTour) continue;
+            if (!TICKETED_TYPES.contains(type)) continue;
             checked.add(line);
             tripIds.add(line.sugati__SB_Opportunity__c);
         }

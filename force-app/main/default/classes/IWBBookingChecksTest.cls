@@ -95,15 +95,19 @@ private class IWBBookingChecksTest {
     }
 
     @IsTest
-    static void onlyTicketedToursAreChecked() {
+    static void toursAreNeverBlocked() {
+        traveller(null);
         sugati__Supplier_Booking__c walk = lineAtBook('Tour', null);
         sugati__Supplier_Booking__c museum = lineAtBook('Tour', 'TKT-123');
+        sugati__Supplier_Booking__c excursion = lineAtBook('Excursion', 'TKT-456');
         Test.startTest();
         String walkError = moveTo(walk, 'Confirm');
         String museumError = moveTo(museum, 'Confirm');
+        String excursionError = moveTo(excursion, 'Confirm');
         Test.stopTest();
-        Assert.isNull(walkError, 'a tour without a ticket number is not checked');
-        Assert.isTrue(museumError != null && museumError.contains('date of birth'), 'a ticketed tour is checked, got ' + museumError);
+        Assert.isNull(walkError, 'a tour is not checked');
+        Assert.isNull(museumError, 'a tour with a ticket number is not checked either');
+        Assert.isNull(excursionError, 'an excursion is not checked');
     }
 
     // The two validation rules, so a change to either shows up here too.

@@ -18,6 +18,9 @@ export function toDrawerTravellers(travelers: readonly FlaggableTraveler[]): Dra
   }))
 }
 
+/** Record types never blocked for missing DOBs; the drawer shows a reminder instead. */
+export const TOUR_TYPES: readonly string[] = ['Tour', 'Excursion']
+
 /** How many travellers have no date of birth. */
 export function missingDobs(travellers: readonly DrawerTraveller[]): number {
   return travellers.filter((t) => !t.dob).length
