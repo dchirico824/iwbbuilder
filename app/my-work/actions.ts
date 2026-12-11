@@ -103,6 +103,19 @@ export async function saveTourDetails(bookingId: string, change: { meetingPoint:
   return drawerSave(bookingId, (session) => setTourDetails(session.sf, bookingId, change))
 }
 
+/**
+ * After "Email partner" opened the booker's mail: log a completed Email task on the line and
+ * move it to Waiting on Partner (field history keeps the stage it came from, so Resume works).
+ */
+export async function emailedPartner(bookingId: string, subject: string): Promise<DrawerResult> {
+  return drawerSave(bookingId, async (session) => {
+    const { logPartnerEmail } = await import('@/lib/salesforce/tasks')
+    await logPartnerEmail(session.sf, bookingId, session.salesforceUserId, subject)
+    const current = await getBookingDetail(session.sf, bookingId)
+    if (current && current.stage !== 'Waiting on Partner') await setBookingStage(session.sf, bookingId, 'Waiting on Partner')
+  })
+}
+
 /** The "Confirmed" tick: stamps now, or clears. */
 export async function markConfirmed(bookingId: string, confirmed: boolean): Promise<DrawerResult> {
   return drawerSave(bookingId, (session) => setReservationConfirmed(session.sf, bookingId, confirmed ? new Date() : null))

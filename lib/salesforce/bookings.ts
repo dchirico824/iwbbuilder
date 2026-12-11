@@ -158,7 +158,9 @@ const DETAIL_FIELDS = `${SUMMARY_FIELDS}, Booking_Note__c, Supplier_Contact_Deta
             sugati__SB_Supplier__r.sugati__S_Email__c, sugati__SB_Supplier__r.sugati__S_Phone__c,
             sugati__SB_Supplier__r.sugati__S_Mobile__c,
             sugati__SB_Pickup_Point__c, sugati__SB_Phone_No__c,
-            sugati__SB_What_to_do__r.Meeting_Point__c, sugati__SB_What_to_do__r.Guide_Partner_Contact__c`
+            sugati__SB_What_to_do__r.Meeting_Point__c, sugati__SB_What_to_do__r.Guide_Partner_Contact__c,
+            sugati__SB_Room_Type__c, sugati__SB_From_Time__c, sugati__SB_To_Time__c,
+            sugati__SB_Opportunity__r.sugati__O_Pax__c, sugati__SB_Opportunity__r.sugati__O_Reference_Number__c`
 
 export async function getBookingDetail(
   client: SalesforceClient,
@@ -234,6 +236,11 @@ function toDetail(row: Record<string, unknown>, ruleFor: Map<string, string | nu
     tourContactPhone: (row.sugati__SB_Phone_No__c as string) ?? null,
     libraryMeetingPoint: place?.Meeting_Point__c ?? null,
     libraryGuideContact: place?.Guide_Partner_Contact__c ?? null,
+    roomType: (row.sugati__SB_Room_Type__c as string) ?? null,
+    fromTime: (row.sugati__SB_From_Time__c as string) ?? null,
+    toTime: (row.sugati__SB_To_Time__c as string) ?? null,
+    tripPax: ((row['sugati__SB_Opportunity__r'] as Record<string, unknown> | null)?.sugati__O_Pax__c as number) ?? null,
+    tripReference: ((row['sugati__SB_Opportunity__r'] as Record<string, unknown> | null)?.sugati__O_Reference_Number__c as string) ?? null,
   }
 }
 

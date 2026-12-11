@@ -79,6 +79,7 @@ export const en = {
     dueDateOwnedBySalesforce: 'Set automatically from the stage',
     confirmations: 'Confirmation',
     website: 'Website',
+    emailPartner: 'Email partner',
     reservationRef: 'Reservation ref',
     ticketNo: 'Ticket no.',
     pnr: 'PNR',

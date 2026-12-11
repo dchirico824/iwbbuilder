@@ -129,6 +129,9 @@ Drawer fields (existing Sugati fields, Dec 11 2026): Reservation ref (all lines)
 
 Email the partner from the booking (Sugati template, pre-filled dates) → logged + sets Waiting on Partner automatically. Booking conversations go to **Slack** (already set up on Supplier Booking). Time in Waiting on Partner = partner response metric.
 
+
+**Built Dec 11 2026 (Email partner):** the drawer's **Email partner** button opens the booker's own mail (mailto:, nothing is sent from Salesforce: partner and client email from Salesforce stays restricted to +livetest for now) with the subject "Booking request – <client surname> – <service> – <date>" and a body in Italian or English per the EN | IT switch: service, dates, times, number of travellers, room type, the client text, and the IWB reference (`sugati__O_Reference_Number__c`). It then logs a completed Email Task ("Emailed partner: …") on the line and moves the line to **Waiting on Partner**; field history keeps the stage it came from, so Resume works. Built in `lib/partner-email.ts` (tested). The Sugati template email and the time-in-Waiting metric are not built.
+
 ## G. Red flags
 
 Today: long text `Contact.Red_Flags__c` + Google sheet. Target: multi-select picklist + optional comment, on trip **and** traveler. Icons on relevant bookings. Daily report: departing in 7 days + red flags. Values (draft): high maintenance, nervous traveler, first timer, mobility/accessibility, large group, neurodiverse, booked own components.

@@ -17,8 +17,9 @@ import { RESUME_FALLBACK, SIDE_STAGES, componentIcon, isPause, isTbdSupplier, st
 import { ComponentIconTile } from '@/components/component-icon'
 import { useLocale, useStrings } from '@/lib/i18n/client'
 import { intlLocale } from '@/lib/i18n'
+import { partnerEmail } from '@/lib/partner-email'
 import { allergiesChecked, isRestaurant, showsTickets, voucherUrl, websiteFrom } from '@/lib/booking-confirm'
-import { checkAllergies, markConfirmed, modify, moveStage, resume, saveConfirmation, saveNote, saveTourDetails, type DrawerResult } from '@/app/my-work/actions'
+import { checkAllergies, emailedPartner, markConfirmed, modify, moveStage, resume, saveConfirmation, saveNote, saveTourDetails, type DrawerResult } from '@/app/my-work/actions'
 
 /**
  * The booking drawer: where a booker moves a line through its stages. A side panel beside
@@ -220,6 +221,37 @@ export function BookingDrawer({
 
       {(current.supplierEmail || current.supplierPhone) && (
         <p className="-mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+          {current.supplierEmail && (
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => {
+                const lead = travellers[0]
+                const mail = partnerEmail(
+                  {
+                    supplierEmail: current.supplierEmail!,
+                    service: current.taskTitle ?? current.name,
+                    clientSurname: lead ? (lead.name.trim().split(/\s+/).pop() ?? null) : null,
+                    fromDate: current.serviceDate,
+                    toDate: current.toDate,
+                    fromTime: current.fromTime,
+                    toTime: current.toTime,
+                    travellers: travellers.length || current.tripPax || null,
+                    roomType: current.roomType,
+                    notes: description || null,
+                    reference: current.tripReference,
+                    senderName: '',
+                  },
+                  locale,
+                )
+                window.location.href = mail.href
+                save(t.working.saving, () => emailedPartner(current.id, current.taskTitle ?? current.name))
+              }}
+              className="rounded-full bg-iwb-green px-3 py-1 font-button text-xs text-iwb-cream hover:opacity-90 disabled:opacity-50"
+            >
+              ✉ {b.emailPartner}
+            </button>
+          )}
           {current.supplierEmail && (
             <a href={`mailto:${current.supplierEmail}`} className="text-iwb-green underline underline-offset-2 hover:text-iwb-apricot">
               ✉ {current.supplierEmail}
