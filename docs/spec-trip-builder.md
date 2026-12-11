@@ -664,5 +664,13 @@ unused) Supplier Booking record type **Day Summary**: its Itinerary Title is the
   pick the itinerary shows). Our Apex IWBItineraryGlance writes it automatically and stops managing
   a line once someone writes their own text; clearing it hands it back (the Apex fills it on that
   save).
+- **Add photo** (Peter's Dec 11 review). Library photos in the org are Salesforce Files on the
+  library record (a hotel's Supplier, a place's or tour's What to do) with a public
+  ContentDistribution named "Itinerary Image <ContentDocumentId>"; each trip line has copies as
+  Supplier Booking Images (Image Parent Id = the library record), which Build and Journey show.
+  The panel's **+ Add photo** (JPG/PNG/WEBP, 10 MB) asks first ("Future trips with X get it too"),
+  then, as the user (`/api/library-photo/[lineId]`): creates the File on the library record, its
+  ContentDistribution with the library's settings, and a Supplier Booking Image on this line after
+  its existing ones. Not offered for TBD lines. Lines already on other trips keep their photos.
 - Dates: the outline and the day header show the weekday ("Thu 11 Mar", "Thursday 11 March"), and
   so do the line dates in a row (Peter's Dec 11 review).

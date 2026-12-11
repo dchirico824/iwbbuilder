@@ -484,6 +484,15 @@ export const en = {
       atAGlance: 'At a glance',
       atAGlanceEmpty: 'Filled in automatically when you save',
       atAGlanceHint: 'This line in the itinerary’s At a glance table. Write your own, or clear it to get the automatic text back.',
+      photo: {
+        add: '+ Add photo',
+        confirm: (place: string) => `Add this photo to the library for ${place}? Future trips with ${place} get it too, and it shows on this line now.`,
+        uploading: 'Uploading…',
+        added: 'Photo added',
+        problem: (code: string) =>
+          ({ tooBig: 'That photo is over 10 MB.', type: 'Only JPG, PNG or WEBP photos.', empty: 'That file is empty.', NO_LIBRARY_PLACE: 'This line has no library place yet.' } as Record<string, string>)[code] ??
+          'The photo could not be added. Try again.',
+      },
       textScopeConfirm: (place: string) =>
         `Save this text to the library for ${place}? Every future trip with ${place} gets it. Cancel to go back and choose “This trip only”.`,
       textScopeRich: 'The library text has links or bold headings. Saving from this box turns it into plain paragraphs, in the library too.',

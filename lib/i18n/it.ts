@@ -488,6 +488,15 @@ export const it: Strings = {
       atAGlance: 'In sintesi (At a glance)',
       atAGlanceEmpty: 'Compilato in automatico al salvataggio',
       atAGlanceHint: 'Questa riga nella tabella At a glance dell’itinerario. Scrivi la tua, oppure cancellala per riavere il testo automatico.',
+      photo: {
+        add: '+ Aggiungi foto',
+        confirm: (place: string) => `Aggiungere questa foto alla libreria per ${place}? Anche i prossimi viaggi con ${place} la riceveranno, e compare subito su questa riga.`,
+        uploading: 'Caricamento…',
+        added: 'Foto aggiunta',
+        problem: (code: string) =>
+          ({ tooBig: 'La foto supera i 10 MB.', type: 'Solo foto JPG, PNG o WEBP.', empty: 'Il file è vuoto.', NO_LIBRARY_PLACE: 'Questa riga non ha ancora un luogo della libreria.' } as Record<string, string>)[code] ??
+          'Non è stato possibile aggiungere la foto. Riprova.',
+      },
       textScopeConfirm: (place: string) =>
         `Salvare questo testo nella libreria per ${place}? Tutti i prossimi viaggi con ${place} lo riceveranno. Annulla per tornare indietro e scegliere “Solo questo viaggio”.`,
       textScopeRich: 'Il testo della libreria ha link o titoli in grassetto. Salvando da questo riquadro diventa testo semplice, anche nella libreria.',

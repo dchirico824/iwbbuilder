@@ -43,6 +43,7 @@ import type { Locale } from '@/lib/i18n'
 import { useLocale, useStrings } from '@/lib/i18n/client'
 import { decodeEntities, stripHtml, toHtml } from '@/lib/html-text'
 import { hasRichFormatting } from '@/lib/itinerary-text'
+import { PHOTO_ACCEPT, photoParent } from '@/lib/library-photo'
 import { EXTRA_CATEGORIES, NEW_ITEM_KINDS, PLACE_CATEGORY, checkNewItem, objectFor, type NewItemInput, type RankedSimilar } from '@/lib/new-library-item'
 import { distanceKm, formatDistance, mapEmbedUrl, mapPrecision, mapsUrl } from '@/lib/line-media'
 import { appendParagraph, tourContactText } from '@/lib/tour-contact'
@@ -1049,6 +1050,7 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
           // eslint-disable-next-line @next/next/no-img-element -- proxied Salesforce File
           <img src={first.imageUrl} alt={first.supplierName ?? first.activityName ?? ''} className="h-40 w-full rounded-2xl object-cover" />
         )}
+        {first && photoParent(first) && <AddPhoto tripId={tripId} lineId={first.id} place={photoParent(first)!.name} />}
         {(preview ?? ownStop ?? stopBefore) && (
           <InlineMap
             key={(preview ?? ownStop ?? stopBefore)!.query}
@@ -2598,6 +2600,54 @@ function TextScope({ toLibrary, onChange, rich }: { toLibrary: boolean; onChange
   )
 }
 
+
+/**
+ * "Add photo" (Peter's Dec 11 review): the photo goes into the library place, so later trips get
+ * it too (asks first), and onto this line at once. lib/library-photo.ts.
+ */
+function AddPhoto({ tripId, lineId, place }: { tripId: string; lineId: string; place: string }) {
+  const p = useStrings().dayView.panel
+  const router = useRouter()
+  const [state, setState] = useState<{ busy: boolean; message: string | null; error: boolean }>({ busy: false, message: null, error: false })
+  async function upload(file: File) {
+    if (!window.confirm(p.photo.confirm(place))) return
+    setState({ busy: true, message: p.photo.uploading, error: false })
+    try {
+      const form = new FormData()
+      form.set('file', file)
+      form.set('tripId', tripId)
+      const response = await fetch(`/api/library-photo/${lineId}`, { method: 'POST', body: form })
+      const result = (await response.json()) as { ok: boolean; problem?: string }
+      if (result.ok) {
+        setState({ busy: false, message: p.photo.added, error: false })
+        router.refresh()
+      } else {
+        setState({ busy: false, message: p.photo.problem(result.problem ?? 'failed'), error: true })
+      }
+    } catch {
+      setState({ busy: false, message: p.photo.problem('failed'), error: true })
+    }
+  }
+  return (
+    <div className="flex items-center gap-2 text-xs">
+      <label className={`cursor-pointer text-iwb-green underline underline-offset-2 ${state.busy ? 'pointer-events-none opacity-40' : ''}`}>
+        {p.photo.add}
+        <input
+          type="file"
+          accept={PHOTO_ACCEPT}
+          className="sr-only"
+          disabled={state.busy}
+          onChange={(event) => {
+            const file = event.target.files?.[0]
+            event.target.value = ''
+            if (file) void upload(file)
+          }}
+        />
+      </label>
+      {state.message && <span className={state.error ? 'text-red-700' : 'text-iwb-charcoal/70'}>{state.message}</span>}
+    </div>
+  )
+}
 
 function RefreshTextButton({ label, disabled, onClick }: { label: string; disabled: boolean; onClick: () => void }) {
   return (
