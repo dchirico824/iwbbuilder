@@ -796,6 +796,8 @@ export const en = {
     subtasks: 'Subtasks',
     addSubtask: '+ Add subtask',
     noSubtasks: 'No subtasks.',
+    otherTasks: 'Other tasks',
+    notYourLine: 'Not your booking: shown for your task on it.',
     subtaskCount: (n: number) => (n === 1 ? '1 subtask' : `${n} subtasks`),
     subject: 'Title',
     assignee: 'For',
