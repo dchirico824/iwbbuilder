@@ -439,6 +439,14 @@ Newark (EWR) · United Airlines UA19". Code: `lib/line-transport.ts` (tested), `
   ("Malpensa (MXP)" and "Milan Malpensa (MXP)"); the picker lists both, with the IATA code.
 - Also: Apply no longer re-saves a line's client title/text unless it was edited (re-saving turned its HTML
   into plain paragraphs), so editing transport or notes can't change the client's text.
+### From/To warning (Dec 11 2026)
+
+Trains, transfers and ferries (`FROM_TO_TYPES`; not flights, often client-booked, nor car hire)
+warn when an end is missing: an amber "No From" / "No To" / "No From or To" chip on the day row, the
+day counts as needing attention, and the panel repeats it (live, as stations are picked) above the
+Apply button. From counts as set with a hotel or a station / airport; the city Sugati shows on its
+own does not. To counts as set with a hotel, station / airport or city. A warning, never a block.
+
 ## Derek's review items (Dec 10 2026)
 
 - **My Work trip filter:** a Trip picker beside the status chips; the stat cards follow it. Drawers past the first 35 rows load on click (`loadBookingDetail`), so long queues stay within Cloudflare's subrequest limit.
@@ -501,6 +509,14 @@ carried older text without them. The itinerary uses the line's own text for stay
   edit — in the app, in the planner, or by an earlier refresh. The trip-wide refresh skips those and
   says how many it kept; the details card asks first. If the history cannot be read, every line with
   text counts as edited.
+- **This trip and the library** (Peter, Dec 11 2026): when a builder edits a line's client text,
+  the panel asks where it goes: **This trip only** (default) or **This trip and the library**. The
+  library choice writes the same HTML to the place's own Itinerary Text (`libraryKey`: a stay's
+  supplier, otherwise the transfer option, activity, then supplier; never a fallback, so a tour's
+  edit never rewrites its operator's text). It updates the row Build reads (`pickRows`: Approved,
+  no language before English, newest), or creates an Approved row on Holiday Type "Generic" when the
+  place has none. Not offered for TBD lines or rows of several places. The edit box is plain text,
+  so a library text with links or bold headings loses them: the panel warns before saving.
 
 ### Grouped recommendation picks
 
@@ -576,3 +592,40 @@ swapped in at the Start step lost its template city's rows without getting its o
 - The Build tab leaves them out of the day view and shows only a count. On Day 1 they used to form one
   "place" row of ~200 places that a single Remove deleted: that is how trip `006P100000gIMpvIAG` lost
   its 199 (removed together at 21:54 UTC on Dec 10, six minutes after the Start step).
+
+## New library item from Build (Dec 11 2026, `lib/new-library-item.ts`)
+
+Peter approved after the Dec 11 walkthrough: a builder can add a place the library does not have,
+from the line panel's library list ("Not in the library? Add it"). Derek's concern is duplicates:
+
+- While the name is typed, every city is searched for similar names (two longest meaningful words,
+  then word overlap ≥ 50%, same city first). Each match has **Use this**, which puts the existing
+  record on the row exactly like a library pick.
+- The server refuses an exact name (ignoring case, accents, punctuation) in the same city unless the
+  builder presses **Add anyway** after seeing it.
+- What gets created (existing fields only): stay → Supplier, record type **Lodging**; transfer →
+  Supplier, **Transfer**; tour → Activity with its Supplier (pick one from any city, or a new Supplier
+  of record type **Activity**); lunch / aperitivo / gelato / dinner → Activity with no supplier, tagged
+  with the slot's category in both `sugati__S_WH_Excursion_Categories__c` and `Labels_Tags__c` (plus
+  any extra categories ticked, e.g. City Info). New suppliers get `sugati__S_Supplier_Currency__c` EUR.
+- Supplier kinds capture phone, email, website, address (`sugati__S_Street__c`) and stars; places and
+  tours capture neighborhood, address, phone, website and, for tours, the usual meeting point.
+- Client text, if given, becomes the item's library text (Approved Generic Itinerary Text), so the line
+  and later trips get it.
+- After creating, a priced row includes it (or adds it as a client option); a place row ticks it and
+  saves on Apply.
+
+## Day titles (Dec 11 2026)
+
+Sugati has no day object and no day-title field. A day's title is a line of the (existing, until now
+unused) Supplier Booking record type **Day Summary**: its Itinerary Title is the title. One per day.
+
+- Build: the day header shows the title with **Add day title** / **Edit title**; without one it shows
+  the automatic title (first City Info title, else the city) marked "Automatic". A blank title deletes
+  the line.
+- The line is created first in the day (Order one below the day's lowest), with the day's date and
+  city, Show in Itinerary on and **Hide In Itinerary At A Glance** on. It is not a row in Build, never
+  priced, and not in `IWBBookingWork.BOOKABLE`, so it never becomes a booking task.
+- The app's client preview shows it as the day's heading.
+- **To check by eye after deploy:** how Sugati Journey's day-by-day renders a Day Summary line (it is
+  listed as an item at the top of the day; whether Journey uses it as the day heading is not known).

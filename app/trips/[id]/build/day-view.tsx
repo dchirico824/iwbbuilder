@@ -20,14 +20,18 @@ import {
   type DayLine,
   type Row,
   type RowKind,
+  rowMissingEnds,
 } from '@/lib/day-view'
 import type { LibraryPlace } from '@/lib/salesforce/day-lines'
+import type { SupplierOption } from '@/lib/salesforce/suppliers'
 import { checkWhen, describeWhen, type LineWhen } from '@/lib/line-times'
 import { noteChanges, rowNote } from '@/lib/line-notes'
 import {
   checkTransport,
   describeTransport,
   isFlight,
+  missingEnds,
+  needsFromTo,
   type PlaceRef,
   type TransportChange,
   type TransportPlace,
@@ -35,6 +39,8 @@ import {
 import type { Locale } from '@/lib/i18n'
 import { useLocale, useStrings } from '@/lib/i18n/client'
 import { decodeEntities, stripHtml, toHtml } from '@/lib/html-text'
+import { hasRichFormatting } from '@/lib/itinerary-text'
+import { EXTRA_CATEGORIES, NEW_ITEM_KINDS, PLACE_CATEGORY, checkNewItem, objectFor, type NewItemInput, type RankedSimilar } from '@/lib/new-library-item'
 import { distanceKm, formatDistance, mapEmbedUrl, mapPrecision, mapsUrl } from '@/lib/line-media'
 import { appendParagraph, tourContactText } from '@/lib/tour-contact'
 import { flagsForLine, type RaisedTravelerFlag } from '@/lib/traveler-flags'
@@ -67,6 +73,9 @@ import {
   previewLibraryRefresh,
   refreshTripText,
   refreshLineText,
+  similarLibraryItems,
+  addLibraryItem,
+  saveDayTitle,
   type EditResult,
   type Slot,
 } from './actions'
@@ -399,7 +408,15 @@ export function DayView({ tripId, lines, departureDate, glutenFree, travelerFlag
             <span className="font-display text-xl leading-none">{selected}</span>
           </div>
           <div className="min-w-0 flex-1">
-            <h2 className="font-display text-xl text-iwb-green">{summary?.title || all.build.day(selected)}</h2>
+            <DayTitle
+              key={`${selected}:${summary?.customTitle ?? ''}`}
+              shown={summary?.title || all.build.day(selected)}
+              custom={summary?.customTitle ?? null}
+              busy={busy}
+              onSave={(title) =>
+                run(() => saveDayTitle(tripId, selected, title, summary?.date ?? null, summary?.whereToGoId ?? null))
+              }
+            />
             <p className="text-sm text-iwb-charcoal/80">
               {[summary?.date, summary?.cityName, t.rows(rows.length), t.sugatiLines(dayLines.length)].filter(Boolean).join(' · ')}
             </p>
@@ -478,6 +495,11 @@ export function DayView({ tripId, lines, departureDate, glutenFree, travelerFlag
                     </span>
                     {rowWhen(row, summary?.date ?? null, locale) && (
                       <span className="block text-xs font-semibold text-iwb-green/80">{rowWhen(row, summary?.date ?? null, locale)}</span>
+                    )}
+                    {rowMissingEnds(row) && (
+                      <span className="mt-0.5 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900" role="note">
+                        ⚠ {t.missingEnds[rowMissingEnds(row)!]}
+                      </span>
                     )}
                     {describeTransport(row.lines[0]?.transport ?? null, t.ref) && (
                       <span className="block truncate text-xs text-iwb-charcoal/80">{describeTransport(row.lines[0]?.transport ?? null, t.ref)}</span>
@@ -771,6 +793,8 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
     for (const key of textKeys) if (travel[key].trim() !== (transport[key] ?? '')) transportChange[key] = travel[key]
   }
   const transportChanged = Object.keys(transportChange).length > 0
+  // The From/To as the panel now has it (picks not yet applied count), for the warning.
+  const stillMissing = transport && needsFromTo(first?.recordTypeName ?? '') ? missingEnds({ ...transport, fromStation, toStation, toCity, fromHotel, toHotel }) : null
   const transportProblem = checkTransport(transportChange)
   const [carrierList, setCarrierList] = useState<string[]>([])
   useEffect(() => {
@@ -820,6 +844,19 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
     const stars = kind === 'stay' ? ['5★', '4★', '3★'] : []
     return [...stars, ...[...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([tag]) => tag)]
   }, [library, kind])
+  const rowIndex = row ? rows.findIndex((r) => r.key === row.key) : -1
+
+  // Inline map (meeting notes, Dec 10): where this place is, and how far from the day's stop
+  // before it (lunch near the Vatican after the Vatican tour). A new row counts as the last.
+  const stopBefore = previousStop(rows, rowIndex >= 0 ? rowIndex : rows.length)
+  const [preview, setPreview] = useState<{ name: string; query: string } | null>(null)
+  const [nearest, setNearest] = useState(false)
+  const ownStop = first?.mapQuery ? { name: first.activityName ?? lineLabel(first), query: first.mapQuery } : null
+  const awayFromStop = (query: string | null | undefined) => {
+    const km = stopBefore ? distanceKm(stopBefore.query, query) : null
+    return km === null || !stopBefore ? null : p.mapFromStop(formatDistance(km), stopBefore.name)
+  }
+
   const visible = (library ?? [])
     .filter((place) => !query || place.name.toLowerCase().includes(query.toLowerCase()))
     .filter((place) =>
@@ -827,7 +864,7 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
     )
     .sort((a, b) =>
       nearest && stopBefore
-        ? (distanceKm(stopBefore.query, a.mapQuery) ?? Infinity) - (distanceKm(stopBefore.query, b.mapQuery) ?? Infinity)
+        ? (distanceKm(stopBefore.query, a.mapQuery) ?? 1e9) - (distanceKm(stopBefore.query, b.mapQuery) ?? 1e9)
         : 0,
     )
     .slice(0, 80)
@@ -849,17 +886,24 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
       [...ticked.keys()].filter((id) => !existingIds.has(id)).length
     : row?.lineIds.length ?? 0
   const delta = lineCount - (row?.lineIds.length ?? 0)
-  const rowIndex = row ? rows.findIndex((r) => r.key === row.key) : -1
 
-  // Inline map (meeting notes, Dec 10): where this place is, and how far from the day's stop
-  // before it (lunch near the Vatican after the Vatican tour). A new row counts as the last.
-  const stopBefore = previousStop(rows, rowIndex >= 0 ? rowIndex : rows.length)
-  const [preview, setPreview] = useState<{ name: string; query: string } | null>(null)
-  const [nearest, setNearest] = useState(false)
-  const ownStop = first?.mapQuery ? { name: first.activityName ?? lineLabel(first), query: first.mapQuery } : null
-  const awayFromStop = (query: string | null | undefined) => {
-    const km = stopBefore ? distanceKm(stopBefore.query, query) : null
-    return km === null || !stopBefore ? null : p.mapFromStop(formatDistance(km), stopBefore.name)
+  /** "Include" (a TBD or empty row) or "+ Client option": a library place onto this row. */
+  function putOnLine(place: LibraryPlace) {
+    const where = { ...slot, whereToGoId: cityId || slot.whereToGoId }
+    if (includedIsTbd) run(() => includePlace(tripId, where, place, included?.id ?? null), (result) => result.lineId && onAnchor(result.lineId))
+    else run(() => addClientOption(tripId, where, included!.id, place))
+  }
+
+  // "Not in the library? Add it": the new (or matched) place goes on the row like a library pick.
+  const [addingItem, setAddingItem] = useState(false)
+  function pickNewItem(place: LibraryPlace) {
+    setAddingItem(false)
+    if (placeKind) {
+      setLibrary((current) => (current && !current.some((item) => item.id === place.id) ? [place, ...current] : current))
+      setTicked((current) => new Map(current).set(place.id, place.name))
+    } else {
+      putOnLine(place)
+    }
   }
 
   function moveWithinDay(by: -1 | 1) {
@@ -877,6 +921,11 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
   // Saved to this trip's line only.
   const editsText = Boolean(first) && (!placeKind || (row?.lines.length ?? 0) === 1)
   const textChanged = editsText && first !== null && (title !== decodeEntities(first.title ?? '') || text !== stripHtml(first.description ?? null))
+  // "This trip only" (default) or "This trip and the library" (meeting notes, Dec 11 2026): only
+  // for a line with a real place behind it, and only once the client text itself changed.
+  const descriptionChanged = editsText && first !== null && text.trim() !== '' && text !== stripHtml(first.description ?? null)
+  const canSaveToLibrary = Boolean(first && (first.supplierId || first.activityId) && row?.status.kind !== 'tbd')
+  const [textToLibrary, setTextToLibrary] = useState(false)
 
   /** This line's library text (any type). Text edited by hand is replaced only after asking. */
   function refreshText() {
@@ -903,7 +952,8 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
     if (notesChanged) extras.push(() => saveNotes(tripId, notesToSave))
     if (transportChanged && row) extras.push(() => saveTransport(tripId, row.lineIds, transportChange))
     // Only when the client text was edited: re-saving would turn its HTML into plain paragraphs.
-    if (textChanged && first) extras.push(() => saveText(tripId, first.id, title, text ? toHtml(text) : ''))
+    if (textChanged && first)
+      extras.push(() => saveText(tripId, first.id, title, text ? toHtml(text) : '', descriptionChanged && canSaveToLibrary && textToLibrary))
     if (tourContactChanged && first) extras.push(() => saveTourContact(tripId, first.id, pickupPoint, contactPhone))
     if (roomTypeChanged && first) {
       const match = roomTypes.find((type) => type.name.toLowerCase() === roomType.trim().toLowerCase())
@@ -1131,6 +1181,9 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
               <span className="text-xs text-iwb-charcoal/70">{p.text}</span>
               <textarea value={text} onChange={(e) => setText(e.target.value)} rows={5} className="mt-1 w-full rounded-2xl border border-iwb-sand px-4 py-2" />
             </label>
+            {descriptionChanged && canSaveToLibrary && (
+              <TextScope toLibrary={textToLibrary} onChange={setTextToLibrary} rich={hasRichFormatting(first?.description)} />
+            )}
             <RefreshTextButton label={p.refreshText} disabled={busy} onClick={refreshText} />
             <p className="text-xs text-iwb-charcoal/60">{p.includedTextHint}</p>
           </section>
@@ -1342,14 +1395,7 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
                       type="button"
                       disabled={busy}
                       className="iwb-button-secondary shrink-0 !px-3 !py-1 text-xs"
-                      onClick={() =>
-                        includedIsTbd
-                          ? run(
-                              () => includePlace(tripId, { ...slot, whereToGoId: cityId || slot.whereToGoId }, place, included?.id ?? null),
-                              (result) => result.lineId && onAnchor(result.lineId),
-                            )
-                          : run(() => addClientOption(tripId, { ...slot, whereToGoId: cityId || slot.whereToGoId }, included!.id, place))
-                      }
+                      onClick={() => putOnLine(place)}
                     >
                       {includedIsTbd ? p.include : p.addOption}
                     </button>
@@ -1357,6 +1403,22 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
                 ),
               )}
             </ul>
+            {NEW_ITEM_KINDS.includes(kind) &&
+              (addingItem ? (
+                <NewLibraryItem
+                  kind={kind}
+                  cityId={cityId}
+                  cities={cities}
+                  initialName={query}
+                  busy={busy}
+                  onPick={pickNewItem}
+                  onClose={() => setAddingItem(false)}
+                />
+              ) : (
+                <button type="button" className="mt-2 text-xs text-iwb-green underline underline-offset-2" onClick={() => setAddingItem(true)}>
+                  {p.newItem.open}
+                </button>
+              ))}
           </section>
         )}
 
@@ -1412,6 +1474,9 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
               <span className="text-xs text-iwb-charcoal/70">{p.text}</span>
               <textarea value={text} onChange={(e) => setText(e.target.value)} rows={6} className="mt-1 w-full rounded-2xl border border-iwb-sand px-4 py-2" />
             </label>
+            {descriptionChanged && canSaveToLibrary && (
+              <TextScope toLibrary={textToLibrary} onChange={setTextToLibrary} rich={hasRichFormatting(first?.description)} />
+            )}
             <RefreshTextButton label={p.refreshText} disabled={busy} onClick={refreshText} />
           </section>
         )}
@@ -1523,6 +1588,11 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
                 </label>
               )}
             </div>
+            {stillMissing && (
+              <p role="note" className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                ⚠ {t.missingEnds[stillMissing]} · {p.missingEndsHint}
+              </p>
+            )}
             {transportProblem ? (
               <p role="alert" className="text-xs text-red-700">{p.transportErrors[transportProblem]}</p>
             ) : (
@@ -2120,6 +2190,342 @@ function SupplierRow({
     </div>
   )
 }
+
+
+/**
+ * "Not in the library? Add it" (meeting notes, Dec 11 2026). Searches every city for a similar
+ * name while the builder types (Derek: no duplicates) and offers each match first; the server
+ * refuses an exact name in the same city unless the builder says "Add anyway".
+ */
+function NewLibraryItem({
+  kind,
+  cityId,
+  cities,
+  initialName,
+  busy,
+  onPick,
+  onClose,
+}: {
+  kind: RowKind
+  cityId: string
+  cities: Array<{ id: string; name: string }>
+  initialName: string
+  busy: boolean
+  onPick: (place: LibraryPlace) => void
+  onClose: () => void
+}) {
+  const p = useStrings().dayView.panel
+  const n = p.newItem
+  const [form, setForm] = useState<NewItemInput>({ name: initialName, whereToGoId: cityId })
+  const set = (patch: Partial<NewItemInput>) => setForm((current) => ({ ...current, ...patch }))
+  const [similar, setSimilar] = useState<RankedSimilar[] | null>(null)
+  const [checking, setChecking] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [duplicate, setDuplicate] = useState(false)
+  // Tours: who runs it. An existing supplier (searched in every city) or a new one.
+  const [supplierQuery, setSupplierQuery] = useState('')
+  const [supplierOptions, setSupplierOptions] = useState<SupplierOption[]>([])
+  const [newSupplier, setNewSupplier] = useState(false)
+
+  useEffect(() => {
+    const name = form.name.trim()
+    if (name.length < 3) {
+      setSimilar(null)
+      return
+    }
+    let live = true
+    setChecking(true)
+    const timer = setTimeout(() => {
+      similarLibraryItems(kind, name, form.whereToGoId || null)
+        .then((items) => live && setSimilar(items))
+        .catch(() => live && setSimilar(null))
+        .finally(() => live && setChecking(false))
+    }, 400)
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
+  }, [kind, form.name, form.whereToGoId])
+
+  useEffect(() => {
+    if (kind !== 'tour' || newSupplier || supplierQuery.trim().length < 2) {
+      setSupplierOptions([])
+      return
+    }
+    let live = true
+    const timer = setTimeout(() => {
+      suppliersFor('tour', null, supplierQuery)
+        .then((options) => live && setSupplierOptions(options))
+        .catch(() => undefined)
+    }, 300)
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
+  }, [kind, supplierQuery, newSupplier])
+
+  const problem = checkNewItem(kind, form)
+  const supplierObject = objectFor(kind) === 'supplier'
+
+  function useMatch(match: RankedSimilar) {
+    onPick(
+      supplierObject
+        ? { id: match.id, name: match.name, detail: match.cityName, rating: null, tags: [], field: 'supplier', supplierId: null }
+        : { id: match.id, name: match.name, detail: match.cityName, rating: null, tags: [], field: 'activity', supplierId: match.supplierId ?? null },
+    )
+  }
+
+  async function add(confirmDuplicate: boolean) {
+    if (problem) {
+      setError(n.problems[problem])
+      return
+    }
+    setSaving(true)
+    setError(null)
+    try {
+      const result = await addLibraryItem(kind, { ...form, newSupplier: kind === 'tour' && newSupplier ? form.newSupplier : undefined, supplierId: kind === 'tour' && !newSupplier ? form.supplierId : undefined }, confirmDuplicate)
+      if (result.ok) onPick(result.place)
+      else if (result.error === 'duplicate' && 'matches' in result) {
+        setSimilar(result.matches)
+        setDuplicate(true)
+      } else {
+        const code = result.error.replace(/^INVALID_/, '').toLowerCase().replace(/_(\w)/g, (_m, c: string) => c.toUpperCase())
+        setError(n.problems[code] ?? result.error)
+      }
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const input = 'mt-1 w-full rounded-full border border-iwb-sand bg-white px-3 py-1.5'
+  const field = (label: string, value: string | undefined, onChange: (value: string) => void, extra: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
+    <label className="block">
+      <span className="text-xs text-iwb-charcoal/70">{label}</span>
+      <input value={value ?? ''} onChange={(e) => onChange(e.target.value)} className={input} {...extra} />
+    </label>
+  )
+
+  return (
+    <div className="mt-3 space-y-3 rounded-2xl border border-iwb-apricot/60 bg-iwb-canvas/60 p-3 text-sm">
+      <h4 className="text-xs font-semibold uppercase tracking-wide text-iwb-charcoal/70">{n.title(n.kinds[kind] ?? kind)}</h4>
+      {field(n.name, form.name, (name) => {
+        set({ name })
+        setDuplicate(false)
+      }, { maxLength: 80, autoFocus: true })}
+      <div aria-live="polite" className="text-xs">
+        {checking && <p className="text-iwb-charcoal/60">{n.checking}</p>}
+        {!checking && similar !== null && similar.length === 0 && <p className="text-iwb-charcoal/60">{n.noSimilar}</p>}
+        {similar !== null && similar.length > 0 && (
+          <div className={`rounded-xl px-3 py-2 ${duplicate ? 'bg-amber-50 text-amber-900' : 'bg-white'}`}>
+            <p className="mb-1">{duplicate ? n.duplicate : n.similar}</p>
+            <ul className="space-y-1">
+              {similar.map((match) => (
+                <li key={match.id} className="flex items-center gap-2">
+                  <span className="min-w-0 flex-1 truncate">
+                    <span className={match.exact ? 'font-semibold' : ''}>{match.name}</span>
+                    <span className="text-iwb-charcoal/60"> · {match.sameCity ? n.sameCity : match.cityName ?? '—'}{match.type ? ` · ${match.type}` : ''}</span>
+                  </span>
+                  <button type="button" disabled={busy || saving} className="iwb-button-secondary shrink-0 !px-2 !py-0.5 text-xs" onClick={() => useMatch(match)}>
+                    {n.use}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
+      <label className="block">
+        <span className="text-xs text-iwb-charcoal/70">{n.city}</span>
+        <select value={form.whereToGoId} onChange={(e) => set({ whereToGoId: e.target.value })} className={input}>
+          <option value="">{n.city}…</option>
+          {cities.map((city) => (
+            <option key={city.id} value={city.id}>
+              {city.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      {kind === 'stay' && (
+        <label className="block">
+          <span className="text-xs text-iwb-charcoal/70">{n.rating}</span>
+          <select value={form.rating ?? ''} onChange={(e) => set({ rating: e.target.value })} className={input}>
+            <option value="" />
+            {['5', '4', '3', '2', '1'].map((stars) => (
+              <option key={stars} value={stars}>
+                {stars}★
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {!supplierObject && field(n.neighborhood, form.neighborhood, (neighborhood) => set({ neighborhood }), { maxLength: 255 })}
+      {field(n.address, form.address, (address) => set({ address }), { maxLength: 255 })}
+      {kind === 'tour' && field(n.meetingPoint, form.meetingPoint, (meetingPoint) => set({ meetingPoint }), { maxLength: 255 })}
+      <div className="grid grid-cols-2 gap-2">
+        {field(n.phone, form.phone, (phone) => set({ phone }), { maxLength: 40, type: 'tel' })}
+        {supplierObject && field(n.email, form.email, (email) => set({ email }), { maxLength: 80, type: 'email' })}
+        {field(n.website, form.website, (website) => set({ website }), { maxLength: 255 })}
+      </div>
+      {PLACE_CATEGORY[kind] && (
+        <div>
+          <span className="text-xs text-iwb-charcoal/70">{n.categories}</span>
+          <div className="mt-1 flex flex-wrap gap-1">
+            {EXTRA_CATEGORIES.map((category) => {
+              const on = (form.extraCategories ?? []).includes(category)
+              return (
+                <button
+                  key={category}
+                  type="button"
+                  onClick={() => set({ extraCategories: on ? (form.extraCategories ?? []).filter((c) => c !== category) : [...(form.extraCategories ?? []), category] })}
+                  className={`rounded-full border px-2 py-0.5 text-xs ${on ? 'border-iwb-green bg-iwb-green text-iwb-canvas' : 'border-iwb-sand bg-white hover:border-iwb-apricot'}`}
+                >
+                  {category}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
+      {kind === 'tour' && (
+        <div className="space-y-2 rounded-xl bg-white px-3 py-2">
+          <div className="flex items-center gap-2">
+            <span className="flex-1 text-xs text-iwb-charcoal/70">{n.supplier}</span>
+            <label className="flex items-center gap-1 text-xs">
+              <input type="checkbox" checked={newSupplier} onChange={(e) => setNewSupplier(e.target.checked)} />
+              {n.newSupplier}
+            </label>
+          </div>
+          {newSupplier ? (
+            <>
+              {field(n.newSupplierName, form.newSupplier?.name, (name) => set({ newSupplier: { ...form.newSupplier, name } }), { maxLength: 80 })}
+              <div className="grid grid-cols-2 gap-2">
+                {field(n.phone, form.newSupplier?.phone, (phone) => set({ newSupplier: { name: '', ...form.newSupplier, phone } }), { maxLength: 40, type: 'tel' })}
+                {field(n.email, form.newSupplier?.email, (email) => set({ newSupplier: { name: '', ...form.newSupplier, email } }), { maxLength: 80, type: 'email' })}
+              </div>
+              {field(n.website, form.newSupplier?.website, (website) => set({ newSupplier: { name: '', ...form.newSupplier, website } }), { maxLength: 255 })}
+            </>
+          ) : (
+            <>
+              <input type="search" value={supplierQuery} onChange={(e) => setSupplierQuery(e.target.value)} placeholder={n.supplierSearch} className={input} />
+              <ul className="max-h-32 overflow-y-auto">
+                {supplierOptions.map((option) => (
+                  <li key={option.id}>
+                    <label className="flex items-center gap-2 py-0.5 text-xs">
+                      <input type="radio" name="new-item-supplier" checked={form.supplierId === option.id} onChange={() => set({ supplierId: option.id })} />
+                      <span className="truncate">
+                        {option.name}
+                        <span className="text-iwb-charcoal/60">{[option.city, option.type].filter(Boolean).map((v) => ` · ${v}`).join('')}</span>
+                      </span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+      )}
+      <label className="block">
+        <span className="text-xs text-iwb-charcoal/70">{n.description}</span>
+        <textarea value={form.description ?? ''} onChange={(e) => set({ description: e.target.value })} rows={4} className="mt-1 w-full rounded-2xl border border-iwb-sand bg-white px-3 py-2" />
+      </label>
+      {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
+      <p className="text-xs text-iwb-charcoal/60">{n.hint}</p>
+      <div className="flex items-center gap-2">
+        <button type="button" className="iwb-button !px-3 !py-1 text-xs" disabled={busy || saving || Boolean(problem)} onClick={() => void add(false)}>
+          {saving ? n.adding : n.add}
+        </button>
+        {duplicate && (
+          <button type="button" className="iwb-button-secondary !px-3 !py-1 text-xs" disabled={busy || saving} onClick={() => void add(true)}>
+            {n.addAnyway}
+          </button>
+        )}
+        <button type="button" className="ml-auto text-xs text-iwb-charcoal/70 underline" onClick={onClose}>
+          {n.cancel}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+
+/**
+ * The day's title, editable in place (meeting notes, Dec 11 2026). Without one of its own, a day
+ * shows its first City Info title or its city, marked as automatic.
+ */
+function DayTitle({ shown, custom, busy, onSave }: { shown: string; custom: string | null; busy: boolean; onSave: (title: string) => void }) {
+  const t = useStrings().dayView.dayTitle
+  const [editing, setEditing] = useState(false)
+  const [value, setValue] = useState(custom ?? '')
+  if (editing) {
+    return (
+      <form
+        className="flex flex-wrap items-center gap-2"
+        onSubmit={(event) => {
+          event.preventDefault()
+          setEditing(false)
+          if (value.trim() !== (custom ?? '')) onSave(value.trim())
+        }}
+      >
+        <input
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          maxLength={255}
+          autoFocus
+          placeholder={shown}
+          aria-label={t.label}
+          className="min-w-0 flex-1 rounded-full border border-iwb-sand px-4 py-1.5 font-display text-lg text-iwb-green"
+        />
+        <button type="submit" className="iwb-button !px-3 !py-1 text-xs" disabled={busy}>
+          {t.save}
+        </button>
+        <button type="button" className="text-xs text-iwb-charcoal/70 underline" onClick={() => setEditing(false)}>
+          {t.cancel}
+        </button>
+        <p className="w-full text-xs text-iwb-charcoal/60">{t.hint}</p>
+      </form>
+    )
+  }
+  return (
+    <h2 className="flex items-center gap-2 font-display text-xl text-iwb-green">
+      <span className="min-w-0 truncate">{shown}</span>
+      {!custom && <span className="shrink-0 rounded-full bg-iwb-sand px-2 py-0.5 font-sans text-[10px] uppercase tracking-wide text-iwb-charcoal/70">{t.auto}</span>}
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => {
+          setValue(custom ?? '')
+          setEditing(true)
+        }}
+        className="shrink-0 font-sans text-xs text-iwb-charcoal/70 underline underline-offset-2 disabled:opacity-40"
+      >
+        {custom ? t.edit : t.add}
+      </button>
+    </h2>
+  )
+}
+
+/** Where an edited client text goes: this trip's line only (default), or the place's library text too. */
+function TextScope({ toLibrary, onChange, rich }: { toLibrary: boolean; onChange: (value: boolean) => void; rich: boolean }) {
+  const p = useStrings().dayView.panel
+  return (
+    <fieldset className="space-y-1 rounded-xl bg-iwb-canvas px-3 py-2 text-xs">
+      <legend className="sr-only">{p.textScope}</legend>
+      <p className="text-iwb-charcoal/70">{p.textScope}</p>
+      <label className="flex items-center gap-2">
+        <input type="radio" name="text-scope" checked={!toLibrary} onChange={() => onChange(false)} />
+        {p.textScopeTrip}
+      </label>
+      <label className="flex items-center gap-2">
+        <input type="radio" name="text-scope" checked={toLibrary} onChange={() => onChange(true)} />
+        {p.textScopeLibrary}
+      </label>
+      <p className="text-iwb-charcoal/60">{p.textScopeHint}</p>
+      {toLibrary && rich && <p className="rounded-lg bg-amber-50 px-2 py-1 text-amber-900">{p.textScopeRich}</p>}
+    </fieldset>
+  )
+}
+
 
 function RefreshTextButton({ label, disabled, onClick }: { label: string; disabled: boolean; onClick: () => void }) {
   return (

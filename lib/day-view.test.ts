@@ -188,3 +188,20 @@ describe('saved order wins over a missing date', () => {
     expect(rows.map((r) => r.kind)).toEqual(['tour', 'stay', 'dinner'])
   })
 })
+describe('day titles (Day Summary line)', () => {
+  it('a Day Summary line titles the day and is not a row', () => {
+    const lines = [
+      line('Accommodation', { day: 1, whereToGoName: 'Rome' }),
+      line('Day Summary', { day: 1, title: 'Arrive in Rome' }),
+    ]
+    expect(buildRows(lines.filter((l) => l.day === 1), { glutenFree: false }).map((row) => row.recordTypeName)).toEqual(['Accommodation'])
+    const day = buildOutline(lines, null, { glutenFree: false }).flatMap((group) => group.days)[0]
+    expect(day).toMatchObject({ title: 'Arrive in Rome', customTitle: 'Arrive in Rome', lineCount: 1 })
+  })
+
+  it('without one, the day keeps its automatic title', () => {
+    const day = buildOutline([line('Excursion', { day: 1 })], null, { glutenFree: false }).flatMap((group) => group.days)[0]
+    expect(day.customTitle).toBeNull()
+    expect(day.titleLineId).toBeNull()
+  })
+})

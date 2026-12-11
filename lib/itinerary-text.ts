@@ -55,6 +55,8 @@ export function candidateKeys(line: TextSource): LibraryKey[] {
 
 /** One Itinerary Text row, as read from Salesforce. */
 export interface LibraryTextRow {
+  /** The record Id, when read for an update ("update the library too"). */
+  id?: string
   supplierId: string | null
   activityId: string | null
   transferOptionId: string | null
@@ -71,10 +73,10 @@ export type LibraryTexts = Map<string, string>
 const keyOf = (field: LibraryField, id: string) => `${field}:${id.slice(0, 15)}`
 
 /**
- * The text per place: Approved, English or no language, not a variant, not blank. If a place has
+ * The row per place: Approved, English or no language, not a variant, not blank. If a place has
  * two, the one with no language wins (IWB's), then the newest.
  */
-export function pickTexts(rows: readonly LibraryTextRow[]): LibraryTexts {
+export function pickRows(rows: readonly LibraryTextRow[]): Map<string, LibraryTextRow> {
   const best = new Map<string, LibraryTextRow>()
   const rank = (row: LibraryTextRow) => (row.language ? 1 : 0)
   for (const row of rows) {
@@ -88,7 +90,27 @@ export function pickTexts(rows: readonly LibraryTextRow[]): LibraryTexts {
       best.set(key, row)
     }
   }
-  return new Map([...best].map(([key, row]) => [key, row.message!.trim()]))
+  return best
+}
+
+/** The text per place (see pickRows for which row wins). */
+export function pickTexts(rows: readonly LibraryTextRow[]): LibraryTexts {
+  return new Map([...pickRows(rows)].map(([key, row]) => [key, row.message!.trim()]))
+}
+
+/**
+ * "Update the library too" (meeting notes, Dec 11 2026): the place whose library text a line's
+ * edit goes to is the line's own place (libraryKey), never a fallback, so a tour's edit never
+ * rewrites its operator's text. Returns the row to update (the one Build reads), or null when
+ * the place has no text yet and a new row is needed.
+ */
+export function libraryRowToUpdate(key: LibraryKey, rows: readonly LibraryTextRow[]): LibraryTextRow | null {
+  return pickRows(rows).get(keyOf(key.field, key.id)) ?? null
+}
+
+/** Formatting the plain-text box cannot keep (links, bold, headings, lists). */
+export function hasRichFormatting(html: string | null | undefined): boolean {
+  return /<(a\s|strong|b>|b\s|h[1-6]|ul|ol|li|em>|i>)/i.test(html ?? '')
 }
 
 export function libraryTextFor(line: TextSource, texts: LibraryTexts): string | null {

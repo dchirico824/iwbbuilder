@@ -19,13 +19,14 @@ import {
   setLineRoomType,
   setLineTourContact,
   setLinesDescription,
+  setDayTitle,
   setPlaces,
   updateLineText,
 } from '@/lib/salesforce/build-save'
 import { libraryTextFor, withHotelTexts, type TextSource } from '@/lib/itinerary-text'
-import { loadLibraryTexts, planLibraryRefresh } from '@/lib/salesforce/itinerary-text'
+import { loadLibraryTexts, planLibraryRefresh, saveLibraryText } from '@/lib/salesforce/itinerary-text'
 import { swappedInCities } from '@/lib/city-recommendations'
-import { PLACE_KINDS, PRICED_KINDS, RECORD_TYPE_FOR_KIND, type RowKind } from '@/lib/day-view'
+import { DAY_TITLE_RECORD_TYPE, PLACE_KINDS, PRICED_KINDS, RECORD_TYPE_FOR_KIND, type RowKind } from '@/lib/day-view'
 import {
   carrierSuggestions,
   countLines,
@@ -43,6 +44,8 @@ import { searchSuppliers, setLineSupplier, type SupplierOption } from '@/lib/sal
 import type { LineWhen } from '@/lib/line-times'
 import type { NoteChange } from '@/lib/line-notes'
 import type { TransportChange } from '@/lib/line-transport'
+import type { NewItemInput, RankedSimilar } from '@/lib/new-library-item'
+import { DuplicateItemError, createLibraryItem, findSimilar } from '@/lib/salesforce/new-library-item'
 
 const SF_ID = /^[a-zA-Z0-9]{15,18}$/
 
@@ -283,9 +286,36 @@ export async function savePlaces(
   })
 }
 
-export async function saveText(tripId: string, lineId: string, title: string, description: string) {
+/**
+ * Save a line's title and client text. With `alsoLibrary` ("This trip and the library", meeting
+ * notes Dec 11 2026) the new text also becomes the place's library text, so later trips get it;
+ * the default is this trip only. The library place is read from the line here, not trusted from
+ * the browser.
+ */
+export async function saveText(tripId: string, lineId: string, title: string, description: string, alsoLibrary = false) {
   return attempt(tripId, async (client) => {
-    await updateLineText(client, tripId, ids([lineId])[0], { title: title.slice(0, 255), description })
+    const [id] = ids([lineId])
+    await updateLineText(client, tripId, id, { title: String(title).slice(0, 255), description: String(description) })
+    if (alsoLibrary !== true || !String(description).trim()) return
+    const [line] = await client.soql<Record<string, unknown>>(
+      `SELECT RecordType.Name, sugati__SB_Supplier__c, sugati__SB_Supplier__r.Name, sugati__SB_What_to_do__c, sugati__SB_Transfer_Car_Hire_Option__c, sugati__SB_Where_to_go__c
+       FROM sugati__Supplier_Booking__c WHERE Id = ${soqlString(id)} AND sugati__SB_Opportunity__c = ${soqlString(tripId)}`,
+    )
+    if (!line) throw new Error('That line is not on this trip')
+    // A TBD placeholder supplier is not a place: its text must never become library text.
+    const tbd = /\bTBD\b/i.test(((line.sugati__SB_Supplier__r as { Name?: string } | null)?.Name as string) ?? '')
+    const saved = await saveLibraryText(
+      client,
+      {
+        recordTypeName: ((line.RecordType as { Name?: string } | null)?.Name as string) ?? '',
+        supplierId: tbd ? null : ((line.sugati__SB_Supplier__c as string) ?? null),
+        activityId: (line.sugati__SB_What_to_do__c as string) ?? null,
+        transferOptionId: (line.sugati__SB_Transfer_Car_Hire_Option__c as string) ?? null,
+        whereToGoId: (line.sugati__SB_Where_to_go__c as string) ?? null,
+      },
+      String(description),
+    )
+    if (!saved) throw new Error('NO_LIBRARY_PLACE')
   })
 }
 
@@ -485,4 +515,69 @@ export async function refreshLineText(tripId: string, lineId: string, overwriteE
     return lineId
   })
   return state.outcome ? { ok: false, error: state.outcome } : result
+}
+// ---------------------------------------------------------------------------------------
+// "Not in the library? Add it" (lib/new-library-item.ts): search every city for a similar name
+// first (Derek: no duplicates), then create the item so the panel can put it on the day.
+// ---------------------------------------------------------------------------------------
+
+export async function similarLibraryItems(kind: RowKind, name: string, cityId: string | null): Promise<RankedSimilar[]> {
+  if (cityId && !SF_ID.test(cityId)) return []
+  const session = await builder()
+  return findSimilar(session.sf, kind, String(name).slice(0, 80), cityId)
+}
+
+export type NewLibraryItemResult =
+  | { ok: true; place: LibraryPlace }
+  | { ok: false; error: 'duplicate'; matches: RankedSimilar[] }
+  | { ok: false; error: string }
+
+export async function addLibraryItem(kind: RowKind, input: NewItemInput, confirmDuplicate = false): Promise<NewLibraryItemResult> {
+  try {
+    if (!SF_ID.test(String(input.whereToGoId))) return { ok: false, error: 'INVALID_CITY' }
+    if (input.supplierId) ids([input.supplierId])
+    const session = await builder()
+    const clean: NewItemInput = {
+      name: String(input.name ?? ''),
+      whereToGoId: String(input.whereToGoId),
+      address: input.address ? String(input.address) : undefined,
+      phone: input.phone ? String(input.phone) : undefined,
+      email: input.email ? String(input.email) : undefined,
+      website: input.website ? String(input.website) : undefined,
+      rating: input.rating ? String(input.rating) : undefined,
+      neighborhood: input.neighborhood ? String(input.neighborhood) : undefined,
+      meetingPoint: input.meetingPoint ? String(input.meetingPoint) : undefined,
+      extraCategories: Array.isArray(input.extraCategories) ? input.extraCategories.map(String) : undefined,
+      supplierId: input.supplierId ? String(input.supplierId) : undefined,
+      newSupplier: input.newSupplier
+        ? {
+            name: String(input.newSupplier.name ?? ''),
+            phone: input.newSupplier.phone ? String(input.newSupplier.phone) : undefined,
+            email: input.newSupplier.email ? String(input.newSupplier.email) : undefined,
+            website: input.newSupplier.website ? String(input.newSupplier.website) : undefined,
+          }
+        : undefined,
+      description: input.description ? String(input.description).slice(0, 30000) : undefined,
+    }
+    const place = await createLibraryItem(session.sf, kind, clean, { confirmDuplicate: confirmDuplicate === true })
+    return { ok: true, place }
+  } catch (error) {
+    if (error instanceof DuplicateItemError) return { ok: false, error: 'duplicate', matches: error.matches }
+    console.error('new library item failed', error)
+    return { ok: false, error: error instanceof Error ? error.message : 'failed' }
+  }
+}
+
+/** A day's title (the day's Day Summary line); a blank title removes it. */
+export async function saveDayTitle(tripId: string, day: number, title: string, fromDate: string | null, whereToGoId: string | null) {
+  return attempt(tripId, async (client) => {
+    if (whereToGoId) ids([whereToGoId])
+    const date = fromDate && /^\d{4}-\d{2}-\d{2}$/.test(fromDate) ? fromDate : null
+    const id = await setDayTitle(client, tripId, Number(day), String(title ?? ''), {
+      recordTypeId: await recordTypeId(client, DAY_TITLE_RECORD_TYPE),
+      fromDate: date,
+      whereToGoId,
+    })
+    return id ?? undefined
+  })
 }

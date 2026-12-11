@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { checkTransport, describeTransport, isFlight, isTransport, transportFields, transportFromRow, type LineTransport } from './line-transport'
+import { checkTransport, describeTransport, isFlight, isTransport, missingEnds, needsFromTo, transportFields, transportFromRow, type LineTransport } from './line-transport'
 
 const STATION = 'a05P100000n2U7VIAU'
 const STATION_2 = 'a05P100000n2U7bIAE'
@@ -107,5 +107,42 @@ describe('transportFromRow', () => {
     expect(t.toHotel).toBe('Hotel Aquarius')
     expect(t.toStation).toBeNull()
     expect(t.flightNo).toBeNull()
+  })
+})
+
+describe('missingEnds (From/To warning)', () => {
+  const none: LineTransport = {
+    from: 'Rome',
+    to: null,
+    fromStation: null,
+    toStation: null,
+    toCity: null,
+    fromHotel: null,
+    toHotel: null,
+    carrier: null,
+    flightNo: null,
+    checkIn: null,
+    departureTerminal: null,
+    arrivalTerminal: null,
+    bookingRef: null,
+  }
+  const termini = { id: STATION, name: 'Roma Termini' }
+
+  it('the city Sugati falls back to does not count as a From', () => {
+    expect(missingEnds(none)).toBe('both')
+  })
+  it('a station or hotel sets From; a station, hotel or city sets To', () => {
+    expect(missingEnds({ ...none, fromStation: termini })).toBe('to')
+    expect(missingEnds({ ...none, toCity: { id: CITY, name: 'Florence' } })).toBe('from')
+    expect(missingEnds({ ...none, fromHotel: 'Hotel Artemide', toStation: { id: STATION_2, name: 'Firenze SMN' } })).toBeNull()
+  })
+  it('lines that are not transport have nothing to warn about', () => {
+    expect(missingEnds(null)).toBeNull()
+  })
+})
+
+describe('needsFromTo', () => {
+  it('trains, transfers and ferries; not flights or car hire', () => {
+    expect(['Rail', 'Private Road Transfer', 'Ferry', 'Int Flight', 'Dom Flights', 'Car Hire'].map(needsFromTo)).toEqual([true, true, true, false, false, false])
   })
 })

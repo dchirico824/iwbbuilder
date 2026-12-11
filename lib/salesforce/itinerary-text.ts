@@ -9,7 +9,11 @@ import {
   candidateKeys,
   editedAfterCreation,
   inTripRefresh,
+  libraryKey,
+  libraryRowToUpdate,
   pickTexts,
+  type LibraryKey,
+  type LibraryTextRow,
   planRefresh,
   type LibraryTexts,
   type RefreshLine,
@@ -23,33 +27,79 @@ const FIELD = {
   transfer: 'sugati__IT_Transfer_Option__c',
 } as const
 
-/** The library texts for these lines' places: one query, whatever the number of lines. */
-export async function loadLibraryTexts(client: SalesforceClient, lines: readonly TextSource[]): Promise<LibraryTexts> {
-  const ids = { supplier: new Set<string>(), activity: new Set<string>(), transfer: new Set<string>() }
-  for (const line of lines) for (const key of candidateKeys(line)) ids[key.field].add(key.id)
+/** The Approved library rows for a set of places, in one query. */
+async function loadLibraryRows(
+  client: SalesforceClient,
+  ids: Record<keyof typeof FIELD, Set<string>>,
+): Promise<LibraryTextRow[]> {
   const clauses = (Object.keys(FIELD) as Array<keyof typeof FIELD>)
     .filter((field) => ids[field].size > 0)
     .map((field) => `${FIELD[field]} IN (${[...ids[field]].map(soqlString).join(',')})`)
-  if (clauses.length === 0) return new Map()
+  if (clauses.length === 0) return []
   const rows = await client.soql<Record<string, unknown>>(
-    `SELECT sugati__IT_Supplier__c, sugati__IT_What_to_do__c, sugati__IT_Transfer_Option__c, sugati__IT_Status__c,
+    `SELECT Id, sugati__IT_Supplier__c, sugati__IT_What_to_do__c, sugati__IT_Transfer_Option__c, sugati__IT_Status__c,
        sugati__S_IT_Language__c, sugati__IT_Room_Type__c, sugati__IT_Hotel__c, sugati__S_IT_Opportunity_Stage__c,
        sugati__IT_Message__c, LastModifiedDate
      FROM sugati__Itinerary_Text__c
      WHERE sugati__IT_Status__c = 'Approved' AND (${clauses.join(' OR ')})`,
   )
-  return pickTexts(
-    rows.map((row) => ({
-      supplierId: (row.sugati__IT_Supplier__c as string) ?? null,
-      activityId: (row.sugati__IT_What_to_do__c as string) ?? null,
-      transferOptionId: (row.sugati__IT_Transfer_Option__c as string) ?? null,
-      status: (row.sugati__IT_Status__c as string) ?? null,
-      language: (row.sugati__S_IT_Language__c as string) ?? null,
-      variant: Boolean(row.sugati__IT_Room_Type__c || row.sugati__IT_Hotel__c || row.sugati__S_IT_Opportunity_Stage__c),
-      message: (row.sugati__IT_Message__c as string) ?? null,
-      lastModified: (row.LastModifiedDate as string) ?? '',
-    })),
-  )
+  return rows.map((row) => ({
+    id: row.Id as string,
+    supplierId: (row.sugati__IT_Supplier__c as string) ?? null,
+    activityId: (row.sugati__IT_What_to_do__c as string) ?? null,
+    transferOptionId: (row.sugati__IT_Transfer_Option__c as string) ?? null,
+    status: (row.sugati__IT_Status__c as string) ?? null,
+    language: (row.sugati__S_IT_Language__c as string) ?? null,
+    variant: Boolean(row.sugati__IT_Room_Type__c || row.sugati__IT_Hotel__c || row.sugati__S_IT_Opportunity_Stage__c),
+    message: (row.sugati__IT_Message__c as string) ?? null,
+    lastModified: (row.LastModifiedDate as string) ?? '',
+  }))
+}
+
+/** The library texts for these lines' places: one query, whatever the number of lines. */
+export async function loadLibraryTexts(client: SalesforceClient, lines: readonly TextSource[]): Promise<LibraryTexts> {
+  const ids = { supplier: new Set<string>(), activity: new Set<string>(), transfer: new Set<string>() }
+  for (const line of lines) for (const key of candidateKeys(line)) ids[key.field].add(key.id)
+  return pickTexts(await loadLibraryRows(client, ids))
+}
+
+/** Sugati's one Holiday Type for IWB library texts ("Generic"), required on a new row. */
+async function genericHolidayTypeId(client: SalesforceClient): Promise<string> {
+  const [row] = await client.soql<{ Id: string }>(`SELECT Id FROM sugati__Holiday_Type__c WHERE Name = 'Generic' LIMIT 1`)
+  if (!row) throw new Error('No "Generic" Holiday Type for library text')
+  return row.Id
+}
+
+export type LibrarySave = { action: 'updated' | 'created'; key: LibraryKey }
+
+/**
+ * "This trip and the library": write a line's new client text to its place's library text
+ * (sugati__Itinerary_Text__c.IT_Message__c), the text Sugati's "Refresh all" and Build's refresh
+ * copy onto future trips. Updates the row Build reads for that place, or creates an Approved
+ * Generic one when the place has none. Returns null for a line with no library place.
+ */
+export async function saveLibraryText(
+  client: SalesforceClient,
+  line: TextSource & { whereToGoId?: string | null },
+  html: string,
+): Promise<LibrarySave | null> {
+  const key = libraryKey(line)
+  if (!key) return null
+  const ids = { supplier: new Set<string>(), activity: new Set<string>(), transfer: new Set<string>() }
+  ids[key.field].add(key.id)
+  const row = libraryRowToUpdate(key, await loadLibraryRows(client, ids))
+  if (row?.id) {
+    await client.update('sugati__Itinerary_Text__c', row.id, { sugati__IT_Message__c: html })
+    return { action: 'updated', key }
+  }
+  await client.create('sugati__Itinerary_Text__c', {
+    sugati__IT_Holiday_Type__c: await genericHolidayTypeId(client),
+    sugati__IT_Status__c: 'Approved',
+    [FIELD[key.field]]: key.id,
+    ...(line.whereToGoId ? { sugati__IT_Where_to_go__c: line.whereToGoId } : {}),
+    sugati__IT_Message__c: html,
+  })
+  return { action: 'created', key }
 }
 
 /**

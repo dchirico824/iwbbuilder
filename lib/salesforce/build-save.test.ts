@@ -13,6 +13,7 @@ import {
   setLinesNotes,
   setLinesTransport,
   setLinesWhen,
+  setDayTitle,
   setPlaces,
   groupAsOptions,
   setLinesDescription,
@@ -660,5 +661,42 @@ describe('slotOrders: the client itinerary shows the option with the lowest Orde
       ['a1rA', 71],
       ['a1rB', 72],
     ])
+  })
+})
+
+describe('setDayTitle', () => {
+  const RT = '012P1000004iIoXIAU'
+  const where = { recordTypeId: RT, fromDate: '2027-06-02', whereToGoId: 'a2QROME' }
+
+  it('creates the title line first in the day, hidden from At a glance', async () => {
+    const { client, writes } = fakeClient([[{ Id: 'a1', RecordTypeId: '012OTHER', sugati__SB_Order__c: 40 }, { Id: 'a2', RecordTypeId: '012OTHER', sugati__SB_Order__c: 42 }]])
+    await setDayTitle(client, '006TEST', 2, '  Arrive in   Rome ', where)
+    expect(writes).toHaveLength(1)
+    expect(writes[0]).toMatchObject({
+      kind: 'create',
+      fields: {
+        RecordTypeId: RT,
+        sugati__SB_Day__c: 2,
+        sugati__SB_Order__c: 39,
+        sugati__SB_Itinerary_Title__c: 'Arrive in Rome',
+        sugati__SB_From_Date__c: '2027-06-02',
+        sugati__SB_Hide_In_Itinerary_At_A_Glance__c: true,
+      },
+    })
+  })
+
+  it('updates the existing one and removes extras', async () => {
+    const { client, writes } = fakeClient([[{ Id: 't1', RecordTypeId: RT, sugati__SB_Order__c: 1 }, { Id: 't2', RecordTypeId: RT.slice(0, 15), sugati__SB_Order__c: 2 }]])
+    await setDayTitle(client, '006TEST', 2, 'Florence at your pace', where)
+    expect(writes).toEqual([
+      { kind: 'update', sobject: 'sugati__Supplier_Booking__c', id: 't1', fields: { sugati__SB_Itinerary_Title__c: 'Florence at your pace' } },
+      { kind: 'delete', sobject: '', id: 't2', fields: {} },
+    ])
+  })
+
+  it('a blank title removes it', async () => {
+    const { client, writes } = fakeClient([[{ Id: 't1', RecordTypeId: RT, sugati__SB_Order__c: 1 }, { Id: 'a1', RecordTypeId: '012OTHER', sugati__SB_Order__c: 5 }]])
+    await setDayTitle(client, '006TEST', 2, '   ', where)
+    expect(writes).toEqual([{ kind: 'delete', sobject: '', id: 't1', fields: {} }])
   })
 })
