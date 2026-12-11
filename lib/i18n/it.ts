@@ -67,6 +67,7 @@ export const it: Strings = {
   },
   booking: {
     confirmations: 'Conferma',
+    website: 'Sito web',
     reservationRef: 'Codice prenotazione',
     ticketNo: 'N. biglietto',
     pnr: 'PNR',

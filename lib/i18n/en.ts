@@ -78,6 +78,7 @@ export const en = {
     // The due date is deliberately read-only: a Salesforce Flow owns it (decision #4).
     dueDateOwnedBySalesforce: 'Set automatically from the stage',
     confirmations: 'Confirmation',
+    website: 'Website',
     reservationRef: 'Reservation ref',
     ticketNo: 'Ticket no.',
     pnr: 'PNR',
