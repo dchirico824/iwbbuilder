@@ -3,12 +3,16 @@ import type { RaisedTravelerFlag } from '@/lib/traveler-flags'
 import { TravelerFlagRow } from '@/components/traveler-flag-row'
 
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 
 import { useWorking } from '@/components/working'
 import { BookingFiles } from '@/components/booking-files'
 import { ReassignLine } from '@/components/reassign'
 import { RelatedTasks } from '@/components/tasks'
 import type { BookerOption } from '@/lib/team-load'
+import type { TripHead } from '@/lib/by-trip'
+import { missingFor, recordUrl } from '@/lib/find-more'
+import { digitalItineraryUrl } from '@/lib/workflow'
 import { dueChangedByHand, type StepDates } from '@/lib/salesforce/step-dates'
 
 import type { BookingDetail, BookingStage, DrawerTraveller } from '@/lib/salesforce/booking-types'
@@ -41,6 +45,7 @@ export function BookingDrawer({
   flags = [],
   travellers = [],
   reassignOptions,
+  tripHead,
 }: {
   booking: BookingDetail
   onClose: () => void
@@ -50,6 +55,8 @@ export function BookingDrawer({
   travellers?: readonly DrawerTraveller[]
   /** Roles that can reassign (liaison, owners) get an "Assigned to" picker. */
   reassignOptions?: readonly BookerOption[]
+  /** Client and travel dates, shown at the top. */
+  tripHead?: TripHead
 }) {
   const t = useStrings()
   const locale = useLocale()
@@ -77,6 +84,22 @@ export function BookingDrawer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [datesKey])
   const dateFor = (stage: string) => stepDates?.steps.find((s) => s.stage === stage)
+  /** Large centred panel instead of the side panel; remembered per browser. */
+  const [expanded, setExpandedState] = useState(false)
+  useEffect(() => {
+    if (window.localStorage.getItem('iwb.drawerExpanded') === '1') setExpandedState(true)
+  }, [])
+  const setExpanded = (next: boolean) => {
+    setExpandedState(next)
+    window.localStorage.setItem('iwb.drawerExpanded', next ? '1' : '0')
+  }
+  useEffect(() => {
+    if (!expanded) return
+    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && setExpanded(false)
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [expanded])
   const [cancelling, setCancelling] = useState(false)
   const [cancel, setCancel] = useState({ amount: '', reason: '' })
   const [modifying, setModifying] = useState(false)
@@ -168,10 +191,14 @@ export function BookingDrawer({
   const description = stripHtml(current.serviceDescription)
   const missing = missingDobs(travellers)
 
-  return (
+  const panel = (
     <aside
       aria-label={current.taskTitle ?? current.name}
-      className="flex w-full min-w-0 flex-[1_1_380px] flex-col gap-4 rounded-3xl border border-iwb-sand bg-white p-5 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:max-h-[calc(100dvh-2rem)] lg:max-w-[520px] lg:overflow-y-auto lg:overscroll-contain"
+      className={
+        expanded
+          ? 'flex max-h-[calc(100dvh-4rem)] w-full max-w-[900px] flex-col gap-4 overflow-y-auto overscroll-contain rounded-3xl border border-iwb-sand bg-white p-6 shadow-xl'
+          : 'flex w-full min-w-0 flex-[1_1_380px] flex-col gap-4 rounded-3xl border border-iwb-sand bg-white p-5 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:max-h-[calc(100dvh-2rem)] lg:max-w-[520px] lg:overflow-y-auto lg:overscroll-contain'
+      }
     >
       {/* Pinned while the drawer body scrolls under it. */}
       <div className="flex items-center justify-between gap-2 lg:sticky lg:-top-5 lg:z-10 lg:-mx-5 lg:-mt-5 lg:bg-white lg:px-5 lg:pb-2 lg:pt-5">
@@ -180,6 +207,14 @@ export function BookingDrawer({
           <span className="rounded bg-iwb-sand px-1.5 text-[11px] font-semibold text-iwb-green">{current.componentType}</span>
           <TravelerFlagRow flags={flags} labels />
         </span>
+        <span className="flex items-center gap-1">
+        <button
+          type="button"
+          onClick={() => setExpanded(!expanded)}
+          className="hidden h-11 items-center rounded-lg px-2 text-sm text-iwb-green hover:bg-iwb-canvas lg:flex"
+        >
+          {expanded ? `⇤ ${w.backToSide}` : `⤢ ${w.expand}`}
+        </button>
         <button
           type="button"
           onClick={onClose}
@@ -188,10 +223,18 @@ export function BookingDrawer({
         >
           ×
         </button>
+        </span>
       </div>
 
       <div>
-        <h2 className="font-display text-xl leading-tight text-iwb-green">{current.taskTitle ?? current.name}</h2>
+        {tripHead?.clientName && (
+          <p className="text-sm font-semibold uppercase tracking-wider text-iwb-apricot">
+            {tripHead.clientName}
+            {tripHead.departureDate && <span className="ml-2 font-normal normal-case tracking-normal text-iwb-charcoal/70">{w.travelDates(tripHead.departureDate, tripHead.returnDate)}</span>}
+          </p>
+        )}
+        <h2 className="font-display text-xl font-bold leading-tight text-iwb-green">{current.taskTitle ?? current.name}</h2>
+        {current.assigneeName && <p className="text-sm text-iwb-charcoal/80">{t.tasks.forWhom(current.assigneeName)}</p>}
         <p className="mt-1 text-sm text-iwb-charcoal/70">
           {current.tripName}
           {current.tripId && (
@@ -199,6 +242,16 @@ export function BookingDrawer({
               {' · '}
               <a href={`/trips/${current.tripId}/bookings`} className="text-iwb-green underline underline-offset-2 hover:text-iwb-apricot">
                 {c.openTrip}
+              </a>
+              {' · '}
+              {/* Side-by-side review: the client's itinerary in a new tab (Peter, Dec 11 2026). */}
+              <a
+                href={`/trips/${current.tripId}/preview`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-iwb-green underline underline-offset-2 hover:text-iwb-apricot"
+              >
+                {c.previewTrip} ↗
               </a>
             </>
           )}
@@ -671,6 +724,38 @@ export function BookingDrawer({
         </section>
       ) : null}
 
+      <section aria-labelledby="find-more" className="rounded-xl border border-iwb-sand bg-iwb-canvas/50 p-3 text-sm">
+        <h3 id="find-more" className="text-xs font-semibold uppercase tracking-wider text-iwb-charcoal/70">{c.findMore}</h3>
+        <ul className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1">
+          {current.supplierId && (
+            <li><a href={recordUrl('sugati__Supplier__c', current.supplierId)} target="_blank" rel="noopener noreferrer" className="text-iwb-green underline underline-offset-2 hover:text-iwb-apricot">{c.supplierInSalesforce} ↗</a></li>
+          )}
+          {(current.supplierWebsite || websiteFrom(current.supplierContact)) && (
+            <li><a href={/^https?:\/\//i.test(current.supplierWebsite ?? '') ? current.supplierWebsite! : (websiteFrom(current.supplierContact) ?? `https://${current.supplierWebsite}`)} target="_blank" rel="noopener noreferrer" className="text-iwb-green underline underline-offset-2 hover:text-iwb-apricot">{t.booking.website} ↗</a></li>
+          )}
+          {current.libraryId && (
+            <li><a href={recordUrl('sugati__Activity__c', current.libraryId)} target="_blank" rel="noopener noreferrer" className="text-iwb-green underline underline-offset-2 hover:text-iwb-apricot">{c.library(current.libraryName ?? '')} ↗</a></li>
+          )}
+          <li><a href={recordUrl('sugati__Supplier_Booking__c', current.id)} target="_blank" rel="noopener noreferrer" className="text-iwb-green underline underline-offset-2 hover:text-iwb-apricot">{c.lineInSalesforce} ↗</a></li>
+          {current.tripId && (
+            <>
+              <li><a href={`/trips/${current.tripId}/preview`} target="_blank" rel="noopener noreferrer" className="text-iwb-green underline underline-offset-2 hover:text-iwb-apricot">{c.previewTrip} ↗</a></li>
+              <li><a href={digitalItineraryUrl(current.tripId, null)} target="_blank" rel="noopener noreferrer" className="text-iwb-green underline underline-offset-2 hover:text-iwb-apricot">{c.digitalItinerary} ↗</a></li>
+            </>
+          )}
+        </ul>
+        {missingFor(current, travellers).length > 0 && (
+          <div className="mt-2 text-amber-900">
+            <b className="text-xs uppercase tracking-wider">{c.missing}</b>
+            <ul className="ml-4 list-disc">
+              {missingFor(current, travellers).map((key) => (
+                <li key={key}>{c.missingItems[key]}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </section>
+
       <BookingFiles bookingId={current.id} />
 
       <RelatedTasks
@@ -715,4 +800,22 @@ export function BookingDrawer({
       )}
     </aside>
   )
+
+  // Expanded (Peter, Dec 11 2026): the same drawer as a large centred panel over a dimmed page,
+  // portalled to <body> so nothing in the list can paint over it. Esc or the backdrop goes back.
+  if (expanded && typeof document !== 'undefined') {
+    return createPortal(
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={current.taskTitle ?? current.name}
+        className="fixed inset-0 z-50 flex items-start justify-center bg-black/30 p-4 pt-8"
+        onClick={(event) => event.target === event.currentTarget && setExpanded(false)}
+      >
+        {panel}
+      </div>,
+      document.body,
+    )
+  }
+  return panel
 }

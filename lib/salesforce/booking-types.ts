@@ -87,6 +87,11 @@ export interface BookingDetail extends BookingSummary {
   /** Supplier payments recorded by the booker (YYYY-MM-DD), or null. */
   depositPaidOn: string | null
   balancePaidOn: string | null
+  /** For "Where to find more": the supplier and library records, and the supplier's website. */
+  supplierId: string | null
+  supplierWebsite: string | null
+  libraryId: string | null
+  libraryName: string | null
 }
 
 /** A traveller as the booking drawer lists them. */

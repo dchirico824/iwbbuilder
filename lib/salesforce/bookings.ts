@@ -164,7 +164,9 @@ const DETAIL_FIELDS = `${SUMMARY_FIELDS}, Booking_Note__c, Supplier_Contact_Deta
             sugati__SB_Room_Type__c, sugati__SB_From_Time__c, sugati__SB_To_Time__c,
             sugati__SB_Opportunity__r.sugati__O_Pax__c, sugati__SB_Opportunity__r.sugati__O_Reference_Number__c,
             sugati__SB_Booking_Status__c, sugati__SB_Cancellation_Amt__c,
-            IWB_Deposit_Paid_On__c, IWB_Balance_Paid_On__c`
+            IWB_Deposit_Paid_On__c, IWB_Balance_Paid_On__c,
+            sugati__SB_Supplier__c, sugati__SB_Supplier__r.sugati__S_Website__c,
+            sugati__SB_What_to_do__c, sugati__SB_What_to_do__r.Name`
 
 export async function getBookingDetail(
   client: SalesforceClient,
@@ -249,6 +251,10 @@ function toDetail(row: Record<string, unknown>, ruleFor: Map<string, string | nu
     cancellationAmount: (row.sugati__SB_Cancellation_Amt__c as number) ?? null,
     depositPaidOn: (row.IWB_Deposit_Paid_On__c as string) ?? null,
     balancePaidOn: (row.IWB_Balance_Paid_On__c as string) ?? null,
+    supplierId: (row.sugati__SB_Supplier__c as string) ?? null,
+    supplierWebsite: supplier?.sugati__S_Website__c ?? null,
+    libraryId: (row.sugati__SB_What_to_do__c as string) ?? null,
+    libraryName: place?.Name ?? null,
   }
 }
 
