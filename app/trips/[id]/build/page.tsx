@@ -1,4 +1,5 @@
 import { getEnv } from '@/lib/env'
+import { splitParked } from '@/lib/city-recommendations'
 import { getSfSession } from '@/lib/salesforce/jwt'
 import { getSession } from '@/lib/auth/session'
 import { listCities } from '@/lib/salesforce/library'
@@ -59,10 +60,13 @@ export default async function BuildPage({
   ])
   const flags = rollUpTravelerFlags(people.travelers, people.trip, flagConfig)
 
+  // Recommendations-section rows are not on a day: the day view leaves them out (lib/city-recommendations.ts).
+  const { dayLines, parked } = splitParked(lines)
   return (
     <DayView
       tripId={id}
-      lines={lines}
+      lines={dayLines}
+      parkedCount={parked.length}
       departureDate={trip?.departureDate ?? null}
       glutenFree={hasGlutenFree(flags)}
       travelerFlags={flags}

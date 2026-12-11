@@ -263,6 +263,7 @@ export const it: Strings = {
     moveUndone: 'Spostamento annullato',
     clearTrip: (n: number) => `Viaggio di prova: rimuovi tutte le ${n} righe e ricomincia da un template`,
     clearConfirm: (n: number) => `Rimuovere tutte le ${n} righe da questo viaggio TEST-? Vanno nel cestino di Salesforce e il pannello di avvio ricompare.`,
+    parked: (n: number) => `${n} ${n === 1 ? 'consiglio' : 'consigli'} per la sezione Consigli del cliente (non in un giorno).`,
     refreshTrip: 'Aggiorna i testi di hotel e tour dalla libreria',
     refreshConfirm: (changes: number, kept: number) =>
       `Sostituire il testo per il cliente su ${changes} ${changes === 1 ? 'riga' : 'righe'} di hotel e tour con il testo della libreria (con link e punti salienti)?` +

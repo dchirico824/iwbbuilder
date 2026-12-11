@@ -259,6 +259,7 @@ export const en = {
     moveUndone: 'Move undone',
     clearTrip: (n: number) => `Test trip: remove all ${n} lines and start again from a template`,
     clearConfirm: (n: number) => `Remove all ${n} lines from this TEST- trip? They go to the Salesforce recycle bin, and the Start panel shows again.`,
+    parked: (n: number) => `${n} recommendation${n === 1 ? '' : 's'} for the client’s Recommendations section (not on a day).`,
     refreshTrip: 'Refresh hotel and tour text from the library',
     refreshConfirm: (changes: number, kept: number) =>
       `Replace the client text on ${changes} hotel and tour line${changes === 1 ? '' : 's'} with the library text (links and highlights included)?` +

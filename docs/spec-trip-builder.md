@@ -562,3 +562,17 @@ Florence.", "Check out of Check Out Day…") came from its transport and check-o
   inserted into the client text also show at a glance.
 - **Hotels**: unchanged (name, stay, room type when set).
 - A line still showing one of the old generic texts counts as managed, so it is rewritten on its next save.
+
+## City Recommendations for trips built from scratch (Dec 11 2026)
+
+The itinerary's Recommendations section lists the trip's "Recommendation" rows (Hide In Itinerary Day
+By Day on, parked on Day 1). Templates carry 48–246; trips started from scratch had none, and a city
+swapped in at the Start step lost its template city's rows without getting its own.
+
+- Including a **stay** in a city adds that city's bundle (`IWBCityRecommendations`, from
+  `IWB_City_Bundle_Item__mdt`; it skips places already on the trip, so a second hotel adds nothing).
+- The Start step adds the bundle of each city swapped in for a template city.
+- These rows are **not options**: they are a list, not a choice for one slot, so they are not grouped.
+- The Build tab leaves them out of the day view and shows only a count. On Day 1 they used to form one
+  "place" row of ~200 places that a single Remove deleted: that is how trip `006P100000gIMpvIAG` lost
+  its 199 (removed together at 21:54 UTC on Dec 10, six minutes after the Start step).

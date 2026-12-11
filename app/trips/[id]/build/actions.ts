@@ -24,6 +24,7 @@ import {
 } from '@/lib/salesforce/build-save'
 import { libraryTextFor, withHotelTexts, type TextSource } from '@/lib/itinerary-text'
 import { loadLibraryTexts, planLibraryRefresh } from '@/lib/salesforce/itinerary-text'
+import { swappedInCities } from '@/lib/city-recommendations'
 import { PLACE_KINDS, PRICED_KINDS, RECORD_TYPE_FOR_KIND, type RowKind } from '@/lib/day-view'
 import {
   carrierSuggestions,
@@ -94,6 +95,9 @@ export async function buildDays(tripId: string, templateId: string, plan: PlanCi
     const lines = withHotelTexts(template, await loadLibraryTexts(client, template.filter((line) => line.recordTypeName === 'Accommodation')))
     const planned = layoutTrip(lines, plan, trip.departureDate ?? null)
     const created = await createPlannedLines(client, tripId, planned)
+    // Cities swapped in for the template's get their Recommendations bundle (the template's own
+    // cities came with theirs).
+    for (const cityId of swappedInCities(plan)) await addCityBundle(client, tripId, cityId)
     revalidatePath(`/trips/${tripId}`, 'layout')
     return { ok: true, created }
   } catch (error) {
@@ -168,10 +172,25 @@ async function placeText(client: SalesforceClient, kind: RowKind, place: Library
   return libraryTextFor(source, await loadLibraryTexts(client, [source])) ?? undefined
 }
 
+/**
+ * A city's Recommendations bundle on the trip (lib/city-recommendations.ts). IWBCityRecommendations
+ * skips places already there, so calling it again adds nothing. A failure never stops the edit.
+ */
+async function addCityBundle(client: SalesforceClient, tripId: string, cityId: string) {
+  try {
+    if (!client.apex || !SF_ID.test(cityId)) return
+    await client.apex('IWBCityRecommendations', { tripId, cityId, day: 1 })
+  } catch (error) {
+    console.error('city recommendations not added', cityId, error)
+  }
+}
+
 /** "Include": resolve the row's TBD line to this place, or create the row's first line. */
 export async function includePlace(tripId: string, slot: Slot, place: LibraryPlace, tbdLineId: string | null) {
   return attempt(tripId, async (client) => {
     const description = await placeText(client, slot.kind, place)
+    // A stay in a city brings that city's Recommendations (a trip built from scratch has none).
+    if (slot.kind === 'stay' && slot.whereToGoId) await addCityBundle(client, tripId, slot.whereToGoId)
     if (tbdLineId) {
       await setLinePlace(client, tripId, ids([tbdLineId])[0], { supplierId: null, activityId: null, ...placeFields(place), title: place.name, description })
       return tbdLineId

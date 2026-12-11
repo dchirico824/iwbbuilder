@@ -89,6 +89,8 @@ interface Props {
   callNotes: string
   /** TEST- trips only: offer to clear every line and start again from a template. */
   canClear?: boolean
+  /** Rows for the client's Recommendations section (not on a day), shown as a count only. */
+  parkedCount?: number
 }
 
 const TILE_COLOURS: Record<RowKind, string> = {
@@ -111,7 +113,7 @@ type Panel = { anchor: string; day: number; kind: RowKind; recordTypeName?: stri
 /** A stay's room type when none is set (meeting notes, Dec 10): clients may ask for another. */
 const DEFAULT_ROOM_TYPE = 'Standard'
 
-export function DayView({ tripId, lines, departureDate, glutenFree, travelerFlags = [], salesforceUrl = '', initialDay, initialLine, cities, callNotes, canClear = false }: Props) {
+export function DayView({ tripId, lines, departureDate, glutenFree, travelerFlags = [], salesforceUrl = '', initialDay, initialLine, cities, callNotes, canClear = false, parkedCount = 0 }: Props) {
   const all = useStrings()
   const locale = useLocale()
   const t = all.dayView
@@ -509,6 +511,8 @@ export function DayView({ tripId, lines, departureDate, glutenFree, travelerFlag
 
         <AddMenu disabled={busy} onChoose={addFromMenu} />
 
+        {parkedCount > 0 && <p className="mt-4 text-xs text-iwb-charcoal/60">{t.parked(parkedCount)}</p>}
+
         <button
           type="button"
           disabled={busy}
@@ -523,11 +527,11 @@ export function DayView({ tripId, lines, departureDate, glutenFree, travelerFlag
             type="button"
             disabled={busy}
             onClick={() => {
-              if (window.confirm(t.clearConfirm(lines.length))) run(() => clearTestTrip(tripId))
+              if (window.confirm(t.clearConfirm(lines.length + parkedCount))) run(() => clearTestTrip(tripId))
             }}
             className="mt-6 block text-xs text-red-700 underline-offset-2 hover:underline disabled:opacity-40"
           >
-            {t.clearTrip(lines.length)}
+            {t.clearTrip(lines.length + parkedCount)}
           </button>
         )}
       </section>

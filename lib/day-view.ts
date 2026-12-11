@@ -59,6 +59,8 @@ export interface DayLine extends LayoutLine {
   placeMeetingPoint?: string | null
   placeGuideContact?: string | null
   placePhone?: string | null
+  /** Recommendations section only (Hide In Itinerary Day By Day): kept out of the day view. */
+  hideDayByDay?: boolean
 }
 
 export type RowKind = 'stay' | 'car' | 'tour' | 'lunch' | 'drinks' | 'gelato' | 'dinner' | 'rail' | 'travel' | 'note'
