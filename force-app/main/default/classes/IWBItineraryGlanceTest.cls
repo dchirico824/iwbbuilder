@@ -89,4 +89,54 @@
   System.assertEquals(savedFull.substringAfter('</p>'),current.sugati__SB_Itinerary_Description__c.substringAfter('</p>'),'Room edits must retain the whole saved profile and hyperlink.');
  }
  @IsTest static void clockFormats(){System.assertEquals('12:00 AM',IWBItineraryGlance.clock('00:00'));System.assertEquals('12:00 PM',IWBItineraryGlance.clock('12:00'));System.assertEquals('3:15 PM',IWBItineraryGlance.clock('15:15:00.000Z'));System.assertEquals('9:30 AM',IWBItineraryGlance.clock('9:30 am'));System.assertEquals('',IWBItineraryGlance.clock('25:00'));}
+ // Dec 11 2026: wording for transfers, trains, check-out and tours (trip 006P100000gIMpvIAG showed "Transfer: Rome.").
+ private static sugati__Supplier_Booking__c glanceOf(Id id){return [SELECT sugati__SB_Itinerary_At_A_Glance__c FROM sugati__Supplier_Booking__c WHERE Id=:id];}
+ @IsTest static void transportUsesFromToAndDepartureElseTheTitle(){
+  Id trip=[SELECT Id FROM Opportunity LIMIT 1].Id,hotel=[SELECT Id FROM sugati__Supplier__c LIMIT 1].Id;
+  sugati__Supplier__c station=new sugati__Supplier__c(Name='QA Station',sugati__S_Type__c='Hotel');insert station;
+  List<sugati__Supplier_Booking__c> rows=new List<sugati__Supplier_Booking__c>{
+   new sugati__Supplier_Booking__c(RecordTypeId=typ('Private_Road_Transfer'),sugati__SB_Opportunity__c=trip,sugati__SB_Itinerary_Title__c='Private car',sugati__S_SB_From_Supplier__c=hotel,sugati__S_SB_To_Supplier__c=station.Id,sugati__SB_From_Time__c='09:30'),
+   new sugati__Supplier_Booking__c(RecordTypeId=typ('Transfer'),sugati__SB_Opportunity__c=trip,sugati__SB_Itinerary_Title__c='Taxi: hotel → Roma Termini'),
+   new sugati__Supplier_Booking__c(RecordTypeId=typ('Rail'),sugati__SB_Opportunity__c=trip,sugati__SB_Itinerary_Title__c='Frecciarossa',sugati__SB_From_Time__c='14:05'),
+   new sugati__Supplier_Booking__c(RecordTypeId=typ('Private_Speed_Boat_Transfer'),sugati__SB_Opportunity__c=trip,sugati__S_SB_To_Supplier__c=station.Id)
+  };
+  insert rows;
+  System.assertEquals('<p>Private transfer: Preview QA Hotel → QA Station · departs 9:30 AM.</p>',glanceOf(rows[0].Id).sugati__SB_Itinerary_At_A_Glance__c);
+  System.assertEquals('<p>Taxi: hotel → Roma Termini.</p>',glanceOf(rows[1].Id).sugati__SB_Itinerary_At_A_Glance__c.unescapeHtml4());
+  // On insert IWB_Row_Text_Defaults titles a bare rail line "Train": never "Train: Train".
+  System.assertEquals('<p>Train · departs 2:05 PM.</p>',glanceOf(rows[2].Id).sugati__SB_Itinerary_At_A_Glance__c);
+  update new sugati__Supplier_Booking__c(Id=rows[2].Id,sugati__SB_Itinerary_Title__c='Frecciarossa: Roma Termini → Firenze S.M. Novella');
+  System.assertEquals('<p>Frecciarossa: Roma Termini → Firenze S.M. Novella · departs 2:05 PM.</p>',glanceOf(rows[2].Id).sugati__SB_Itinerary_At_A_Glance__c.unescapeHtml4());
+  System.assertEquals('<p>Water transfer to QA Station.</p>',glanceOf(rows[3].Id).sugati__SB_Itinerary_At_A_Glance__c);
+ }
+ @IsTest static void checkOutNamesTheHotelWhoseStayEnds(){
+  sugati__Supplier_Booking__c stay=make('Accommodation');
+  sugati__Supplier_Booking__c out=new sugati__Supplier_Booking__c(RecordTypeId=typ('Check_Out'),sugati__SB_Opportunity__c=stay.sugati__SB_Opportunity__c,sugati__SB_Itinerary_Title__c='Check Out Day',sugati__SB_From_Date__c=Date.today().addDays(63));
+  insert out;
+  System.assertEquals('<p>Check out of Preview QA Hotel.</p>',glanceOf(out.Id).sugati__SB_Itinerary_At_A_Glance__c);
+  sugati__Supplier_Booking__c later=new sugati__Supplier_Booking__c(RecordTypeId=typ('Check_Out'),sugati__SB_Opportunity__c=stay.sugati__SB_Opportunity__c,sugati__SB_Itinerary_Title__c='Check Out Day',sugati__SB_From_Date__c=Date.today().addDays(90));
+  insert later;
+  System.assertEquals('<p>Check out of your hotel.</p>',glanceOf(later.Id).sugati__SB_Itinerary_At_A_Glance__c,'No stay ends that day: never the line title.');
+ }
+ @IsTest static void tourShowsMeetingPointAndGuideFromClientText(){
+  sugati__Supplier_Booking__c r=make('Excursion');
+  update new sugati__Supplier_Booking__c(Id=r.Id,sugati__SB_Itinerary_Description__c='<p>Complete selected experience.</p><p>Meeting point: your hotel lobby. Guide: Federica (WhatsApp +39 349 774 9484). Suggested tip: €10 per person.</p>');
+  String view=glanceOf(r.Id).sugati__SB_Itinerary_At_A_Glance__c;
+  System.assert(view.contains('<strong>Meeting point:</strong> your hotel lobby</p>'),view);
+  System.assert(view.contains('<strong>Guide:</strong> Federica (WhatsApp +39 349 774 9484)</p>'),view);
+  System.assert(!view.contains('Suggested tip'),view);
+ }
+ @IsTest static void helpers(){
+  System.assert(IWBItineraryGlance.oldDefault('<p>Transfer: Rome.</p>'));
+  System.assert(IWBItineraryGlance.oldDefault('<p>International flight.</p>'));
+  System.assert(IWBItineraryGlance.oldDefault('<p>Check out of Check Out Day before continuing your journey.</p>'));
+  System.assert(!IWBItineraryGlance.oldDefault('<p>Train: Roma Termini → Firenze S.M. Novella.</p>'));
+  System.assert(!IWBItineraryGlance.oldDefault('<p>Taxi to the station, then the 9:10 train.</p>'));
+  System.assertEquals('',IWBItineraryGlance.fromClientText('<p>No details here.</p>','Meeting point'));
+  System.assertEquals('Piazza San Marco',IWBItineraryGlance.fromClientText('<p>Meeting point: Piazza San Marco.</p><p>Wear good shoes.</p>','Meeting point'));
+  // Night is a formula: build the stay as a query would return it.
+  sugati__Supplier_Booking__c stay=(sugati__Supplier_Booking__c)JSON.deserialize('{"sugati__SB_Day__c":2,"sugati__SB_Night__c":3,"sugati__SB_Itinerary_Title__c":"Glimpse Hotel (3 nights)"}',sugati__Supplier_Booking__c.class);
+  System.assertEquals('Glimpse Hotel',IWBItineraryGlance.hotelLeft(new sugati__Supplier_Booking__c(sugati__SB_Day__c=5),new List<sugati__Supplier_Booking__c>{stay}));
+  System.assertEquals('',IWBItineraryGlance.hotelLeft(new sugati__Supplier_Booking__c(sugati__SB_Day__c=4),new List<sugati__Supplier_Booking__c>{stay}));
+ }
 }

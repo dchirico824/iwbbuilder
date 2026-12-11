@@ -543,3 +543,22 @@ summary, IWB's default (the `Is_Default__c` configuration's text) or the app's o
 replaced; anything else is kept by Send itinerary and replaced from Preview only after the builder
 confirms. A trip with no itinerary settings yet is told so; the app never creates them.
 
+
+## At-a-glance wording (Dec 11 2026)
+
+The client's "At a glance" text (`SB_Itinerary_At_A_Glance__c`) is written by our Apex
+`IWBItineraryGlance` (called from `IWBHotelRoomTextTrigger`, before insert/update), not by the
+`IWB_Row_*` flows. Lines it manages carry `IWB_At_A_Glance_Managed__c`; text edited by hand turns that
+off and is never overwritten. Generic wording on trip `006P100000gIMpvIAG` ("Transfer: Rome.", "Train:
+Florence.", "Check out of Check Out Day…") came from its transport and check-out branches:
+
+- **Transfers, trains, flights, boats**: `<type>: <from> → <to>` from the line's own From/To (supplier,
+  station or airport; To may be a city), `<type> to <to>` / `<type> from <from>` with one side, plus
+  `· departs <time>` from the From time. With no From/To, the line's title ("Taxi: hotel → Roma Termini");
+  the trip's city alone is no longer used.
+- **Check out**: `Check out of <hotel>.` — the hotel whose stay ends that day (its To date, else Day +
+  Nights), included option only; else "Check out of your hotel (in <city>)."
+- **Tours and excursions**: before the booking is released, the Meeting point and Guide the builder
+  inserted into the client text also show at a glance.
+- **Hotels**: unchanged (name, stay, room type when set).
+- A line still showing one of the old generic texts counts as managed, so it is rewritten on its next save.

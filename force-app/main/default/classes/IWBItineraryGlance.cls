@@ -1,6 +1,11 @@
 /** Native-field previews. No DML, task actions, source edits or full-copy changes. */
 public class IWBItineraryGlance {
  private static final Set<String> SUPPORTED=new Set<String>{'Accommodation','Excursion','Tour','City_Info','City_Guide','Lunch_your_choice','Dinner_your_choice','Breakfast_your_choice','Aperitivo_Time','Dinner_Reservation','Lunch_Reservation','Int_Flight','Dom_Flights','Rail','Ferry','Transfer','Private_Road_Transfer','Shared_Road_Transfer','Private_Speed_Boat_Transfer','Shared_Speed_Boat_Transfer','Private_Transfer_with_Excursion','Shared_Transfer_with_Excursion','Car_Hire','Check_Out','Free_Time','Days_at_Leisure','Own_Arrangement'};
+ // Older generated wording (before Dec 11 2026): "Transfer: Rome.", "Train: Florence.", "Check out of Check Out Day
+ // before continuing your journey." A line still showing one of these is ours to rewrite, never a hand edit.
+ private static final Pattern OLD_TRANSPORT=Pattern.compile('^(?:Train|Ferry|International flight|Connecting flight|Rental car|Water transfer|Private transfer|Transfer)(?:: [^→]*)?\\.$');
+ private static final Pattern OLD_CHECK_OUT=Pattern.compile('^Check out(?: of .+| in .+)? before continuing your journey\\.$');
+ @TestVisible private static Boolean oldDefault(String value){String t=plain(value);return OLD_TRANSPORT.matcher(t).matches()||OLD_CHECK_OUT.matcher(t).matches();}
  private static final List<String> MONTHS=new List<String>{'Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'};
  public static void prepare(List<sugati__Supplier_Booking__c> rows){
   Map<Id,Schema.RecordTypeInfo> types=Schema.SObjectType.sugati__Supplier_Booking__c.getRecordTypeInfosById();
@@ -13,6 +18,7 @@ public class IWBItineraryGlance {
   for(sugati__Supplier_Booking__c r:rows){
    if(!types.containsKey(r.RecordTypeId)||!SUPPORTED.contains(types.get(r.RecordTypeId).getDeveloperName()))continue;
    if(oldRows==null)r.IWB_At_A_Glance_Managed__c=true;
+   if(r.IWB_At_A_Glance_Managed__c!=true&&oldDefault(r.sugati__SB_Itinerary_At_A_Glance__c))r.IWB_At_A_Glance_Managed__c=true;
    if(r.IWB_At_A_Glance_Managed__c!=true)continue;
    selected.add(r);acts.add(r.sugati__SB_What_to_do__c);sups.add(r.sugati__SB_Supplier__c);sups.add(r.sugati__S_SB_From_Supplier__c);sups.add(r.sugati__S_SB_To_Supplier__c);
    places.add(r.sugati__SB_Where_to_go__c);places.add(r.sugati__S_SB_To_Where_to_go__c);airports.add(r.sugati__SB_Departure_Airport_l__c);airports.add(r.sugati__SB_Arrival_Airport_l__c);trips.add(r.sugati__SB_Opportunity__c);
@@ -23,6 +29,7 @@ public class IWBItineraryGlance {
   Map<Id,sugati__Where_to_go__c> pp=new Map<Id,sugati__Where_to_go__c>([SELECT Id,Name FROM sugati__Where_to_go__c WHERE Id IN :places]);
   Map<Id,sugati__Airport__c> ap=new Map<Id,sugati__Airport__c>([SELECT Id,Name FROM sugati__Airport__c WHERE Id IN :airports]);
   Map<Id,Opportunity> oo=new Map<Id,Opportunity>([SELECT Id,StageName,sugati__O_Is_Template__c,sugati__O_FIT_Template__c FROM Opportunity WHERE Id IN :trips]);
+  Map<Id,List<sugati__Supplier_Booking__c>> staysByTrip=stays(selected,types);
   for(sugati__Supplier_Booking__c r:selected){
    String type=types.get(r.RecordTypeId).getDeveloperName();sugati__Activity__c a=aa.get(r.sugati__SB_What_to_do__c);
    String sourceName=a==null?'':a.Name,summary=a==null?'':a.IWB_At_A_Glance_Summary__c;
@@ -50,6 +57,9 @@ public class IWBItineraryGlance {
     if(released){text+=line('Check-in from',clock(r.sugati__SB_Check_In_Time__c))+line('Check-out by',clock(r.sugati__SB_Departure_Time__c))+line('Confirmation',r.sugati__SB_Booking_Ref__c);}
    }else if(new Set<String>{'Excursion','Tour','City_Info','City_Guide'}.contains(type)){
     text=p(join(String.isBlank(r.sugati__SB_Itinerary_Title__c)?sourceName:r.sugati__SB_Itinerary_Title__c,summary,' — '));
+    // Before release, the meeting point and guide the builder put in the client text (the Build tab's
+    // "Insert into client text") also show at a glance. After release the booked details below replace them.
+    if(!released&&new Set<String>{'Excursion','Tour'}.contains(type))text+=line('Meeting point',fromClientText(r.sugati__SB_Itinerary_Description__c,'Meeting point'))+line('Guide',fromClientText(r.sugati__SB_Itinerary_Description__c,'Guide'));
     if(released&&new Set<String>{'Excursion','Tour'}.contains(type)){
      String guide=pair('Guide',r.sugati__SB_Name_Of_Driver__c),phone=pair('Contact',r.sugati__SB_Phone_No__c);
      text+=wrap(join(guide,phone,' · '))+line('Meeting point',r.sugati__SB_Pickup_Point__c);
@@ -62,13 +72,64 @@ public class IWBItineraryGlance {
    else if(type=='Aperitivo_Time')text=p('Pause for an Italian aperitivo. Find suggested bars under Recommendations'+arrow(city)+' → Aperitivo.');
    else if(type=='Dinner_Reservation'||type=='Lunch_Reservation')text=p((released?'':'Proposed ')+(type=='Dinner_Reservation'?'dinner':'lunch')+' reservation'+(String.isBlank(sourceName)?'':' at '+sourceName)+'.');
    else if(type=='Free_Time'||type=='Days_at_Leisure'||type=='Own_Arrangement')text=p(String.isBlank(summary)?'Enjoy time at your own pace'+area(city)+'. Browse Recommendations for local ideas.':summary);
-   else if(type=='Check_Out')text=p('Check out'+(String.isBlank(hotel)?area(city):' of '+hotel)+' before continuing your journey.');
+   else if(type=='Check_Out'){
+    // The hotel of the stay that ends that day (the line's own title is "Check Out Day").
+    String leaving=hotelLeft(r,staysByTrip.get(r.sugati__SB_Opportunity__c));
+    text=p(String.isBlank(leaving)?'Check out of your hotel'+area(city)+'.':'Check out of '+leaving+'.');
+   }
    else {
+    // Transfers, trains, flights: "<type>: <from> → <to>" from the line's own From/To (supplier, station or
+    // airport; To may be a city) and its departure time. Without a From/To, the line's title says it best
+    // ("Taxi: hotel → Roma Termini"); the trip's city alone ("Transfer: Rome.") says nothing.
+    String fromPlace=ss.containsKey(r.sugati__S_SB_From_Supplier__c)?ss.get(r.sugati__S_SB_From_Supplier__c).Name:(ap.containsKey(r.sugati__SB_Departure_Airport_l__c)?ap.get(r.sugati__SB_Departure_Airport_l__c).Name:'');
     String mode=type=='Rail'?'Train':type=='Ferry'?'Ferry':type=='Int_Flight'?'International flight':type=='Dom_Flights'?'Connecting flight':type=='Car_Hire'?'Rental car':type.contains('Speed_Boat')?'Water transfer':type=='Transfer'?'Transfer':type.contains('Private')?'Private transfer':'Transfer';
-    String route=join(routeFrom,routeTo,' → ');text=p(mode+(String.isBlank(route)?'':': '+route)+'.');
+    String core;
+    if(!String.isBlank(fromPlace)&&!String.isBlank(routeTo))core=mode+': '+fromPlace+' → '+routeTo;
+    else if(!String.isBlank(routeTo))core=mode+' to '+routeTo;
+    else if(!String.isBlank(fromPlace))core=mode+' from '+fromPlace;
+    // A title that only repeats the type (IWB_Row_Text_Defaults names a bare rail line "Train") adds nothing.
+    else if(!String.isBlank(r.sugati__SB_Itinerary_Title__c)&&!r.sugati__SB_Itinerary_Title__c.trim().equalsIgnoreCase(mode)&&r.sugati__SB_Itinerary_Title__c.trim()!=types.get(r.RecordTypeId).getName()){String title=r.sugati__SB_Itinerary_Title__c.trim();core=title.contains(':')||title.contains('→')?title:mode+': '+title;}
+    else core=mode;
+    String departs=clock(r.sugati__SB_From_Time__c);if(String.isBlank(departs)&&r.sugati__S_SB_From_Time__c!=null)departs=clock(String.valueOf(r.sugati__S_SB_From_Time__c));
+    text=p(core.removeEnd('.')+(String.isBlank(departs)?'':' · departs '+departs)+'.');
    }
    r.sugati__SB_Itinerary_At_A_Glance__c=text;
   }
+ }
+ /** Accommodation lines (included options only) of the trips that have a Check Out line being written. */
+ private static Map<Id,List<sugati__Supplier_Booking__c>> stays(List<sugati__Supplier_Booking__c> rows,Map<Id,Schema.RecordTypeInfo> types){
+  Set<Id> trips=new Set<Id>();
+  for(sugati__Supplier_Booking__c r:rows)if(types.get(r.RecordTypeId).getDeveloperName()=='Check_Out'&&r.sugati__SB_Opportunity__c!=null)trips.add(r.sugati__SB_Opportunity__c);
+  Map<Id,List<sugati__Supplier_Booking__c>> result=new Map<Id,List<sugati__Supplier_Booking__c>>();
+  if(trips.isEmpty())return result;
+  Set<Id> seenChoice=new Set<Id>();
+  for(sugati__Supplier_Booking__c s:[SELECT Id,sugati__SB_Opportunity__c,sugati__SB_To_Date__c,sugati__SB_Day__c,sugati__SB_Night__c,sugati__SB_Itinerary_Title__c,sugati__SB_Supplier__r.Name,sugati__S_SB_Supplier_Booking_Choice__c FROM sugati__Supplier_Booking__c WHERE sugati__SB_Opportunity__c IN :trips AND RecordType.DeveloperName='Accommodation' ORDER BY Id]){
+   // The included option of a choice group is its oldest line (ORDER BY Id).
+   if(s.sugati__S_SB_Supplier_Booking_Choice__c!=null&&!seenChoice.add(s.sugati__S_SB_Supplier_Booking_Choice__c))continue;
+   if(!result.containsKey(s.sugati__SB_Opportunity__c))result.put(s.sugati__SB_Opportunity__c,new List<sugati__Supplier_Booking__c>());
+   result.get(s.sugati__SB_Opportunity__c).add(s);
+  }
+  return result;
+ }
+ /** The hotel whose stay ends on the check-out line's date (or day), by supplier name, else its title without "(n nights)". */
+ @TestVisible private static String hotelLeft(sugati__Supplier_Booking__c checkOut,List<sugati__Supplier_Booking__c> tripStays){
+  if(tripStays==null)return '';
+  for(sugati__Supplier_Booking__c s:tripStays){
+   Boolean byDate=checkOut.sugati__SB_From_Date__c!=null&&s.sugati__SB_To_Date__c==checkOut.sugati__SB_From_Date__c;
+   Boolean byDay=checkOut.sugati__SB_Day__c!=null&&s.sugati__SB_Day__c!=null&&s.sugati__SB_Night__c!=null&&s.sugati__SB_Day__c+s.sugati__SB_Night__c==checkOut.sugati__SB_Day__c;
+   if(!byDate&&!byDay)continue;
+   String name=s.sugati__SB_Supplier__r==null?'':s.sugati__SB_Supplier__r.Name;
+   if(String.isBlank(name)&&!String.isBlank(s.sugati__SB_Itinerary_Title__c))name=s.sugati__SB_Itinerary_Title__c.replaceAll('\\s*\\(\\d+\\s+nights?\\)\\s*$','');
+   if(!String.isBlank(name)&&!name.containsIgnoreCase('TBD'))return name.trim();
+  }
+  return '';
+ }
+ /** "Meeting point: your hotel. Guide: Federica (WhatsApp +39 …)." in the client text → the value after the label. */
+ @TestVisible private static String fromClientText(String html,String label){
+  if(String.isBlank(html))return '';
+  String text=plain(html.replaceAll('(?i)</(?:p|li|div)>|<br\\s*/?>','. '));
+  Matcher m=Pattern.compile('(?i)\\b'+label+':\\s*(.+?)(?=\\.?\\s+(?:Meeting point|Guide|Contact|Suggested tip):|\\.\\s|\\.?$)').matcher(text);
+  return m.find()?m.group(1).trim().removeEnd('.'):'';
  }
  private static String cleanRoom(String s){return s==null?'':s.replaceAll('(?is)<p>\\s*<(?:b|strong)>\\s*Room type:\\s*</(?:b|strong)>[^<]*</p>','');}
  private static String plain(String s){return String.isBlank(s)?'':s.stripHtmlTags().unescapeHtml4().replace('&nbsp;',' ').replaceAll('\\s+',' ').trim();}
