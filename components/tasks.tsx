@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 
 import { loadSubtasksAction, loadTaskAssigneesAction, loadTasksForAction, saveTaskAction, setTaskDoneAction, type TaskResult } from '@/app/task-actions'
 import { useWorking } from '@/components/working'
@@ -103,7 +104,10 @@ export function TaskPanel({
     : null
 
   const title = form.parentId ? t.addSubtaskTitle : task?.parentId ? t.subtaskTitle : task ? t.editTitle : t.addTitle
-  return (
+  // Portalled to <body>: inside a list row, an ancestor's opacity or stacking context (the dimmed
+  // "not your booking" rows) made the panel see-through with rows painted over it (Peter, Dec 11).
+  if (typeof document === 'undefined') return null
+  return createPortal(
     <div role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/30 p-4 pt-16">
       <div className="w-full max-w-lg rounded-3xl bg-white p-5 shadow-xl">
         <div className="flex items-center justify-between gap-2">
@@ -175,7 +179,8 @@ export function TaskPanel({
         {task && !task.parentId && <Subtasks parent={task} />}
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 
