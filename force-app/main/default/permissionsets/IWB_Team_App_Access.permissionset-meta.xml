@@ -80,4 +80,11 @@
         <editable>false</editable>
         <readable>true</readable>
     </fieldPermissions>
+
+    <!-- Subtasks (Dec 11 2026, approved by Peter): the parent Task's Id on Activity. -->
+    <fieldPermissions>
+        <field>Activity.IWB_Parent_Task_Id__c</field>
+        <editable>true</editable>
+        <readable>true</readable>
+    </fieldPermissions>
 </PermissionSet>

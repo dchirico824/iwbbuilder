@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 
-import { loadTaskAssigneesAction, loadTasksForAction, saveTaskAction, setTaskDoneAction, type TaskResult } from '@/app/task-actions'
+import { loadSubtasksAction, loadTaskAssigneesAction, loadTasksForAction, saveTaskAction, setTaskDoneAction, type TaskResult } from '@/app/task-actions'
 import { useWorking } from '@/components/working'
 import { useStrings } from '@/lib/i18n/client'
 import type { AppTask, TaskInput } from '@/lib/tasks'
@@ -54,7 +54,7 @@ export function TaskPanel({
   onClose: () => void
   onSaved?: (task: AppTask | null) => void
   children?: React.ReactNode
-  defaults?: Partial<Pick<TaskInput, 'ownerId'>>
+  defaults?: Partial<Pick<TaskInput, 'ownerId' | 'parentId'>>
 }) {
   const t = useStrings().tasks
   const working = useWorking()
@@ -66,6 +66,7 @@ export function TaskPanel({
     dueDate: task?.dueDate ?? '',
     notes: task?.notes ?? '',
     relatedId: task ? task.relatedId : (related[0]?.id ?? null),
+    parentId: task ? null : (defaults?.parentId ?? null),
   })
   const [error, setError] = useState<string | null>(null)
   const ownerId = form.ownerId || assignees?.me || ''
@@ -102,13 +103,15 @@ export function TaskPanel({
         : t.relatedNone
     : null
 
+  const title = form.parentId ? t.addSubtaskTitle : task?.parentId ? t.subtaskTitle : task ? t.editTitle : t.addTitle
   return (
-    <div role="dialog" aria-modal="true" aria-label={task ? t.editTitle : t.addTitle} className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/30 p-4 pt-16">
+    <div role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/30 p-4 pt-16">
       <div className="w-full max-w-lg rounded-3xl bg-white p-5 shadow-xl">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="font-display text-xl text-iwb-green">{task ? t.editTitle : t.addTitle}</h2>
+          <h2 className="font-display text-xl text-iwb-green">{title}</h2>
           {task?.closed && <span className="rounded-full bg-iwb-sand px-2 text-xs font-semibold text-iwb-green">{t.completed}</span>}
         </div>
+        {task?.parentSubject && <p className="mt-1 text-sm text-iwb-charcoal/70">↳ {task.parentSubject}</p>}
         <div className="mt-3 space-y-2.5 text-sm">
           <label className="block">
             <span className="text-[11px] uppercase tracking-wider text-iwb-charcoal/60">{t.subject}</span>
@@ -169,9 +172,73 @@ export function TaskPanel({
             {task ? t.close : t.cancel}
           </button>
         </div>
+        {/* One level deep: a top-level task lists its subtasks; a subtask has none. */}
+        {task && !task.parentId && <Subtasks parent={task} />}
         {children}
       </div>
     </div>
+  )
+}
+
+/** A task's subtasks in its panel: tick to complete or reopen, and Add subtask. */
+function Subtasks({ parent }: { parent: AppTask }) {
+  const t = useStrings().tasks
+  const working = useWorking()
+  const [items, setItems] = useState<AppTask[] | null>(null)
+  const [adding, setAdding] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  function load() {
+    loadSubtasksAction(parent.id).then((list) => setItems(list ?? [])).catch(() => setItems([]))
+  }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(load, [parent.id])
+
+  function tick(task: AppTask) {
+    setError(null)
+    void working.run(t.save, async () => {
+      const result = await setTaskDoneAction(task.id, !task.closed)
+      if (!result.ok) setError(result.error)
+      load()
+    })
+  }
+
+  const related: RelatedChoice[] = [
+    {
+      id: parent.relatedId,
+      label: parent.relatedKind === 'trip' ? t.relatedTrip(parent.relatedName ?? '') : parent.relatedKind === 'line' ? t.relatedLine(parent.relatedName ?? '') : t.relatedNone,
+    },
+  ]
+
+  return (
+    <section aria-label={t.subtasks} className="mt-5 border-t border-iwb-sand pt-3 text-sm">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-xs font-semibold uppercase tracking-wider text-iwb-charcoal/70">
+          {t.subtasks}
+          {items ? ` (${items.filter((i) => !i.closed).length}/${items.length})` : ''}
+        </h3>
+        <button type="button" disabled={working.busy || parent.closed} onClick={() => setAdding(true)} className="rounded-full border border-iwb-sand px-3 py-1 font-button text-xs text-iwb-green hover:border-iwb-apricot disabled:opacity-50">
+          {t.addSubtask}
+        </button>
+      </div>
+      {error && <p className="mt-1 text-red-700">{error}</p>}
+      {items === null && <p className="mt-1 text-iwb-charcoal/60">{t.loading}</p>}
+      {items && items.length === 0 && <p className="mt-1 text-iwb-charcoal/60">{t.noSubtasks}</p>}
+      {items && items.length > 0 && (
+        <ul className="mt-1 space-y-1">
+          {items.map((item) => (
+            <li key={item.id} className="flex items-center gap-2">
+              <input type="checkbox" checked={item.closed} disabled={working.busy} onChange={() => tick(item)} aria-label={item.subject} className="h-4 w-4 accent-iwb-green" />
+              <span className={item.closed ? 'text-iwb-charcoal/50 line-through' : ''}>{item.subject}</span>
+              <span className="ml-auto text-xs text-iwb-charcoal/60">{[item.ownerName, item.dueDate].filter(Boolean).join(' · ')}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {adding && (
+        <TaskPanel task={null} related={related} defaults={{ ownerId: parent.ownerId, parentId: parent.id }} onClose={() => setAdding(false)} onSaved={load} />
+      )}
+    </section>
   )
 }
 
@@ -196,8 +263,14 @@ function TaskRow({ task, onOpen, showOwner }: { task: AppTask; onOpen: () => voi
     <button type="button" onClick={onOpen} className="flex min-h-[52px] w-full items-center gap-3 px-3.5 py-2 text-left text-sm hover:bg-iwb-canvas">
       <span className="shrink-0 rounded-md bg-iwb-green/10 px-1.5 py-1 text-[11px] font-bold text-iwb-green">{t.badge}</span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate font-semibold text-iwb-green">{task.subject}</span>
+        <span className="block truncate font-semibold text-iwb-green">
+          {task.subject}
+          {task.openSubtasks > 0 && (
+            <span className="ml-2 rounded-full bg-iwb-sand px-2 align-middle text-[11px] font-semibold text-iwb-green">{t.subtaskCount(task.openSubtasks)}</span>
+          )}
+        </span>
         <span className="flex flex-wrap gap-x-2 text-xs text-iwb-charcoal/70">
+          {task.parentSubject && <span>↳ {task.parentSubject}</span>}
           {task.relatedKind === 'line' && <span>{task.relatedName}</span>}
           {task.tripName && <span>· {t.onTrip(task.tripName)}</span>}
           {showOwner && task.ownerName && <span>· {t.forWhom(task.ownerName)}</span>}
