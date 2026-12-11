@@ -38,6 +38,9 @@ export interface BookingSummary {
   needsResearch: boolean
   /** For a paused line: the main stage it paused from (field history), if known. */
   pausedFrom?: string | null
+  /** Who the line is assigned to (Booking_Assignee__c), for All tasks. */
+  assigneeId?: string | null
+  assigneeName?: string | null
 }
 
 export interface BookingDetail extends BookingSummary {

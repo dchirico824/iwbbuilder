@@ -6,7 +6,7 @@ import type { BookingDetail, BookingSummary, DrawerTraveller } from '@/lib/sales
 import type { BookerOption } from '@/lib/team-load'
 import { groupByBucket } from '@/lib/work-buckets'
 import { STATUS_CLASS, statusColour } from '@/lib/status-colour'
-import { WORK_FILTERS, componentIcon, isTbdSupplier, matchesFilter, stageNumber, workStats, type WorkFilter } from '@/lib/my-work'
+import { WORK_FILTERS, componentIcon, ownerOptions, isTbdSupplier, matchesFilter, stageNumber, workStats, type WorkFilter } from '@/lib/my-work'
 import { flagsForLine, type RaisedTravelerFlag } from '@/lib/traveler-flags'
 import { TravelerFlagRow } from '@/components/traveler-flag-row'
 import { ComponentIconTile } from '@/components/component-icon'
@@ -28,6 +28,9 @@ export function WorkList({
   travellersByTrip = {},
   reassignOptions,
   overview = false,
+  showOwner = false,
+  initialOwner = '',
+  userId,
 }: {
   bookings: BookingSummary[]
   details: Record<string, BookingDetail>
@@ -41,22 +44,35 @@ export function WorkList({
   reassignOptions?: BookerOption[]
   /** Show the filters and stat cards (the main queue, not the research list under it). */
   overview?: boolean
+  /** All tasks: show who each line is assigned to, and an owner filter. */
+  showOwner?: boolean
+  /** All tasks: owner (User Id) to start filtered to, from `?owner=`. */
+  initialOwner?: string
+  /** The signed-in user, marked "(me)" in the owner filter. */
+  userId?: string
 }) {
   const t = useStrings()
   const w = t.work
   const [openId, setOpenId] = useState<string | null>(null)
   const [filter, setFilter] = useState<WorkFilter>('all')
   const [trip, setTrip] = useState<string>('')
+  const [owner, setOwner] = useState<string>(initialOwner)
   const [loaded, setLoaded] = useState<Record<string, BookingDetail>>({})
   const working = useWorking()
   const now = new Date()
+  // Owners on screen, for the owner filter (All tasks only); the signed-in user first.
+  const owners = useMemo(() => ownerOptions(bookings, userId), [bookings, userId])
+  const byOwner = useMemo(
+    () => (showOwner && owner ? bookings.filter((booking) => booking.assigneeId === owner) : bookings),
+    [bookings, owner, showOwner],
+  )
   // Trips in this queue, for the trip filter (Derek: builders need to see one trip's tasks).
   const trips = useMemo(() => {
     const byId = new Map<string, string>()
-    for (const b of bookings) if (b.tripId) byId.set(b.tripId, b.tripName ?? b.tripId)
+    for (const b of byOwner) if (b.tripId) byId.set(b.tripId, b.tripName ?? b.tripId)
     return [...byId].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name))
-  }, [bookings])
-  const inTrip = trip ? bookings.filter((booking) => booking.tripId === trip) : bookings
+  }, [byOwner])
+  const inTrip = trip ? byOwner.filter((booking) => booking.tripId === trip) : byOwner
   const visible = inTrip.filter((booking) => matchesFilter(booking, filter, now))
   const groups = groupByBucket(visible)
   const stats = workStats(inTrip, now)
@@ -77,7 +93,7 @@ export function WorkList({
   if (bookings.length === 0) {
     return (
       <p className="mt-6 rounded-2xl border border-dashed border-iwb-sand bg-white p-8 text-center text-sm text-iwb-charcoal/70">
-        {t.myWork.empty}
+        {showOwner ? t.myWork.allEmpty : t.myWork.empty}
       </p>
     )
   }
@@ -88,6 +104,26 @@ export function WorkList({
         {overview && (
           <>
             <div className="flex flex-wrap items-center gap-1.5">
+              {showOwner && (
+                <label className="mr-2 flex items-center gap-2 text-sm text-iwb-charcoal/80">
+                  <span>{w.ownerLabel}</span>
+                  <select
+                    value={owner}
+                    onChange={(e) => {
+                      setOwner(e.target.value)
+                      setTrip('')
+                    }}
+                    className="min-h-9 max-w-[260px] rounded-full border border-iwb-sand bg-white px-3 text-sm"
+                  >
+                    <option value="">{w.allOwners(bookings.length)}</option>
+                    {owners.map((option) => (
+                      <option key={option.id} value={option.id}>
+                        {option.id === userId ? `${option.name} (${w.me})` : option.name} ({option.count})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               {trips.length > 1 && (
                 <label className="mr-2 flex items-center gap-2 text-sm text-iwb-charcoal/80">
                   <span>{w.tripLabel}</span>
@@ -168,6 +204,9 @@ export function WorkList({
                             {booking.stage}
                             {booking.pausedFrom && <span className="text-amber-800"> · {w.fromStage(booking.pausedFrom)}</span>}
                           </span>
+                          {showOwner && booking.assigneeName && (
+                            <span className="font-semibold text-iwb-green">· {booking.assigneeName}</span>
+                          )}
                           {booking.tripName && <span>· {booking.tripName}</span>}
                           {booking.serviceDate && <span>· {w.serviceOn(booking.serviceDate)}</span>}
                           {booking.needsResearch && (
