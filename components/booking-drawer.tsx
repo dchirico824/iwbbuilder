@@ -18,7 +18,7 @@ import { ComponentIconTile } from '@/components/component-icon'
 import { useLocale, useStrings } from '@/lib/i18n/client'
 import { intlLocale } from '@/lib/i18n'
 import { allergiesChecked, isRestaurant, showsTickets, voucherUrl } from '@/lib/booking-confirm'
-import { checkAllergies, markConfirmed, modify, moveStage, resume, saveConfirmation, saveNote, type DrawerResult } from '@/app/my-work/actions'
+import { checkAllergies, markConfirmed, modify, moveStage, resume, saveConfirmation, saveNote, saveTourDetails, type DrawerResult } from '@/app/my-work/actions'
 
 /**
  * The booking drawer: where a booker moves a line through its stages. A side panel beside
@@ -52,6 +52,7 @@ export function BookingDrawer({
   const b = t.booking
   const [current, setCurrent] = useState(booking)
   const [note, setNote] = useState(booking.note ?? '')
+  const [tour, setTour] = useState({ meetingPoint: booking.tourMeetingPoint ?? '', contactPhone: booking.tourContactPhone ?? '' })
   const [confirm, setConfirm] = useState({ reservationRef: booking.reservationRef ?? '', ticketNo: booking.ticketNo ?? '', pnr: booking.pnr ?? '' })
   const [error, setError] = useState<string | null>(null)
   /** A completion check that refused a stage move: shown in the drawer until the next save. */
@@ -112,6 +113,11 @@ export function BookingDrawer({
   function commitNote() {
     if (note === (current.note ?? '')) return
     save(t.working.saving, () => saveNote(current.id, note))
+  }
+
+  function commitTour() {
+    if (tour.meetingPoint.trim() === (current.tourMeetingPoint ?? '') && tour.contactPhone.trim() === (current.tourContactPhone ?? '')) return
+    save(t.working.saving, () => saveTourDetails(current.id, tour))
   }
 
   function commitConfirmation() {
@@ -463,6 +469,44 @@ export function BookingDrawer({
           )}
         </div>
       </section>
+
+      {TOUR_TYPES.includes(current.recordType ?? '') && (
+        <section aria-labelledby="tour-details" className="text-sm">
+          <h3 id="tour-details" className="text-xs font-semibold uppercase tracking-wider text-iwb-charcoal/70">{b.tour.title}</h3>
+          <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2">
+            <label className="col-span-2">
+              <span className="text-[11px] uppercase tracking-wider text-iwb-charcoal/60">{b.tour.meetingPoint}</span>
+              <input
+                value={tour.meetingPoint}
+                disabled={pending}
+                maxLength={255}
+                placeholder={current.libraryMeetingPoint ?? ''}
+                onChange={(event) => setTour({ ...tour, meetingPoint: event.target.value })}
+                onBlur={commitTour}
+                className="mt-0.5 w-full rounded-full border border-iwb-sand px-3 py-1.5 disabled:opacity-50"
+              />
+            </label>
+            <label className="col-span-2 sm:col-span-1">
+              <span className="text-[11px] uppercase tracking-wider text-iwb-charcoal/60">{b.tour.phone}</span>
+              <input
+                value={tour.contactPhone}
+                disabled={pending}
+                maxLength={40}
+                inputMode="tel"
+                onChange={(event) => setTour({ ...tour, contactPhone: event.target.value })}
+                onBlur={commitTour}
+                className="mt-0.5 w-full rounded-full border border-iwb-sand px-3 py-1.5 disabled:opacity-50"
+              />
+            </label>
+          </div>
+          {(current.libraryMeetingPoint || current.libraryGuideContact) && (
+            <p className="mt-1 text-xs text-iwb-charcoal/60">
+              {b.tour.usual}: {[current.libraryMeetingPoint, current.libraryGuideContact].filter(Boolean).join(' · ')}
+            </p>
+          )}
+          <p className="mt-1 text-xs text-iwb-charcoal/50">{b.tour.hint}</p>
+        </section>
+      )}
 
       <BookingFiles bookingId={current.id} />
 

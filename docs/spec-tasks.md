@@ -373,6 +373,11 @@ After the task app prototype (`lib/my-work.ts`, tested; `app/my-work/work-list.t
   `GET /api/booking-files/<booking>/<version>` as the signed-in user, only for a file on that booking; PDFs and
   images open in the browser, anything else downloads. A booker can remove a file they added (it goes to the
   recycle bin). The list loads when the drawer opens.
+- **Tour details (Dec 11 2026):** on Tour and Excursion lines the drawer edits this trip's confirmed meeting
+  point (`sugati__SB_Pickup_Point__c`) and guide WhatsApp / phone (`sugati__SB_Phone_No__c`), the same two line
+  fields Build's "This tour" box writes, and shows the library's usual meeting point and guide contact
+  (`sugati__SB_What_to_do__r`) as a hint. There is no line field for the guide's name, so it goes in the note
+  (a new field would need Peter's OK).
 - **Pauses, Resume and Modify (Dec 11 2026):** a paused line (Waiting on Client / Partner, On Hold, Modify)
   shows the main stage it paused from, read from `Booking_Stage__c` field history (the newest change whose old
   value is a main stage, so a chain of pauses is skipped), in My tasks ("from Confirm") and in the drawer, where

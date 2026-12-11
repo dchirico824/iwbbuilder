@@ -68,6 +68,12 @@ export interface BookingDetail extends BookingSummary {
   internalNotes: string | null
   supplierEmail: string | null
   supplierPhone: string | null
+  /** Tours: this trip's meeting point and guide contact, the fields Build's "This tour" box writes. */
+  tourMeetingPoint: string | null
+  tourContactPhone: string | null
+  /** Tours: the library's usual meeting point and guide contact (read only here). */
+  libraryMeetingPoint: string | null
+  libraryGuideContact: string | null
 }
 
 /** A traveller as the booking drawer lists them. */
