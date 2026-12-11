@@ -1,0 +1,343 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Flow xmlns="http://soap.sforce.com/2006/04/metadata">
+    <apiVersion>60.0</apiVersion>
+    <areMetricsLoggedToDataCloud>false</areMetricsLoggedToDataCloud>
+    <assignments>
+        <name>Set_Fields</name>
+        <label>Set text + final message</label>
+        <locationX>0</locationX>
+        <locationY>0</locationY>
+        <assignmentItems>
+            <assignToReference>$Record.sugati__SB_Itinerary_Description__c</assignToReference>
+            <operator>Assign</operator>
+            <value>
+                <elementReference>NewDesc</elementReference>
+            </value>
+        </assignmentItems>
+        <assignmentItems>
+            <assignToReference>$Record.sugati__S_SB_Final_Message__c</assignToReference>
+            <operator>Assign</operator>
+            <value>
+                <elementReference>NewFM</elementReference>
+            </value>
+        </assignmentItems>
+        <assignmentItems>
+            <assignToReference>$Record.Final_Details_Draft__c</assignToReference>
+            <operator>Assign</operator>
+            <value>
+                <elementReference>NewDraft</elementReference>
+            </value>
+        </assignmentItems>
+        <assignmentItems>
+            <assignToReference>$Record.Publish_Final_Details__c</assignToReference>
+            <operator>Assign</operator>
+            <value>
+                <elementReference>NewPublish</elementReference>
+            </value>
+        </assignmentItems>
+        <connector>
+            <targetReference>Update_Row</targetReference>
+        </connector>
+    </assignments>
+    <decisions>
+        <name>Has_Activity</name>
+        <label>Library item for booked message?</label>
+        <locationX>0</locationX>
+        <locationY>0</locationY>
+        <defaultConnector>
+            <targetReference>Needs_Update</targetReference>
+        </defaultConnector>
+        <defaultConnectorLabel>None</defaultConnectorLabel>
+        <rules>
+            <name>ByActivity</name>
+            <conditionLogic>and</conditionLogic>
+            <conditions>
+                <leftValueReference>$Record.sugati__SB_What_to_do__c</leftValueReference>
+                <operator>IsNull</operator>
+                <rightValue>
+                    <booleanValue>false</booleanValue>
+                </rightValue>
+            </conditions>
+            <connector>
+                <targetReference>Get_IT_By_Activity</targetReference>
+            </connector>
+            <label>By activity</label>
+        </rules>
+        <rules>
+            <name>BySupplier</name>
+            <conditionLogic>and</conditionLogic>
+            <conditions>
+                <leftValueReference>$Record.sugati__SB_Supplier__c</leftValueReference>
+                <operator>IsNull</operator>
+                <rightValue>
+                    <booleanValue>false</booleanValue>
+                </rightValue>
+            </conditions>
+            <connector>
+                <targetReference>Get_IT_By_Supplier</targetReference>
+            </connector>
+            <label>By supplier</label>
+        </rules>
+    </decisions>
+    <decisions>
+        <name>Needs_Update</name>
+        <label>Anything to change?</label>
+        <locationX>0</locationX>
+        <locationY>0</locationY>
+        <defaultConnectorLabel>No change</defaultConnectorLabel>
+        <rules>
+            <name>Yes</name>
+            <conditionLogic>and</conditionLogic>
+            <conditions>
+                <leftValueReference>NeedsUpdate</leftValueReference>
+                <operator>EqualTo</operator>
+                <rightValue>
+                    <booleanValue>true</booleanValue>
+                </rightValue>
+            </conditions>
+            <connector>
+                <targetReference>Set_Fields</targetReference>
+            </connector>
+            <label>Yes</label>
+        </rules>
+    </decisions>
+    <description>Managed bookings keep their selected public description and store operational details privately. Blank restaurant descriptions receive meal policy as a fallback. Existing signed-trip, booked-item and explicit-publication safeguards remain unchanged.</description>
+    <environments>Default</environments>
+    <formulas>
+        <name>BookedMsg</name>
+        <dataType>String</dataType>
+        <expression>IF(ISBLANK({!ITRec.sugati__S_IT_Booked_Message__c}), &quot;&quot;, {!ITRec.sugati__S_IT_Booked_Message__c})</expression>
+    </formulas>
+    <formulas>
+        <name>CanRebuildFinal</name>
+        <dataType>Boolean</dataType>
+        <expression>ISBLANK({!$Record.sugati__S_SB_Final_Message__c}) || CONTAINS({!$Record.sugati__S_SB_Final_Message__c}, &quot;&lt;p&gt;&lt;b&gt;Your details&lt;/b&gt;&lt;/p&gt;&quot;)</expression>
+    </formulas>
+    <formulas>
+        <name>Details</name>
+        <dataType>String</dataType>
+        <expression>IF({!DetailsPilot}, CASE({!$Record.RecordType.DeveloperName}, &quot;Accommodation&quot;, {!DetHotel}, &quot;Private_Road_Transfer&quot;, {!DetCar}, &quot;Transfer&quot;, {!DetCar}, &quot;Private_Speed_Boat_Transfer&quot;, {!DetCar}, &quot;Car_Hire&quot;, {!DetCar}, &quot;Excursion&quot;, {!DetTour}, &quot;Tour&quot;, {!DetTour}, &quot;Private_Transfer_with_Excursion&quot;, {!DetTour}, &quot;Dinner_Reservation&quot;, {!DetMeal}, &quot;Lunch_Reservation&quot;, {!DetMeal}, &quot;Rail&quot;, {!DetRail}, &quot;Int_Flight&quot;, {!DetFlight}, &quot;Dom_Flights&quot;, {!DetFlight}, &quot;Ferry&quot;, {!DetRail}, &quot;Cruise&quot;, {!DetRail}, &quot;Shared_Road_Transfer&quot;, {!DetCar}, &quot;Shared_Speed_Boat_Transfer&quot;, {!DetCar}, &quot;Shared_Transfer_with_Excursion&quot;, {!DetTour}, &quot;Light_Aircraft&quot;, {!DetFlight}, &quot;Private_Jet&quot;, {!DetFlight}, &quot;Sea_Plane&quot;, {!DetFlight}, {!DetTour}), CASE({!$Record.RecordType.DeveloperName}, &quot;Accommodation&quot;, {!DetHotel}, &quot;Private_Road_Transfer&quot;, {!DetCar}, &quot;Transfer&quot;, {!DetCar}, &quot;Private_Speed_Boat_Transfer&quot;, {!DetCar}, &quot;Car_Hire&quot;, {!DetCar}, &quot;Excursion&quot;, {!DetTour}, &quot;Tour&quot;, {!DetTour}, &quot;Private_Transfer_with_Excursion&quot;, {!DetTour}, &quot;Dinner_Reservation&quot;, {!DetMeal}, &quot;Lunch_Reservation&quot;, {!DetMeal}, &quot;Rail&quot;, {!DetRail}, &quot;Int_Flight&quot;, {!DetFlight}, &quot;Dom_Flights&quot;, {!DetFlight}, &quot;&quot;))</expression>
+    </formulas>
+    <formulas>
+        <name>DetailsEligible</name>
+        <dataType>Boolean</dataType>
+        <expression>(TEXT({!$Record.sugati__SB_Opportunity__r.StageName}) = &quot;Contract Signed&quot; || TEXT({!$Record.sugati__SB_Opportunity__r.StageName}) = &quot;Booked&quot;) &amp;&amp; (TEXT({!$Record.sugati__SB_Booking_Status__c}) = &quot;Booked&quot; || TEXT({!$Record.sugati__SB_Booking_Status__c}) = &quot;Reconfirmed&quot;)</expression>
+    </formulas>
+    <formulas>
+        <name>DetailsPilot</name>
+        <dataType>Boolean</dataType>
+        <expression>{!$Record.Final_Details_Managed__c}</expression>
+    </formulas>
+    <formulas>
+        <name>DetCar</name>
+        <dataType>String</dataType>
+        <expression>IF(ISBLANK({!FromT}), &quot;&quot;, &quot;&lt;p&gt;&lt;b&gt;Pick-up time:&lt;/b&gt; &quot; &amp; {!FromT} &amp; &quot;&lt;/p&gt;&quot;) &amp; IF(ISBLANK({!$Record.sugati__SB_Pickup_Point__c}), &quot;&quot;, &quot;&lt;p&gt;&lt;b&gt;Pick-up point:&lt;/b&gt; &quot; &amp; {!$Record.sugati__SB_Pickup_Point__c} &amp; &quot;&lt;/p&gt;&quot;) &amp; IF(ISBLANK({!$Record.sugati__SB_Drop_off_Point__c}), &quot;&quot;, &quot;&lt;p&gt;&lt;b&gt;Drop-off:&lt;/b&gt; &quot; &amp; {!$Record.sugati__SB_Drop_off_Point__c} &amp; &quot;&lt;/p&gt;&quot;) &amp; IF(ISBLANK({!$Record.sugati__SB_Name_Of_Driver__c}), &quot;&quot;, &quot;&lt;p&gt;&lt;b&gt;Driver:&lt;/b&gt; &quot; &amp; {!$Record.sugati__SB_Name_Of_Driver__c} &amp; &quot;&lt;/p&gt;&quot;) &amp; IF(ISBLANK({!$Record.sugati__SB_Phone_No__c}), &quot;&quot;, &quot;&lt;p&gt;&lt;b&gt;Driver phone / WhatsApp:&lt;/b&gt; &quot; &amp; {!$Record.sugati__SB_Phone_No__c} &amp; &quot;&lt;/p&gt;&quot;) &amp; IF(ISBLANK({!$Record.sugati__SB_Vehicle__c}), &quot;&quot;, &quot;&lt;p&gt;&lt;b&gt;Vehicle:&lt;/b&gt; &quot; &amp; {!$Record.sugati__SB_Vehicle__c} &amp; &quot;&lt;/p&gt;&quot;) &amp; IF(ISBLANK({!$Record.sugati__SB_Supplier__r.sugati__S_Emergency_Phone__c}), &quot;&quot;, &quot;&lt;p&gt;&lt;b&gt;Emergency contact:&lt;/b&gt; &quot; &amp; {!$Record.sugati__SB_Supplier__r.sugati__S_Emergency_Phone__c} &amp; &quot;&lt;/p&gt;&quot;) &amp; IF(ISBLANK({!$Record.sugati__SB_Booking_Ref__c}), &quot;&quot;, &quot;&lt;p&gt;&lt;b&gt;Booking reference:&lt;/b&gt; &quot; &amp; {!$Record.sugati__SB_Booking_Ref__c} &amp; &quot;&lt;/p&gt;&quot;)</expression>
+    </formulas>
+    <formulas>
+        <name>DetFlight</name>
+        <dataType>String</dataType>
+        <expression>IF(ISBLANK({!$Record.sugati__SB_Flight_No__c}), &quot;&quot;, &quot;&lt;p&gt;&lt;b&gt;Flight:&lt;/b&gt; &quot; &amp; {!$Record.sugati__SB_Flight_No__c} &amp; &quot;&lt;/p&gt;&quot;) &amp; IF(ISBLANK(TEXT({!$Record.sugati__SB_Carrier__c})), &quot;&quot;, &quot;&lt;p&gt;&lt;b&gt;Carrier:&lt;/b&gt; &quot; &amp; TEXT({!$Record.sugati__SB_Carrier__c}) &amp; &quot;&lt;/p&gt;&quot;) &amp; IF(ISBLANK({!FromT}), &quot;&quot;, &quot;&lt;p&gt;&lt;b&gt;Departs:&lt;/b&gt; &quot; &amp; {!FromT} &amp; IF(ISBLANK({!$Record.sugati__SB_Departure_Terminal__c}), &quot;&quot;, &quot;, terminal &quot; &amp; {!$Record.sugati__SB_Departure_Terminal__c}) &amp; &quot;&lt;/p&gt;&quot;) &amp; IF(ISBLANK({!ToT}), &quot;&quot;, &quot;&lt;p&gt;&lt;b&gt;Arrives:&lt;/b&gt; &quot; &amp; {!ToT} &amp; IF(ISBLANK({!$Record.sugati__SB_Arrival_Terminal__c}), &quot;&quot;, &quot;, terminal &quot; &amp; {!$Record.sugati__SB_Arrival_Terminal__c}) &amp; &quot;&lt;/p&gt;&quot;) &amp; IF(ISBLANK({!$Record.sugati__SB_Class__c}), &quot;&quot;, &quot;&lt;p&gt;&lt;b&gt;Class:&lt;/b&gt; &quot; &amp; {!$Record.sugati__SB_Class__c} &amp; &quot;&lt;/p&gt;&quot;) &amp; IF(ISBLANK({!$Record.sugati__SB_PNR__c}), &quot;&quot;, &quot;&lt;p&gt;&lt;b&gt;PNR:&lt;/b&gt; &quot; &amp; {!$Record.sugati__SB_PNR__c} &amp; &quot;&lt;/p&gt;&quot;)</expression>
+    </formulas>
+    <formulas>
+        <name>DetHotel</name>
+        <dataType>String</dataType>
+        <expression>IF(ISBLANK({!$Record.sugati__SB_Check_In_Time__c}), &quot;&quot;, &quot;&lt;p&gt;&lt;b&gt;Check-in from:&lt;/b&gt; &quot; &amp; {!$Record.sugati__SB_Check_In_Time__c} &amp; &quot;&lt;/p&gt;&quot;) &amp; IF(ISBLANK({!$Record.sugati__SB_Departure_Time__c}), &quot;&quot;, &quot;&lt;p&gt;&lt;b&gt;Check-out by:&lt;/b&gt; &quot; &amp; {!$Record.sugati__SB_Departure_Time__c} &amp; &quot;&lt;/p&gt;&quot;) &amp; IF(ISBLANK({!$Record.sugati__SB_Booking_Ref__c}), &quot;&quot;, &quot;&lt;p&gt;&lt;b&gt;Booking reference:&lt;/b&gt; &quot; &amp; {!$Record.sugati__SB_Booking_Ref__c} &amp; &quot;&lt;/p&gt;&quot;) &amp; IF(ISBLANK({!$Record.sugati__SB_Room_Type__c}), &quot;&quot;, &quot;&lt;p&gt;&lt;b&gt;Room:&lt;/b&gt; &quot; &amp; {!$Record.sugati__SB_Room_Type__c} &amp; &quot;&lt;/p&gt;&quot;) &amp; IF(ISBLANK({!$Record.sugati__SB_Meal_Basis__c}), &quot;&quot;, &quot;&lt;p&gt;&lt;b&gt;Board:&lt;/b&gt; &quot; &amp; {!$Record.sugati__SB_Meal_Basis__c} &amp; &quot;&lt;/p&gt;&quot;) &amp; IF(ISBLANK({!$Record.sugati__SB_Supplier__r.sugati__S_Street__c}), &quot;&quot;, &quot;&lt;p&gt;&lt;b&gt;Address:&lt;/b&gt; &quot; &amp; {!$Record.sugati__SB_Supplier__r.sugati__S_Street__c} &amp; IF(ISBLANK({!$Record.sugati__SB_Supplier__r.sugati__S_City__c}), &quot;&quot;, &quot;, &quot; &amp; {!$Record.sugati__SB_Supplier__r.sugati__S_City__c}) &amp; &quot;&lt;/p&gt;&quot;) &amp; IF(ISBLANK({!$Record.sugati__SB_Supplier__r.sugati__S_Phone__c}), &quot;&quot;, &quot;&lt;p&gt;&lt;b&gt;Phone:&lt;/b&gt; &quot; &amp; {!$Record.sugati__SB_Supplier__r.sugati__S_Phone__c} &amp; &quot;&lt;/p&gt;&quot;)</expression>
+    </formulas>
+    <formulas>
+        <name>DetMeal</name>
+        <dataType>String</dataType>
+        <expression>IF(ISBLANK({!FromT}), &quot;&quot;, &quot;&lt;p&gt;&lt;b&gt;Time:&lt;/b&gt; &quot; &amp; {!FromT} &amp; &quot;&lt;/p&gt;&quot;) &amp; IF(ISBLANK({!$Record.sugati__SB_Name__c}), &quot;&quot;, &quot;&lt;p&gt;&lt;b&gt;Reservation under:&lt;/b&gt; &quot; &amp; {!$Record.sugati__SB_Name__c} &amp; &quot;&lt;/p&gt;&quot;) &amp; IF(ISBLANK({!$Record.sugati__SB_What_to_do__r.Phone__c}), &quot;&quot;, &quot;&lt;p&gt;&lt;b&gt;Restaurant phone:&lt;/b&gt; &quot; &amp; {!$Record.sugati__SB_What_to_do__r.Phone__c} &amp; &quot;&lt;/p&gt;&quot;) &amp; IF(ISBLANK({!$Record.sugati__SB_What_to_do__r.Address__c}), &quot;&quot;, &quot;&lt;p&gt;&lt;b&gt;Address:&lt;/b&gt; &quot; &amp; {!$Record.sugati__SB_What_to_do__r.Address__c} &amp; &quot;&lt;/p&gt;&quot;) &amp; IF(ISBLANK({!$Record.sugati__SB_Booking_Ref__c}), &quot;&quot;, &quot;&lt;p&gt;&lt;b&gt;Confirmation:&lt;/b&gt; &quot; &amp; {!$Record.sugati__SB_Booking_Ref__c} &amp; &quot;&lt;/p&gt;&quot;)</expression>
+    </formulas>
+    <formulas>
+        <name>DetRail</name>
+        <dataType>String</dataType>
+        <expression>IF(ISBLANK({!FromPlace}), &quot;&quot;, &quot;&lt;p&gt;&lt;b&gt;Departs:&lt;/b&gt; &quot; &amp; {!FromPlace} &amp; IF(ISBLANK({!FromT}), &quot;&quot;, &quot; at &quot; &amp; {!FromT}) &amp; &quot;&lt;/p&gt;&quot;) &amp; IF(ISBLANK({!ToPlace}), &quot;&quot;, &quot;&lt;p&gt;&lt;b&gt;Arrives:&lt;/b&gt; &quot; &amp; {!ToPlace} &amp; IF(ISBLANK({!ToT}), &quot;&quot;, &quot; at &quot; &amp; {!ToT}) &amp; &quot;&lt;/p&gt;&quot;) &amp; IF(ISBLANK({!$Record.sugati__SB_Train__c}), &quot;&quot;, &quot;&lt;p&gt;&lt;b&gt;Train:&lt;/b&gt; &quot; &amp; {!$Record.sugati__SB_Train__c} &amp; &quot;&lt;/p&gt;&quot;) &amp; IF(ISBLANK({!$Record.sugati__SB_Class__c}), &quot;&quot;, &quot;&lt;p&gt;&lt;b&gt;Class:&lt;/b&gt; &quot; &amp; {!$Record.sugati__SB_Class__c} &amp; &quot;&lt;/p&gt;&quot;) &amp; IF(ISBLANK({!$Record.sugati__SB_Booking_Ref__c}), &quot;&quot;, &quot;&lt;p&gt;&lt;b&gt;Booking reference:&lt;/b&gt; &quot; &amp; {!$Record.sugati__SB_Booking_Ref__c} &amp; &quot;&lt;/p&gt;&quot;) &amp; IF(ISBLANK({!$Record.sugati__SB_PNR__c}), &quot;&quot;, &quot;&lt;p&gt;&lt;b&gt;PNR:&lt;/b&gt; &quot; &amp; {!$Record.sugati__SB_PNR__c} &amp; &quot;&lt;/p&gt;&quot;)</expression>
+    </formulas>
+    <formulas>
+        <name>DetTour</name>
+        <dataType>String</dataType>
+        <expression>IF(ISBLANK({!FromT}), &quot;&quot;, &quot;&lt;p&gt;&lt;b&gt;Time:&lt;/b&gt; &quot; &amp; {!FromT} &amp; IF(ISBLANK({!ToT}), &quot;&quot;, &quot; – &quot; &amp; {!ToT}) &amp; &quot;&lt;/p&gt;&quot;) &amp; IF(ISBLANK({!$Record.sugati__SB_Pickup_Point__c}), IF(ISBLANK({!$Record.sugati__SB_What_to_do__r.Meeting_Point__c}), &quot;&quot;, &quot;&lt;p&gt;&lt;b&gt;Meeting point:&lt;/b&gt; &quot; &amp; {!$Record.sugati__SB_What_to_do__r.Meeting_Point__c} &amp; &quot;&lt;/p&gt;&quot;), &quot;&lt;p&gt;&lt;b&gt;Meeting point:&lt;/b&gt; &quot; &amp; {!$Record.sugati__SB_Pickup_Point__c} &amp; &quot;&lt;/p&gt;&quot;) &amp; IF(ISBLANK({!$Record.sugati__SB_Name_Of_Driver__c}), &quot;&quot;, &quot;&lt;p&gt;&lt;b&gt;Guide / contact:&lt;/b&gt; &quot; &amp; {!$Record.sugati__SB_Name_Of_Driver__c} &amp; &quot;&lt;/p&gt;&quot;) &amp; IF(ISBLANK({!$Record.sugati__SB_Phone_No__c}), &quot;&quot;, &quot;&lt;p&gt;&lt;b&gt;Contact phone / WhatsApp:&lt;/b&gt; &quot; &amp; {!$Record.sugati__SB_Phone_No__c} &amp; &quot;&lt;/p&gt;&quot;) &amp; IF(ISBLANK({!$Record.sugati__SB_Supplier__r.sugati__S_Phone__c}), &quot;&quot;, &quot;&lt;p&gt;&lt;b&gt;Phone:&lt;/b&gt; &quot; &amp; {!$Record.sugati__SB_Supplier__r.sugati__S_Phone__c} &amp; &quot;&lt;/p&gt;&quot;) &amp; IF(ISBLANK({!$Record.sugati__SB_Supplier__r.BE_WhatsApp__c}), &quot;&quot;, &quot;&lt;p&gt;&lt;b&gt;WhatsApp:&lt;/b&gt; &quot; &amp; {!$Record.sugati__SB_Supplier__r.BE_WhatsApp__c} &amp; &quot;&lt;/p&gt;&quot;) &amp; IF(ISBLANK({!$Record.sugati__SB_Booking_Ref__c}), &quot;&quot;, &quot;&lt;p&gt;&lt;b&gt;Confirmation:&lt;/b&gt; &quot; &amp; {!$Record.sugati__SB_Booking_Ref__c} &amp; &quot;&lt;/p&gt;&quot;)</expression>
+    </formulas>
+    <formulas>
+        <name>FinalMessage</name>
+        <dataType>String</dataType>
+        <expression>IF(ISBLANK({!Details}) &amp;&amp; ISBLANK({!BookedMsg}), &quot;&quot;, {!NewDesc} &amp; &quot;&lt;p&gt;&lt;b&gt;Your details&lt;/b&gt;&lt;/p&gt;&quot; &amp; {!Details} &amp; {!BookedMsg})</expression>
+    </formulas>
+    <formulas>
+        <name>FromPlace</name>
+        <dataType>String</dataType>
+        <expression>IF(NOT(ISBLANK({!$Record.sugati__S_SB_From_Supplier__c})), {!$Record.sugati__S_SB_From_Supplier__r.Name}, IF(NOT(ISBLANK({!$Record.sugati__SB_Departure_Airport_l__c})), {!$Record.sugati__SB_Departure_Airport_l__r.Name}, IF(NOT(ISBLANK({!$Record.sugati__SB_Where_to_go__c})), {!$Record.sugati__SB_Where_to_go__r.Name}, &quot;&quot;)))</expression>
+    </formulas>
+    <formulas>
+        <name>FromT</name>
+        <dataType>String</dataType>
+        <expression>IF(ISBLANK({!$Record.From_Time_Display__c}), &quot;&quot;, {!$Record.From_Time_Display__c})</expression>
+    </formulas>
+    <formulas>
+        <name>IsMeal</name>
+        <dataType>Boolean</dataType>
+        <expression>({!$Record.RecordType.DeveloperName} = &quot;Dinner_Reservation&quot; || {!$Record.RecordType.DeveloperName} = &quot;Lunch_Reservation&quot;) &amp;&amp; NOT(ISBLANK({!$Record.sugati__SB_What_to_do__c})) &amp;&amp; (ISBLANK({!$Record.sugati__SB_Itinerary_Description__c}) || {!$Record.sugati__SB_Itinerary_Description__c} = {!WHText} || BEGINS({!$Record.sugati__SB_Itinerary_Description__c}, &quot;&lt;p&gt;Around &quot;))</expression>
+    </formulas>
+    <formulas>
+        <name>IsRail</name>
+        <dataType>Boolean</dataType>
+        <expression>{!$Record.RecordType.DeveloperName} = &quot;Rail&quot; &amp;&amp; (ISBLANK({!$Record.sugati__SB_Itinerary_Description__c}) || CONTAINS({!$Record.sugati__SB_Itinerary_Description__c}, &quot;Your train tickets will be added here&quot;))</expression>
+    </formulas>
+    <formulas>
+        <name>LogisticsLibrary</name>
+        <dataType>String</dataType>
+        <expression>IF(({!$Record.RecordType.DeveloperName} = &quot;Dinner_Reservation&quot; || {!$Record.RecordType.DeveloperName} = &quot;Lunch_Reservation&quot;) &amp;&amp; CONTAINS({!BookedMsg}, &quot;&lt;p&gt;Meal reservations&quot;), LEFT({!BookedMsg}, FIND(&quot;&lt;p&gt;Meal reservations&quot;, {!BookedMsg}) - 1), {!BookedMsg})</expression>
+    </formulas>
+    <formulas>
+        <name>MealDesc</name>
+        <dataType>String</dataType>
+        <expression>IF(ISBLANK({!FromT}), {!WHText}, IF(BEGINS({!WHText}, &quot;&lt;p&gt;&quot;), &quot;&lt;p&gt;Around &quot; &amp; {!FromT} &amp; &quot;. &quot; &amp; MID({!WHText}, 4, LEN({!WHText})), &quot;&lt;p&gt;Around &quot; &amp; {!FromT} &amp; &quot;.&lt;/p&gt;&quot; &amp; {!WHText}))</expression>
+    </formulas>
+    <formulas>
+        <name>MealPolicy</name>
+        <dataType>String</dataType>
+        <expression>&quot;&lt;p&gt;Meal reservations are an important service we provide. If the restaurant does not have your reservation, it may simply be a spelling or pronunciation issue — otherwise please contact us, since we confirm twice. Cancellation policy: 24 hours’ notice unless otherwise indicated. Late policy: expect your table to be given away if you arrive 15 minutes after the reservation time.&lt;/p&gt;&quot;</expression>
+    </formulas>
+    <formulas>
+        <name>NeedsUpdate</name>
+        <dataType>Boolean</dataType>
+        <expression>({!NewDesc} &lt;&gt; IF(ISBLANK({!$Record.sugati__SB_Itinerary_Description__c}), &quot;&quot;, {!$Record.sugati__SB_Itinerary_Description__c}) || {!NewFM} &lt;&gt; IF(ISBLANK({!$Record.sugati__S_SB_Final_Message__c}), &quot;&quot;, {!$Record.sugati__S_SB_Final_Message__c})) || ({!DetailsPilot} &amp;&amp; {!NewDraft} &lt;&gt; IF(ISBLANK({!$Record.Final_Details_Draft__c}), &quot;&quot;, {!$Record.Final_Details_Draft__c})) || {!NewPublish} &lt;&gt; {!$Record.Publish_Final_Details__c}</expression>
+    </formulas>
+    <formulas>
+        <name>NewDesc</name>
+        <dataType>String</dataType>
+        <expression>IF({!DetailsPilot}, IF(({!$Record.RecordType.DeveloperName} = &quot;Dinner_Reservation&quot; || {!$Record.RecordType.DeveloperName} = &quot;Lunch_Reservation&quot;), IF(ISBLANK({!$Record.sugati__SB_Itinerary_Description__c}), {!MealPolicy}, {!$Record.sugati__SB_Itinerary_Description__c}), IF(ISBLANK({!$Record.sugati__SB_Itinerary_Description__c}), &quot;&quot;, {!$Record.sugati__SB_Itinerary_Description__c})), IF({!IsMeal}, {!MealDesc}, IF({!IsRail}, {!RailDesc}, IF(ISBLANK({!$Record.sugati__SB_Itinerary_Description__c}), &quot;&quot;, {!$Record.sugati__SB_Itinerary_Description__c}))))</expression>
+    </formulas>
+    <formulas>
+        <name>NewDraft</name>
+        <dataType>String</dataType>
+        <expression>IF({!DetailsPilot}, IF({!$Record.Final_Details_Manual__c}, {!$Record.Final_Details_Draft__c}, {!PilotDraftGenerated}), {!$Record.Final_Details_Draft__c})</expression>
+    </formulas>
+    <formulas>
+        <name>NewFM</name>
+        <dataType>String</dataType>
+        <expression>IF({!DetailsPilot}, IF({!DetailsEligible} &amp;&amp; {!$Record.Publish_Final_Details__c}, {!NewDesc} &amp; {!NewDraft}, &quot;&quot;), IF({!CanRebuildFinal}, {!FinalMessage}, IF(ISBLANK({!$Record.sugati__S_SB_Final_Message__c}), &quot;&quot;, {!$Record.sugati__S_SB_Final_Message__c})))</expression>
+    </formulas>
+    <formulas>
+        <name>NewPublish</name>
+        <dataType>Boolean</dataType>
+        <expression>IF({!DetailsPilot}, {!DetailsEligible} &amp;&amp; {!$Record.Publish_Final_Details__c}, {!$Record.Publish_Final_Details__c})</expression>
+    </formulas>
+    <formulas>
+        <name>PilotDraftGenerated</name>
+        <dataType>String</dataType>
+        <expression>IF(({!$Record.RecordType.DeveloperName} = &quot;Dinner_Reservation&quot; || {!$Record.RecordType.DeveloperName} = &quot;Lunch_Reservation&quot;), {!MealDesc}, &quot;&quot;) &amp; IF(ISBLANK({!Details}) &amp;&amp; ISBLANK({!LogisticsLibrary}), &quot;&quot;, &quot;&lt;p&gt;&lt;b&gt;Your details&lt;/b&gt;&lt;/p&gt;&quot; &amp; {!Details} &amp; {!LogisticsLibrary})</expression>
+    </formulas>
+    <formulas>
+        <name>RailDesc</name>
+        <dataType>String</dataType>
+        <expression>&quot;&lt;p&gt;&quot; &amp; IF(ISBLANK({!FromPlace}), &quot;&quot;, &quot;Departs &quot; &amp; {!FromPlace} &amp; IF(ISBLANK({!FromT}), &quot;&quot;, &quot; at &quot; &amp; {!FromT}) &amp; IF(ISBLANK({!ToPlace}), &quot;&quot;, &quot;, arrives &quot; &amp; {!ToPlace} &amp; IF(ISBLANK({!ToT}), &quot;&quot;, &quot; at &quot; &amp; {!ToT})) &amp; &quot;. &quot;) &amp; &quot;Your train tickets will be added here once booked. High-speed (Frecciarossa) seats are reserved and the ticket shows your coach and seat; regional tickets are open for the day. Arrive at the station 15 minutes before departure, check the board for the platform and stand at your coach number. E-tickets need no validation.&lt;/p&gt;&quot;</expression>
+    </formulas>
+    <formulas>
+        <name>ToPlace</name>
+        <dataType>String</dataType>
+        <expression>IF(NOT(ISBLANK({!$Record.sugati__S_SB_To_Supplier__c})), {!$Record.sugati__S_SB_To_Supplier__r.Name}, IF(NOT(ISBLANK({!$Record.sugati__SB_Arrival_Airport_l__c})), {!$Record.sugati__SB_Arrival_Airport_l__r.Name}, IF(NOT(ISBLANK({!$Record.sugati__S_SB_To_Where_to_go__c})), {!$Record.sugati__S_SB_To_Where_to_go__r.Name}, &quot;&quot;)))</expression>
+    </formulas>
+    <formulas>
+        <name>ToT</name>
+        <dataType>String</dataType>
+        <expression>IF(ISBLANK({!$Record.To_Time_Display__c}), &quot;&quot;, {!$Record.To_Time_Display__c})</expression>
+    </formulas>
+    <formulas>
+        <name>WHText</name>
+        <dataType>String</dataType>
+        <expression>IF(ISBLANK({!$Record.sugati__SB_What_to_do__r.sugati__WH_Description__c}), &quot;&lt;p&gt;&quot; &amp; {!$Record.sugati__SB_What_to_do__r.Name} &amp; &quot;&lt;/p&gt;&quot;, IF(BEGINS({!$Record.sugati__SB_What_to_do__r.sugati__WH_Description__c}, &quot;&lt;p&gt;&quot;), {!$Record.sugati__SB_What_to_do__r.sugati__WH_Description__c}, &quot;&lt;p&gt;&quot; &amp; {!$Record.sugati__SB_What_to_do__r.sugati__WH_Description__c} &amp; &quot;&lt;/p&gt;&quot;))</expression>
+    </formulas>
+    <interviewLabel>IWB Row final message {!$Flow.CurrentDateTime}</interviewLabel>
+    <label>IWB - Row final message + times</label>
+    <processMetadataValues>
+        <name>BuilderType</name>
+        <value>
+            <stringValue>LightningFlowBuilder</stringValue>
+        </value>
+    </processMetadataValues>
+    <processMetadataValues>
+        <name>CanvasMode</name>
+        <value>
+            <stringValue>AUTO_LAYOUT_CANVAS</stringValue>
+        </value>
+    </processMetadataValues>
+    <processMetadataValues>
+        <name>OriginBuilderType</name>
+        <value>
+            <stringValue>LightningFlowBuilder</stringValue>
+        </value>
+    </processMetadataValues>
+    <processType>AutoLaunchedFlow</processType>
+    <recordLookups>
+        <name>Get_IT_By_Activity</name>
+        <label>Get_IT_By_Activity</label>
+        <locationX>0</locationX>
+        <locationY>0</locationY>
+        <assignNullValuesIfNoRecordsFound>true</assignNullValuesIfNoRecordsFound>
+        <connector>
+            <targetReference>Needs_Update</targetReference>
+        </connector>
+        <filterLogic>and</filterLogic>
+        <filters>
+            <field>sugati__IT_What_to_do__c</field>
+            <operator>EqualTo</operator>
+            <value>
+                <elementReference>$Record.sugati__SB_What_to_do__c</elementReference>
+            </value>
+        </filters>
+        <object>sugati__Itinerary_Text__c</object>
+        <outputReference>ITRec</outputReference>
+        <queriedFields>Id</queriedFields>
+        <queriedFields>sugati__S_IT_Booked_Message__c</queriedFields>
+    </recordLookups>
+    <recordLookups>
+        <name>Get_IT_By_Supplier</name>
+        <label>Get_IT_By_Supplier</label>
+        <locationX>0</locationX>
+        <locationY>0</locationY>
+        <assignNullValuesIfNoRecordsFound>true</assignNullValuesIfNoRecordsFound>
+        <connector>
+            <targetReference>Needs_Update</targetReference>
+        </connector>
+        <filterLogic>and</filterLogic>
+        <filters>
+            <field>sugati__IT_Supplier__c</field>
+            <operator>EqualTo</operator>
+            <value>
+                <elementReference>$Record.sugati__SB_Supplier__c</elementReference>
+            </value>
+        </filters>
+        <object>sugati__Itinerary_Text__c</object>
+        <outputReference>ITRec</outputReference>
+        <queriedFields>Id</queriedFields>
+        <queriedFields>sugati__S_IT_Booked_Message__c</queriedFields>
+    </recordLookups>
+    <recordUpdates>
+        <name>Update_Row</name>
+        <label>Update row</label>
+        <locationX>0</locationX>
+        <locationY>0</locationY>
+        <inputReference>$Record</inputReference>
+    </recordUpdates>
+    <start>
+        <locationX>0</locationX>
+        <locationY>0</locationY>
+        <connector>
+            <targetReference>Has_Activity</targetReference>
+        </connector>
+        <filterFormula>{!$Record.RecordType.DeveloperName} &lt;&gt; &quot;Recommendation&quot;</filterFormula>
+        <object>sugati__Supplier_Booking__c</object>
+        <recordTriggerType>CreateAndUpdate</recordTriggerType>
+        <triggerType>RecordAfterSave</triggerType>
+    </start>
+    <status>Active</status>
+    <variables>
+        <name>ITRec</name>
+        <dataType>SObject</dataType>
+        <isCollection>false</isCollection>
+        <isInput>false</isInput>
+        <isOutput>false</isOutput>
+        <objectType>sugati__Itinerary_Text__c</objectType>
+    </variables>
+</Flow>
