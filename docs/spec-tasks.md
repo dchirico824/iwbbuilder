@@ -119,7 +119,7 @@ Everything else (bookings, checklist) starts at **Contract Signed**.
 |---|---|---|
 | Reservation ref | Validation rule `Reservation_Ref_Before_Confirm` | Accommodation cannot move to Confirm or Final Details with `sugati__SB_Reservation_Ref__c` blank |
 | Allergies | Validation rule `Allergies_Checked_Before_Leaving_Book` | Dinner / Lunch Reservation cannot move from Book to Pay Deposit, Complete Payment, Confirm or Final Details unless `Booking_Note__c` contains "Allergies checked:". The drawer's tick writes `Allergies checked: <date> <name>` on its own line (no new field; the note is 255 characters) |
-| Traveller DOBs | Apex `IWBBookingChecks` (before update trigger `IWBBookingChecksTrigger`) | Rail, Int Flight, Dom Flights, Ferry, and a Tour with a Ticket No (a ticketed tour), cannot move from Book to those stages while the trip has no travellers or any traveller (`sugati__Group_Member__c`) lacks `sugati__GM_DOB__c` |
+| Traveller DOBs | Apex `IWBBookingChecks` (before update trigger `IWBBookingChecksTrigger`) | Rail, Int Flight, Dom Flights and Ferry cannot move from Book to those stages while the trip has no travellers or any traveller (`sugati__Group_Member__c`) lacks `sugati__GM_DOB__c`. Tours and Excursions are never blocked (Peter, Dec 11 2026); their drawer shows an amber note when DOBs are missing |
 
 None blocks a pause (Waiting / On Hold / Modify) or Booking Complete, so the daily service-date sweep never fails. Dates-match is not built.
 
