@@ -156,14 +156,19 @@ export function WorkList({
                       </span>
                       <ComponentIconTile kind={componentIcon(booking.componentType)} label={booking.componentType} />
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate font-semibold text-iwb-green">{booking.taskTitle ?? booking.name}</span>
+                        {!hideTrip && booking.tripId && tripHeads[booking.tripId]?.clientName && (
+                          <span className="block truncate text-[11px] font-semibold uppercase tracking-wider text-iwb-apricot">
+                            {tripHeads[booking.tripId].clientName}
+                          </span>
+                        )}
+                        <span className="block truncate text-[15px] font-bold text-iwb-green">{booking.taskTitle ?? booking.name}</span>
                         <span className="flex flex-wrap items-center gap-x-2 text-xs text-iwb-charcoal/70">
                           <span>
                             {booking.stage}
                             {booking.pausedFrom && <span className="text-amber-800"> · {w.fromStage(booking.pausedFrom)}</span>}
                           </span>
-                          {showOwner && booking.assigneeName && (
-                            <span className="font-semibold text-iwb-green">· {booking.assigneeName}</span>
+                          {booking.assigneeName && (
+                            <span className={showOwner ? 'font-semibold text-iwb-green' : ''}>· {t.tasks.forWhom(booking.assigneeName)}</span>
                           )}
                           {booking.tripName && !hideTrip && <span>· {booking.tripName}</span>}
                           {booking.serviceDate && <span>· {w.serviceOn(booking.serviceDate)}</span>}
@@ -188,7 +193,7 @@ export function WorkList({
                     </button>
                     {group?.context && <p className="-mt-1 pb-1 pl-[3.25rem] text-xs text-iwb-charcoal/60">{t.tasks.notYourLine}</p>}
                     {group?.tasks.map((task) => (
-                      <TaskItem key={task.id} task={task} showOwner={showOwner} nested />
+                      <TaskItem key={task.id} task={task} showOwner nested head={booking.tripId ? tripHeads[booking.tripId] : undefined} />
                     ))}
                   </li>
     )
@@ -307,7 +312,7 @@ export function WorkList({
                   <ul className="border-b border-iwb-sand">
                     {tg.tripTasks.map((task) => (
                       <li key={task.id} className="border-t border-iwb-sand/60 first:border-t-0">
-                        <TaskItem task={task} showOwner={showOwner} />
+                        <TaskItem task={task} showOwner head={task.tripId ? tripHeads[task.tripId] : undefined} />
                       </li>
                     ))}
                   </ul>
@@ -328,7 +333,7 @@ export function WorkList({
                 <ul className="overflow-hidden rounded-2xl border border-iwb-sand bg-white">
                   {tripView.noTrip.map((task) => (
                     <li key={task.id} className="border-t border-iwb-sand first:border-t-0">
-                      <TaskItem task={task} showOwner={showOwner} />
+                      <TaskItem task={task} showOwner head={task.tripId ? tripHeads[task.tripId] : undefined} />
                     </li>
                   ))}
                 </ul>
@@ -362,7 +367,7 @@ export function WorkList({
             <ul className="overflow-hidden rounded-2xl border border-iwb-sand bg-white">
               {otherTasks.map((task) => (
                 <li key={task.id} className="border-t border-iwb-sand first:border-t-0">
-                  <TaskItem task={task} showOwner={showOwner} />
+                  <TaskItem task={task} showOwner head={task.tripId ? tripHeads[task.tripId] : undefined} />
                 </li>
               ))}
             </ul>
@@ -383,6 +388,7 @@ export function WorkList({
           flags={openDetail.tripId ? flagsForLine(flagsByTrip[openDetail.tripId] ?? [], openDetail.componentType) : []}
           travellers={openDetail.tripId ? (travellersByTrip[openDetail.tripId] ?? []) : []}
           reassignOptions={reassignOptions}
+          tripHead={openDetail.tripId ? tripHeads[openDetail.tripId] : undefined}
         />
       )}
     </div>

@@ -8,6 +8,7 @@ import { loadSubtasksAction, loadTaskAssigneesAction, loadTasksForAction, saveTa
 import { useWorking } from '@/components/working'
 import { useStrings } from '@/lib/i18n/client'
 import type { AppTask, TaskInput } from '@/lib/tasks'
+import type { TripHead } from '@/lib/by-trip'
 
 /** A record a new task can be related to, as the form offers it. */
 export interface RelatedChoice {
@@ -47,6 +48,7 @@ export function TaskPanel({
   onSaved,
   children,
   defaults,
+  head,
 }: {
   task: AppTask | null
   /** For a new task: what it can be related to (first is the default). */
@@ -55,8 +57,11 @@ export function TaskPanel({
   onSaved?: (task: AppTask | null) => void
   children?: React.ReactNode
   defaults?: Partial<Pick<TaskInput, 'ownerId' | 'parentId'>>
+  /** Client and travel dates, shown at the top of the card. */
+  head?: TripHead
 }) {
-  const t = useStrings().tasks
+  const all = useStrings()
+  const t = all.tasks
   const working = useWorking()
   const router = useRouter()
   const assignees = useAssignees()
@@ -114,6 +119,13 @@ export function TaskPanel({
           <h2 className="font-display text-xl text-iwb-green">{title}</h2>
           {task?.closed && <span className="rounded-full bg-iwb-sand px-2 text-xs font-semibold text-iwb-green">{t.completed}</span>}
         </div>
+        {(head?.clientName || task?.tripName) && (
+          <p className="mt-1 text-sm font-semibold uppercase tracking-wider text-iwb-apricot">
+            {head?.clientName ?? task?.tripName}
+            {head?.departureDate && <span className="ml-2 font-normal normal-case tracking-normal text-iwb-charcoal/70">{all.work.travelDates(head.departureDate, head.returnDate)}</span>}
+          </p>
+        )}
+        {task?.ownerName && <p className="text-sm text-iwb-charcoal/80">{t.forWhom(task.ownerName)}</p>}
         {task?.parentSubject && <p className="mt-1 text-sm text-iwb-charcoal/70">↳ {task.parentSubject}</p>}
         <div className="mt-3 space-y-2.5 text-sm">
           <label className="block">
@@ -267,7 +279,7 @@ function TaskRow({ task, onOpen, showOwner, underLine = false }: { task: AppTask
     <button type="button" onClick={onOpen} className="flex min-h-[52px] w-full items-center gap-3 px-3.5 py-2 text-left text-sm hover:bg-iwb-canvas">
       <span className="shrink-0 rounded-md bg-iwb-green/10 px-1.5 py-1 text-[11px] font-bold text-iwb-green">{t.badge}</span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate font-semibold text-iwb-green">
+        <span className="block truncate text-[15px] font-bold text-iwb-green">
           {task.subject}
           {task.openSubtasks > 0 && (
             <span className="ml-2 rounded-full bg-iwb-sand px-2 align-middle text-[11px] font-semibold text-iwb-green">{t.subtaskCount(task.openSubtasks)}</span>
@@ -277,7 +289,7 @@ function TaskRow({ task, onOpen, showOwner, underLine = false }: { task: AppTask
           {task.parentSubject && <span>↳ {task.parentSubject}</span>}
           {task.relatedKind === 'line' && !underLine && <span>{task.relatedName}</span>}
           {task.tripName && !underLine && <span>· {t.onTrip(task.tripName)}</span>}
-          {showOwner && task.ownerName && <span>· {t.forWhom(task.ownerName)}</span>}
+          {showOwner && task.ownerName && <span className="font-semibold text-iwb-green">· {t.forWhom(task.ownerName)}</span>}
         </span>
       </span>
       {task.dueDate && <span className="shrink-0 whitespace-nowrap text-xs font-semibold text-iwb-charcoal/70">{task.dueDate}</span>}
@@ -334,7 +346,7 @@ export function RelatedTasks({ relatedIds, choices }: { relatedIds: readonly str
  * A task in the one My tasks list: the row (opens its panel), and its subtasks collapsed to a
  * count, expanded on click (loaded then, one query).
  */
-export function TaskItem({ task, showOwner = false, nested = false }: { task: AppTask; showOwner?: boolean; nested?: boolean }) {
+export function TaskItem({ task, showOwner = false, nested = false, head }: { task: AppTask; showOwner?: boolean; nested?: boolean; head?: TripHead }) {
   const t = useStrings().tasks
   const [open, setOpen] = useState<AppTask | null>(null)
   const [expanded, setExpanded] = useState(false)
@@ -367,7 +379,7 @@ export function TaskItem({ task, showOwner = false, nested = false }: { task: Ap
           ))}
         </ul>
       )}
-      {open && <TaskPanel task={open} related={[]} onClose={() => setOpen(null)} />}
+      {open && <TaskPanel task={open} related={[]} head={head} onClose={() => setOpen(null)} />}
     </div>
   )
 }

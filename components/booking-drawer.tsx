@@ -9,6 +9,7 @@ import { BookingFiles } from '@/components/booking-files'
 import { ReassignLine } from '@/components/reassign'
 import { RelatedTasks } from '@/components/tasks'
 import type { BookerOption } from '@/lib/team-load'
+import type { TripHead } from '@/lib/by-trip'
 import { dueChangedByHand, type StepDates } from '@/lib/salesforce/step-dates'
 
 import type { BookingDetail, BookingStage, DrawerTraveller } from '@/lib/salesforce/booking-types'
@@ -41,6 +42,7 @@ export function BookingDrawer({
   flags = [],
   travellers = [],
   reassignOptions,
+  tripHead,
 }: {
   booking: BookingDetail
   onClose: () => void
@@ -50,6 +52,8 @@ export function BookingDrawer({
   travellers?: readonly DrawerTraveller[]
   /** Roles that can reassign (liaison, owners) get an "Assigned to" picker. */
   reassignOptions?: readonly BookerOption[]
+  /** Client and travel dates, shown at the top. */
+  tripHead?: TripHead
 }) {
   const t = useStrings()
   const locale = useLocale()
@@ -191,7 +195,14 @@ export function BookingDrawer({
       </div>
 
       <div>
-        <h2 className="font-display text-xl leading-tight text-iwb-green">{current.taskTitle ?? current.name}</h2>
+        {tripHead?.clientName && (
+          <p className="text-sm font-semibold uppercase tracking-wider text-iwb-apricot">
+            {tripHead.clientName}
+            {tripHead.departureDate && <span className="ml-2 font-normal normal-case tracking-normal text-iwb-charcoal/70">{w.travelDates(tripHead.departureDate, tripHead.returnDate)}</span>}
+          </p>
+        )}
+        <h2 className="font-display text-xl font-bold leading-tight text-iwb-green">{current.taskTitle ?? current.name}</h2>
+        {current.assigneeName && <p className="text-sm text-iwb-charcoal/80">{t.tasks.forWhom(current.assigneeName)}</p>}
         <p className="mt-1 text-sm text-iwb-charcoal/70">
           {current.tripName}
           {current.tripId && (
