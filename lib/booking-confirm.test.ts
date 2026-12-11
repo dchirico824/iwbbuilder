@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { NOTE_MAX, withModifyLine, voucherUrl, allergiesChecked, isRestaurant, refusedBecause, ruleMessage, showsTickets, withAllergiesLine } from './booking-confirm'
+import { NOTE_MAX, websiteFrom, withModifyLine, voucherUrl, allergiesChecked, isRestaurant, refusedBecause, ruleMessage, showsTickets, withAllergiesLine } from './booking-confirm'
 import { SalesforceError } from './salesforce/client'
 
 describe('which fields a line shows', () => {
@@ -43,6 +43,15 @@ describe('modify line in the note', () => {
   it('needs some text, and must fit', () => {
     expect(withModifyLine(null, '2026-12-11', '   ')).toBeNull()
     expect(withModifyLine('x'.repeat(NOTE_MAX - 5), '2026-12-11', 'more')).toBeNull()
+  })
+})
+
+describe('supplier website', () => {
+  it('takes the website out of the contact details text', () => {
+    expect(websiteFrom('Phone = +39 06 588861, Email = a@b.com, Website = https://www.vretreats.com/en/donna-camilla-savelli/')).toBe('https://www.vretreats.com/en/donna-camilla-savelli/')
+    expect(websiteFrom('Website = www.example.it,')).toBe('https://www.example.it')
+    expect(websiteFrom('Phone = 1')).toBeNull()
+    expect(websiteFrom(null)).toBeNull()
   })
 })
 
