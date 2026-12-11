@@ -584,3 +584,25 @@ swapped in at the Start step lost its template city's rows without getting its o
 - The Build tab leaves them out of the day view and shows only a count. On Day 1 they used to form one
   "place" row of ~200 places that a single Remove deleted: that is how trip `006P100000gIMpvIAG` lost
   its 199 (removed together at 21:54 UTC on Dec 10, six minutes after the Start step).
+
+## New library item from Build (Dec 11 2026, `lib/new-library-item.ts`)
+
+Peter approved after the Dec 11 walkthrough: a builder can add a place the library does not have,
+from the line panel's library list ("Not in the library? Add it"). Derek's concern is duplicates:
+
+- While the name is typed, every city is searched for similar names (two longest meaningful words,
+  then word overlap ≥ 50%, same city first). Each match has **Use this**, which puts the existing
+  record on the row exactly like a library pick.
+- The server refuses an exact name (ignoring case, accents, punctuation) in the same city unless the
+  builder presses **Add anyway** after seeing it.
+- What gets created (existing fields only): stay → Supplier, record type **Lodging**; transfer →
+  Supplier, **Transfer**; tour → Activity with its Supplier (pick one from any city, or a new Supplier
+  of record type **Activity**); lunch / aperitivo / gelato / dinner → Activity with no supplier, tagged
+  with the slot's category in both `sugati__S_WH_Excursion_Categories__c` and `Labels_Tags__c` (plus
+  any extra categories ticked, e.g. City Info). New suppliers get `sugati__S_Supplier_Currency__c` EUR.
+- Supplier kinds capture phone, email, website, address (`sugati__S_Street__c`) and stars; places and
+  tours capture neighborhood, address, phone, website and, for tours, the usual meeting point.
+- Client text, if given, becomes the item's library text (Approved Generic Itinerary Text), so the line
+  and later trips get it.
+- After creating, a priced row includes it (or adds it as a client option); a place row ticks it and
+  saves on Apply.

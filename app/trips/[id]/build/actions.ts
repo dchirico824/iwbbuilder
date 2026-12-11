@@ -43,6 +43,8 @@ import { searchSuppliers, setLineSupplier, type SupplierOption } from '@/lib/sal
 import type { LineWhen } from '@/lib/line-times'
 import type { NoteChange } from '@/lib/line-notes'
 import type { TransportChange } from '@/lib/line-transport'
+import type { NewItemInput, RankedSimilar } from '@/lib/new-library-item'
+import { DuplicateItemError, createLibraryItem, findSimilar } from '@/lib/salesforce/new-library-item'
 
 const SF_ID = /^[a-zA-Z0-9]{15,18}$/
 
@@ -512,4 +514,55 @@ export async function refreshLineText(tripId: string, lineId: string, overwriteE
     return lineId
   })
   return state.outcome ? { ok: false, error: state.outcome } : result
+}
+// ---------------------------------------------------------------------------------------
+// "Not in the library? Add it" (lib/new-library-item.ts): search every city for a similar name
+// first (Derek: no duplicates), then create the item so the panel can put it on the day.
+// ---------------------------------------------------------------------------------------
+
+export async function similarLibraryItems(kind: RowKind, name: string, cityId: string | null): Promise<RankedSimilar[]> {
+  if (cityId && !SF_ID.test(cityId)) return []
+  const session = await builder()
+  return findSimilar(session.sf, kind, String(name).slice(0, 80), cityId)
+}
+
+export type NewLibraryItemResult =
+  | { ok: true; place: LibraryPlace }
+  | { ok: false; error: 'duplicate'; matches: RankedSimilar[] }
+  | { ok: false; error: string }
+
+export async function addLibraryItem(kind: RowKind, input: NewItemInput, confirmDuplicate = false): Promise<NewLibraryItemResult> {
+  try {
+    if (!SF_ID.test(String(input.whereToGoId))) return { ok: false, error: 'INVALID_CITY' }
+    if (input.supplierId) ids([input.supplierId])
+    const session = await builder()
+    const clean: NewItemInput = {
+      name: String(input.name ?? ''),
+      whereToGoId: String(input.whereToGoId),
+      address: input.address ? String(input.address) : undefined,
+      phone: input.phone ? String(input.phone) : undefined,
+      email: input.email ? String(input.email) : undefined,
+      website: input.website ? String(input.website) : undefined,
+      rating: input.rating ? String(input.rating) : undefined,
+      neighborhood: input.neighborhood ? String(input.neighborhood) : undefined,
+      meetingPoint: input.meetingPoint ? String(input.meetingPoint) : undefined,
+      extraCategories: Array.isArray(input.extraCategories) ? input.extraCategories.map(String) : undefined,
+      supplierId: input.supplierId ? String(input.supplierId) : undefined,
+      newSupplier: input.newSupplier
+        ? {
+            name: String(input.newSupplier.name ?? ''),
+            phone: input.newSupplier.phone ? String(input.newSupplier.phone) : undefined,
+            email: input.newSupplier.email ? String(input.newSupplier.email) : undefined,
+            website: input.newSupplier.website ? String(input.newSupplier.website) : undefined,
+          }
+        : undefined,
+      description: input.description ? String(input.description).slice(0, 30000) : undefined,
+    }
+    const place = await createLibraryItem(session.sf, kind, clean, { confirmDuplicate: confirmDuplicate === true })
+    return { ok: true, place }
+  } catch (error) {
+    if (error instanceof DuplicateItemError) return { ok: false, error: 'duplicate', matches: error.matches }
+    console.error('new library item failed', error)
+    return { ok: false, error: error instanceof Error ? error.message : 'failed' }
+  }
 }
