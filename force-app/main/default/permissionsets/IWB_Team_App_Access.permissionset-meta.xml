@@ -82,8 +82,15 @@
     </fieldPermissions>
 
     <!-- Subtasks (Dec 11 2026, approved by Peter): the parent Task's Id on Activity. -->
+    <!-- Activity fields are granted per object: "Activity.X" deploys without error but grants
+         nothing, and the app's task queries then fail with "No such column" (Dec 11 2026). -->
     <fieldPermissions>
-        <field>Activity.IWB_Parent_Task_Id__c</field>
+        <field>Event.IWB_Parent_Task_Id__c</field>
+        <editable>true</editable>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <field>Task.IWB_Parent_Task_Id__c</field>
         <editable>true</editable>
         <readable>true</readable>
     </fieldPermissions>
