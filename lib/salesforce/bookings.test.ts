@@ -106,3 +106,28 @@ describe('setBookingNote', () => {
     expect(writes[0].fields).toEqual({ Booking_Note__c: 'Called the hotel' })
   })
 })
+
+describe('getBookingDetails (My Work pre-load)', () => {
+  it('loads any number of drawers in a fixed number of queries', async () => {
+    const { getBookingDetails } = await import('./bookings')
+    const queries: string[] = []
+    const rows = Array.from({ length: 60 }, (_, i) => ({
+      Id: `a1r${String(i).padStart(15, '0')}`,
+      Booking_Stage__c: i === 0 ? 'Paused' : 'Research',
+      RecordType: { Name: i % 2 ? 'Excursion' : 'Accommodation' },
+    }))
+    const client = {
+      async soql(query: string) {
+        queries.push(query)
+        if (query.includes('IWB_Book_By_Rule__mdt')) return [{ Component_Type__c: 'Excursion', Rule_Label__c: '30 days before' }]
+        if (query.includes('__History')) return []
+        return rows
+      },
+    } as unknown as import('./client').SalesforceClient
+    const details = await getBookingDetails(client, rows.map((r) => r.Id))
+    expect(details).toHaveLength(60)
+    expect(details[1].bookByRule).toBe('30 days before')
+    expect(details[0].bookByRule).toBeNull()
+    expect(queries.length).toBeLessThanOrEqual(3)
+  })
+})
