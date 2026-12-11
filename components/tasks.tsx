@@ -60,6 +60,19 @@ export function TaskPanel({
   /** Client and travel dates, shown at the top of the card. */
   head?: TripHead
 }) {
+  /** Wider card; remembered per browser (Peter, Dec 11 2026). */
+  const [wide, setWideState] = useState(false)
+  useEffect(() => {
+    if (window.localStorage.getItem('iwb.taskCardWide') === '1') setWideState(true)
+    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && onClose()
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  const setWide = (next: boolean) => {
+    setWideState(next)
+    window.localStorage.setItem('iwb.taskCardWide', next ? '1' : '0')
+  }
   const all = useStrings()
   const t = all.tasks
   const working = useWorking()
@@ -114,9 +127,12 @@ export function TaskPanel({
   if (typeof document === 'undefined') return null
   return createPortal(
     <div role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/30 p-4 pt-16">
-      <div className="w-full max-w-lg rounded-3xl bg-white p-5 shadow-xl">
+      <div className={`w-full ${wide ? 'max-w-[900px]' : 'max-w-lg'} rounded-3xl bg-white p-5 shadow-xl`}>
         <div className="flex items-center justify-between gap-2">
           <h2 className="font-display text-xl text-iwb-green">{title}</h2>
+          <button type="button" onClick={() => setWide(!wide)} className="ml-auto hidden rounded-lg px-2 py-1 text-sm text-iwb-green hover:bg-iwb-canvas lg:block">
+            {wide ? `⇥ ${all.work.smaller}` : `⤢ ${all.work.expand}`}
+          </button>
           {task?.closed && <span className="rounded-full bg-iwb-sand px-2 text-xs font-semibold text-iwb-green">{t.completed}</span>}
         </div>
         {(head?.clientName || task?.tripName) && (

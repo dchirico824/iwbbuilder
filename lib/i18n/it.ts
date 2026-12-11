@@ -660,6 +660,9 @@ export const it: Strings = {
   },
   work: {
     viewLabel: 'Mostra attività',
+    expand: 'Ingrandisci',
+    backToSide: 'Torna di lato',
+    smaller: 'Più piccolo',
     views: { due: 'Per scadenza', trip: 'Per viaggio' },
     travelDates: (from: string | null, to: string | null) => (from ? (to ? `${from} – ${to}` : `dal ${from}`) : 'Date di viaggio mancanti'),
     bookers: (names: string) => `Prenotazioni: ${names}`,

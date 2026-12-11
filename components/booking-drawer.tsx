@@ -3,6 +3,7 @@ import type { RaisedTravelerFlag } from '@/lib/traveler-flags'
 import { TravelerFlagRow } from '@/components/traveler-flag-row'
 
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 
 import { useWorking } from '@/components/working'
 import { BookingFiles } from '@/components/booking-files'
@@ -81,6 +82,22 @@ export function BookingDrawer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [datesKey])
   const dateFor = (stage: string) => stepDates?.steps.find((s) => s.stage === stage)
+  /** Large centred panel instead of the side panel; remembered per browser. */
+  const [expanded, setExpandedState] = useState(false)
+  useEffect(() => {
+    if (window.localStorage.getItem('iwb.drawerExpanded') === '1') setExpandedState(true)
+  }, [])
+  const setExpanded = (next: boolean) => {
+    setExpandedState(next)
+    window.localStorage.setItem('iwb.drawerExpanded', next ? '1' : '0')
+  }
+  useEffect(() => {
+    if (!expanded) return
+    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && setExpanded(false)
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [expanded])
   const [cancelling, setCancelling] = useState(false)
   const [cancel, setCancel] = useState({ amount: '', reason: '' })
   const [modifying, setModifying] = useState(false)
@@ -172,10 +189,14 @@ export function BookingDrawer({
   const description = stripHtml(current.serviceDescription)
   const missing = missingDobs(travellers)
 
-  return (
+  const panel = (
     <aside
       aria-label={current.taskTitle ?? current.name}
-      className="flex w-full min-w-0 flex-[1_1_380px] flex-col gap-4 rounded-3xl border border-iwb-sand bg-white p-5 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:max-h-[calc(100dvh-2rem)] lg:max-w-[520px] lg:overflow-y-auto lg:overscroll-contain"
+      className={
+        expanded
+          ? 'flex max-h-[calc(100dvh-4rem)] w-full max-w-[900px] flex-col gap-4 overflow-y-auto overscroll-contain rounded-3xl border border-iwb-sand bg-white p-6 shadow-xl'
+          : 'flex w-full min-w-0 flex-[1_1_380px] flex-col gap-4 rounded-3xl border border-iwb-sand bg-white p-5 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:max-h-[calc(100dvh-2rem)] lg:max-w-[520px] lg:overflow-y-auto lg:overscroll-contain'
+      }
     >
       {/* Pinned while the drawer body scrolls under it. */}
       <div className="flex items-center justify-between gap-2 lg:sticky lg:-top-5 lg:z-10 lg:-mx-5 lg:-mt-5 lg:bg-white lg:px-5 lg:pb-2 lg:pt-5">
@@ -184,6 +205,14 @@ export function BookingDrawer({
           <span className="rounded bg-iwb-sand px-1.5 text-[11px] font-semibold text-iwb-green">{current.componentType}</span>
           <TravelerFlagRow flags={flags} labels />
         </span>
+        <span className="flex items-center gap-1">
+        <button
+          type="button"
+          onClick={() => setExpanded(!expanded)}
+          className="hidden h-11 items-center rounded-lg px-2 text-sm text-iwb-green hover:bg-iwb-canvas lg:flex"
+        >
+          {expanded ? `⇤ ${w.backToSide}` : `⤢ ${w.expand}`}
+        </button>
         <button
           type="button"
           onClick={onClose}
@@ -192,6 +221,7 @@ export function BookingDrawer({
         >
           ×
         </button>
+        </span>
       </div>
 
       <div>
@@ -736,4 +766,22 @@ export function BookingDrawer({
       )}
     </aside>
   )
+
+  // Expanded (Peter, Dec 11 2026): the same drawer as a large centred panel over a dimmed page,
+  // portalled to <body> so nothing in the list can paint over it. Esc or the backdrop goes back.
+  if (expanded && typeof document !== 'undefined') {
+    return createPortal(
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={current.taskTitle ?? current.name}
+        className="fixed inset-0 z-50 flex items-start justify-center bg-black/30 p-4 pt-8"
+        onClick={(event) => event.target === event.currentTarget && setExpanded(false)}
+      >
+        {panel}
+      </div>,
+      document.body,
+    )
+  }
+  return panel
 }

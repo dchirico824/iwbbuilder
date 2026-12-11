@@ -656,6 +656,9 @@ export const en = {
   },
   work: {
     viewLabel: 'Show tasks',
+    expand: 'Expand',
+    backToSide: 'Back to side',
+    smaller: 'Smaller',
     views: { due: 'By due date', trip: 'By trip' },
     travelDates: (from: string | null, to: string | null) => (from ? (to ? `${from} – ${to}` : `from ${from}`) : 'No travel dates'),
     bookers: (names: string) => `Booker: ${names}`,
