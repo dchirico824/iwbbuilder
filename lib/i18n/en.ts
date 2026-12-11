@@ -303,14 +303,14 @@ export const en = {
     clearTrip: (n: number) => `Test trip: remove all ${n} lines and start again from a template`,
     clearConfirm: (n: number) => `Remove all ${n} lines from this TEST- trip? They go to the Salesforce recycle bin, and the Start panel shows again.`,
     parked: (n: number) => `${n} recommendation${n === 1 ? '' : 's'} for the client’s Recommendations section (not on a day).`,
-    refreshTrip: 'Refresh hotel and tour text from the library',
+    refreshTrip: 'Refresh hotel, tour and city text from the library',
     refreshConfirm: (changes: number, kept: number) =>
-      `Replace the client text on ${changes} hotel and tour line${changes === 1 ? '' : 's'} with the library text (links and highlights included)?` +
+      `Replace the client text on ${changes} hotel, tour and city line${changes === 1 ? '' : 's'} with the library text (links and highlights included)?` +
       (kept > 0 ? ` ${kept} line${kept === 1 ? ' was' : 's were'} edited by hand and will be kept.` : ''),
     refreshNothing: (kept: number) =>
       kept > 0
         ? `Nothing to refresh: the other ${kept} line${kept === 1 ? ' was' : 's were'} edited by hand and ${kept === 1 ? 'is' : 'are'} kept.`
-        : 'Hotel and tour text already matches the library.',
+        : 'Hotel, tour and city text already matches the library.',
     next: 'Next day',
     rows: (n: number) => `${n} row${n === 1 ? '' : 's'}`,
     sugatiLines: (n: number) => `${n} Sugati line${n === 1 ? '' : 's'}`,

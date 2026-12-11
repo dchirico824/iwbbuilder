@@ -506,13 +506,15 @@ carried older text without them. The itinerary uses the line's own text for stay
 (`Day_By_Day_Accom_Description_Source__c` = Current on the trip's settings).
 
 - New lines: a stay or tour put on a day ("Include", "+ Client option") gets its place's library
-  text; template hotels get it in the Start step (other template lines keep the template's
-  trip-specific wording); switching a hotel's supplier takes the new hotel's text unless the text
+  text; template hotels, tours and city lines (City Info, Free Time, Notes with a library place)
+  get it in the Start step (Peter, Dec 11 2026: template "Welcome to" lines carried an old aperitivo
+  paragraph; trains, transfers and meal slots keep the template's trip-specific wording); switching a hotel's supplier takes the new hotel's text unless the text
   was edited; each newly ticked place gets its own text.
 - **Refresh text from library**: trip-wide (Build tab, under "+ Add line") for **stays and tours
   only** — the library texts for trains, transfers and the lunch / aperitivo slots are generic
   ("Trenitalia…") while the template's are about this trip, so refreshing them would make the
-  itinerary worse. Per line from the details card, any type.
+  itinerary worse. Per line from the details card, any type; the card stays open and shows the new
+  text.
 - **Never over hand-edited text**: `SB_Itinerary_Description__c` has field history. A change more
   than a minute after the line was created (Sugati fills text in the insert's own save) counts as an
   edit — in the app, in the planner, or by an earlier refresh. The trip-wide refresh skips those and

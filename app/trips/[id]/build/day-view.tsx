@@ -191,7 +191,7 @@ export function DayView({ tripId, lines, departureDate, glutenFree, travelerFlag
   }
 
   /**
-   * "Refresh hotel and tour text from the library": asks first, saying how many lines change and
+   * "Refresh hotel, tour and city text from the library": asks first, saying how many lines change and
    * how many hand-edited ones are kept, then re-plans and writes on the server.
    */
   async function refreshFromLibrary() {
@@ -940,7 +940,11 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
       if (!result.ok && result.error === 'noText') return { ok: false, error: p.refreshNoText }
       if (!result.ok && result.error === 'unchanged') return { ok: false, error: p.refreshUnchanged }
       return result
-    }, onClose)
+    }, (result) => {
+      // Peter (Dec 11 2026): the card stays open and shows the new text.
+      const description = (result as { description?: string }).description
+      if (description !== undefined) setText(stripHtml(description))
+    })
   }
 
   function apply() {

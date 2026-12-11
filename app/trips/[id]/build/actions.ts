@@ -23,7 +23,7 @@ import {
   setPlaces,
   updateLineText,
 } from '@/lib/salesforce/build-save'
-import { libraryTextFor, withHotelTexts, type TextSource } from '@/lib/itinerary-text'
+import { libraryTextFor, inTripRefresh, withLibraryTexts, type TextSource } from '@/lib/itinerary-text'
 import { loadLibraryTexts, planLibraryRefresh, saveLibraryText } from '@/lib/salesforce/itinerary-text'
 import { swappedInCities } from '@/lib/city-recommendations'
 import { DAY_TITLE_RECORD_TYPE, PLACE_KINDS, PRICED_KINDS, RECORD_TYPE_FOR_KIND, type RowKind } from '@/lib/day-view'
@@ -93,9 +93,10 @@ export async function buildDays(tripId: string, templateId: string, plan: PlanCi
   if ((existing?.expr0 ?? 0) > 0) return { ok: false, error: 'notEmpty' }
 
   try {
-    // Hotels get their library text (links, highlights) instead of the template's older copy.
+    // Hotels, tours and city lines get their library text (links, highlights, current wording)
+    // instead of the template's older copy (lib/itinerary-text.ts).
     const template = await loadTemplateForStart(client, templateId)
-    const lines = withHotelTexts(template, await loadLibraryTexts(client, template.filter((line) => line.recordTypeName === 'Accommodation')))
+    const lines = withLibraryTexts(template, await loadLibraryTexts(client, template.filter(inTripRefresh)))
     const planned = layoutTrip(lines, plan, trip.departureDate ?? null)
     const created = await createPlannedLines(client, tripId, planned)
     // Cities swapped in for the template's get their Recommendations bundle (the template's own
@@ -528,7 +529,7 @@ export type LibraryRefreshPreview =
   | { ok: true; changes: number; kept: number; noText: number; unchanged: number }
   | { ok: false; error: string }
 
-/** What the trip-wide refresh would do (stays and tours), for the confirm dialog. */
+/** What the trip-wide refresh would do (stays, tours and city lines), for the confirm dialog. */
 export async function previewLibraryRefresh(tripId: string): Promise<LibraryRefreshPreview> {
   try {
     if (!SF_ID.test(tripId)) return { ok: false, error: 'invalid' }
@@ -540,7 +541,7 @@ export async function previewLibraryRefresh(tripId: string): Promise<LibraryRefr
   }
 }
 
-/** Trip-wide refresh: stays and tours whose text nobody edited. Re-plans on the server. */
+/** Trip-wide refresh: stays, tours and city lines whose text nobody edited. Re-plans on the server. */
 export async function refreshTripText(tripId: string) {
   return attempt(tripId, async (client) => {
     const plan = await planLibraryRefresh(client, tripId)
@@ -548,23 +549,29 @@ export async function refreshTripText(tripId: string) {
   })
 }
 
-export type LineRefreshResult = EditResult | { ok: false; error: 'edited' } | { ok: false; error: 'noText' } | { ok: false; error: 'unchanged' }
+export type LineRefreshResult =
+  | (EditResult & { ok: true; description?: string })
+  | { ok: false; error: string }
 
 /**
  * One line's refresh (details card), any type. A line whose text was edited after it was created
  * comes back as 'edited' unless `overwriteEdited` (the card asks first).
  */
 export async function refreshLineText(tripId: string, lineId: string, overwriteEdited = false): Promise<LineRefreshResult> {
-  const state: { outcome: 'edited' | 'noText' | 'unchanged' | null } = { outcome: null }
+  const state: { outcome: 'edited' | 'noText' | 'unchanged' | null; description?: string } = { outcome: null }
   const result = await attempt(tripId, async (client) => {
     const plan = await planLibraryRefresh(client, tripId, { lineIds: ids([lineId]), overwriteEdited: Boolean(overwriteEdited) })
     if (plan.kept.length > 0) state.outcome = 'edited'
     else if (plan.noText > 0) state.outcome = 'noText'
     else if (plan.unchanged > 0) state.outcome = 'unchanged'
-    else await setLinesDescription(client, tripId, plan.changes)
+    else {
+      await setLinesDescription(client, tripId, plan.changes)
+      state.description = plan.changes[0]?.description
+    }
     return lineId
   })
-  return state.outcome ? { ok: false, error: state.outcome } : result
+  if (state.outcome) return { ok: false, error: state.outcome }
+  return result.ok ? { ...result, description: state.description } : result
 }
 // ---------------------------------------------------------------------------------------
 // "Not in the library? Add it" (lib/new-library-item.ts): search every city for a similar name

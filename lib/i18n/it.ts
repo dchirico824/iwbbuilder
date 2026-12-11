@@ -307,14 +307,14 @@ export const it: Strings = {
     clearTrip: (n: number) => `Viaggio di prova: rimuovi tutte le ${n} righe e ricomincia da un template`,
     clearConfirm: (n: number) => `Rimuovere tutte le ${n} righe da questo viaggio TEST-? Vanno nel cestino di Salesforce e il pannello di avvio ricompare.`,
     parked: (n: number) => `${n} ${n === 1 ? 'consiglio' : 'consigli'} per la sezione Consigli del cliente (non in un giorno).`,
-    refreshTrip: 'Aggiorna i testi di hotel e tour dalla libreria',
+    refreshTrip: 'Aggiorna i testi di hotel, tour e città dalla libreria',
     refreshConfirm: (changes: number, kept: number) =>
-      `Sostituire il testo per il cliente su ${changes} ${changes === 1 ? 'riga' : 'righe'} di hotel e tour con il testo della libreria (con link e punti salienti)?` +
+      `Sostituire il testo per il cliente su ${changes} ${changes === 1 ? 'riga' : 'righe'} di hotel, tour e città con il testo della libreria (con link e punti salienti)?` +
       (kept > 0 ? ` ${kept} ${kept === 1 ? 'riga modificata' : 'righe modificate'} a mano ${kept === 1 ? 'resta' : 'restano'} com’è.` : ''),
     refreshNothing: (kept: number) =>
       kept > 0
         ? `Niente da aggiornare: ${kept} ${kept === 1 ? 'riga modificata' : 'righe modificate'} a mano ${kept === 1 ? 'resta' : 'restano'} com’è.`
-        : 'I testi di hotel e tour corrispondono già alla libreria.',
+        : 'I testi di hotel, tour e città corrispondono già alla libreria.',
     next: 'Giorno successivo',
     rows: (n: number) => `${n} rig${n === 1 ? 'a' : 'he'}`,
     sugatiLines: (n: number) => `${n} rig${n === 1 ? 'a' : 'he'} Sugati`,
