@@ -22,6 +22,7 @@ import {
   type RowKind,
   rowMissingEnds,
   weekdayDate,
+  RECORD_TYPE_FOR_KIND,
   clientTextLine,
 } from '@/lib/day-view'
 import type { LibraryPlace } from '@/lib/salesforce/day-lines'
@@ -114,6 +115,7 @@ const TILE_COLOURS: Record<RowKind, string> = {
   dinner: 'bg-violet-100 text-violet-900',
   rail: 'bg-emerald-100 text-emerald-900',
   travel: 'bg-stone-200 text-stone-800',
+  sight: 'bg-lime-100 text-lime-900',
   note: 'bg-iwb-sand text-iwb-charcoal',
 }
 
@@ -249,6 +251,11 @@ export function DayView({ tripId, lines, departureDate, glutenFree, travelerFlag
     if (PLACE_KINDS.includes(kind)) {
       const recordTypeName = { lunch: 'Lunch Options', drinks: 'Aperitivo Time', gelato: 'Recommendation', dinner: 'Walk In Dinner Options' }[kind as 'lunch']
       setPanel({ anchor: `places:${recordTypeName}`, day: selected, kind, recordTypeName })
+      return
+    }
+    // A city guide or attraction comes from the library: the panel opens on the library list.
+    if (kind === 'sight') {
+      setPanel({ anchor: 'new:sight', day: selected, kind, recordTypeName: RECORD_TYPE_FOR_KIND.sight })
       return
     }
     const title = choice === 'checkOut' ? 'Check Out' : choice === 'freeTime' ? t.add.freeTime : ''
@@ -713,6 +720,7 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
   const kind = row?.kind ?? panel.kind
   const priced = PRICED_KINDS.includes(kind)
   const placeKind = PLACE_KINDS.includes(kind)
+  const sightKind = kind === 'sight'
   // Peter's Dec 11 review: a hotel's options can be opened too, not only the included one.
   const first = (panel.lineId ? row?.lines.find((line) => line.id === panel.lineId) : null) ?? row?.lines[0] ?? null
   // The line whose client text the panel edits: for a slot with several picks, the one the
@@ -725,14 +733,14 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
   const [query, setQuery] = useState('')
   const [chip, setChip] = useState<string | null>(null)
   useEffect(() => {
-    if (!(priced || placeKind) || !cityId) return
+    if (!(priced || placeKind || sightKind) || !cityId) return
     let live = true
     setLibrary(null)
     libraryFor(cityId, kind).then((places) => live && setLibrary(places))
     return () => {
       live = false
     }
-  }, [cityId, kind, priced, placeKind])
+  }, [cityId, kind, priced, placeKind, sightKind])
 
   // Places (recommendation rows)
   const existingPlaces = (row?.lines ?? []).filter((line) => line.activityId)
@@ -899,7 +907,9 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
   /** "Include" (a TBD or empty row) or "+ Client option": a library place onto this row. */
   function putOnLine(place: LibraryPlace) {
     const where = { ...slot, whereToGoId: cityId || slot.whereToGoId }
-    if (includedIsTbd) run(() => includePlace(tripId, where, place, included?.id ?? null), (result) => result.lineId && onAnchor(result.lineId))
+    // A city line takes the place (and its library text) on its own line, or a new line.
+    if (sightKind) run(() => includePlace(tripId, where, place, first?.id ?? null), (result) => result.lineId && onAnchor(result.lineId))
+    else if (includedIsTbd) run(() => includePlace(tripId, where, place, included?.id ?? null), (result) => result.lineId && onAnchor(result.lineId))
     else run(() => addClientOption(tripId, where, included!.id, place))
   }
 
@@ -1329,7 +1339,7 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
           </section>
         )}
 
-        {(priced || placeKind) && (
+        {(priced || placeKind || sightKind) && (
           <section>
             <div className="flex items-center gap-2">
               <h3 className="flex-1 text-xs font-semibold uppercase tracking-wide text-iwb-charcoal/70">
@@ -1433,7 +1443,7 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
                       className="iwb-button-secondary shrink-0 !px-3 !py-1 text-xs"
                       onClick={() => putOnLine(place)}
                     >
-                      {includedIsTbd ? p.include : p.addOption}
+                      {sightKind ? (first ? p.usePlace : p.include) : includedIsTbd ? p.include : p.addOption}
                     </button>
                   </li>
                 ),
@@ -1964,7 +1974,7 @@ function PlaceTick({
   )
 }
 
-const PICK_KINDS: RowKind[] = ['lunch', 'drinks', 'gelato', 'dinner', 'tour', 'stay', 'car']
+const PICK_KINDS: RowKind[] = ['lunch', 'drinks', 'gelato', 'dinner', 'sight', 'tour', 'stay', 'car']
 
 /**
  * City picks rail (step 3): always open beside the day. Browse a city's places by component,

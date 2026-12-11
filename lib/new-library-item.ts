@@ -21,7 +21,7 @@ import { normalise } from './place-expansion'
 export type NewItemObject = 'supplier' | 'activity'
 
 /** The kinds of row that can take a new library item. */
-export const NEW_ITEM_KINDS: readonly RowKind[] = ['stay', 'car', 'tour', 'lunch', 'drinks', 'gelato', 'dinner']
+export const NEW_ITEM_KINDS: readonly RowKind[] = ['stay', 'car', 'tour', 'lunch', 'drinks', 'gelato', 'dinner', 'sight']
 
 export function objectFor(kind: RowKind): NewItemObject | null {
   if (kind === 'stay' || kind === 'car') return 'supplier'
@@ -42,6 +42,7 @@ export const PLACE_CATEGORY: Partial<Record<RowKind, string>> = {
   drinks: 'Aperitivo',
   gelato: 'Gelato',
   dinner: 'Dinner',
+  sight: 'Attraction',
 }
 
 /** Extra categories a builder can add to a place (existing Excursion Categories values). */

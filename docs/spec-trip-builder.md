@@ -652,5 +652,12 @@ unused) Supplier Booking record type **Day Summary**: its Itinerary Title is the
   panel shows the title and client text of the pick the itinerary shows (lowest Order,
   `clientTextLine`) and says which pick that is. Edits, Refresh and "This trip and the library" act
   on that line.
+- City info and attractions from the library (Peter's Dec 11 review: Campo de' Fiori is in the
+  library but could not be added). **+ Add line → City info or attraction** opens the panel on the
+  city's library places with Excursion Category City Info, Attraction or Shopping; **Include**
+  creates a **City Info** line with the place and its library text. On an existing City Info line
+  **Use this** swaps the place (and text). City picks has a **Sights & city info** chip for the same
+  list (up to 800 places; Rome has about 400). **Not in the library? Add it** creates an Attraction.
+  City Info lines show as their own row kind (CITY); Free Time and Notes stay notes.
 - Dates: the outline and the day header show the weekday ("Thu 11 Mar", "Thursday 11 March"), and
   so do the line dates in a row (Peter's Dec 11 review).

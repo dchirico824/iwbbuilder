@@ -65,7 +65,7 @@ export interface DayLine extends LayoutLine {
   hideDayByDay?: boolean
 }
 
-export type RowKind = 'stay' | 'car' | 'tour' | 'lunch' | 'drinks' | 'gelato' | 'dinner' | 'rail' | 'travel' | 'note'
+export type RowKind = 'stay' | 'car' | 'tour' | 'lunch' | 'drinks' | 'gelato' | 'dinner' | 'rail' | 'travel' | 'sight' | 'note'
 
 export const PRICED_KINDS: readonly RowKind[] = ['stay', 'car', 'tour']
 export const PLACE_KINDS: readonly RowKind[] = ['lunch', 'drinks', 'gelato', 'dinner']
@@ -89,6 +89,8 @@ const KIND_BY_RECORD_TYPE: Record<string, RowKind> = {
   Ferry: 'travel',
   'Dom Flights': 'travel',
   'Int Flight': 'travel',
+  // City guides and attractions from the library (Peter's Dec 11 review): one line each, like notes.
+  'City Info': 'sight',
 }
 
 /** The Supplier Booking record type each "+ Add line" choice creates. */
@@ -102,6 +104,7 @@ export const RECORD_TYPE_FOR_KIND: Record<RowKind, string> = {
   dinner: 'Walk In Dinner Options',
   rail: 'Rail',
   travel: 'Ferry',
+  sight: 'City Info',
   note: 'Free Time',
 }
 
@@ -245,7 +248,7 @@ export function buildRows(dayLines: readonly DayLine[], context: DayContext): Ro
         alternatives: [],
         lines: [line],
         label: lineLabel(line),
-        status: kind === 'note' ? { kind: 'note' } : line.needsResearch ? { kind: 'research' } : { kind: 'note' },
+        status: kind === 'note' || kind === 'sight' ? { kind: 'note' } : line.needsResearch ? { kind: 'research' } : { kind: 'note' },
         first: line,
       })
     }

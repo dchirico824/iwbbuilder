@@ -295,7 +295,7 @@ export const en = {
     picks: {
       title: 'City picks',
       pickCity: 'Choose a city to browse its places.',
-      kinds: { lunch: 'Lunch', drinks: 'Aperitivo', gelato: 'Gelato', dinner: 'Walk-in dinner', tour: 'Experiences', stay: 'Stays', car: 'Transfers' },
+      kinds: { lunch: 'Lunch', drinks: 'Aperitivo', gelato: 'Gelato', dinner: 'Walk-in dinner', sight: 'Sights & city info', tour: 'Experiences', stay: 'Stays', car: 'Transfers' },
       onDay: (days: number[]) => `On Day ${days.join(', ')}`,
       addTo: (day: number) => `Add to Day ${day}`,
       added: 'On this day',
@@ -328,7 +328,7 @@ export const en = {
     rows: (n: number) => `${n} row${n === 1 ? '' : 's'}`,
     sugatiLines: (n: number) => `${n} Sugati line${n === 1 ? '' : 's'}`,
     empty: 'Nothing on this day yet.',
-    tiles: { stay: 'STAY', car: 'CAR', tour: 'TOUR', lunch: 'LUNCH', drinks: 'DRINKS', gelato: 'GELATO', dinner: 'DINNER', rail: 'RAIL', travel: 'TRAVEL', note: 'NOTE' },
+    tiles: { stay: 'STAY', car: 'CAR', tour: 'TOUR', lunch: 'LUNCH', drinks: 'DRINKS', gelato: 'GELATO', dinner: 'DINNER', rail: 'RAIL', travel: 'TRAVEL', sight: 'CITY', note: 'NOTE' },
     status: {
       tbd: 'TBD · Research',
       included: (n: number) => (n === 0 ? 'Included' : `Included + ${n} alternative${n === 1 ? '' : 's'}`),
@@ -354,7 +354,7 @@ export const en = {
     removeRow: 'Remove this line from the day',
     confirmRemove: (n: number) => `Remove ${n} Sugati line${n === 1 ? '' : 's'} from this day?`,
     addLine: '+ Add line',
-    add: { stay: 'Stay', car: 'Private transfer', tour: 'Experience', lunch: 'Lunch', drinks: 'Aperitivo', gelato: 'Gelato', dinner: 'Walk-in dinner', rail: 'Train', checkOut: 'Check out', freeTime: 'Free time' },
+    add: { stay: 'Stay', car: 'Private transfer', tour: 'Experience', lunch: 'Lunch', drinks: 'Aperitivo', gelato: 'Gelato', dinner: 'Walk-in dinner', rail: 'Train', sight: 'City info or attraction', checkOut: 'Check out', freeTime: 'Free time' },
     panel: {
       choices: 'Choices for the client',
       showOption: 'Open',
@@ -369,6 +369,7 @@ export const en = {
       search: 'Search',
       fromCall: 'From the call',
       include: 'Include',
+      usePlace: 'Use this',
       addOption: '+ Client option',
       noPlaces: 'No places found for this city.',
       loading: 'Loading…',
@@ -486,7 +487,7 @@ export const en = {
       newItem: {
         open: 'Not in the library? Add it',
         title: (kind: string) => `New ${kind}`,
-        kinds: { stay: 'hotel', car: 'transfer company', tour: 'tour', lunch: 'lunch place', drinks: 'aperitivo place', gelato: 'gelato place', dinner: 'dinner place' } as Record<string, string>,
+        kinds: { stay: 'hotel', car: 'transfer company', tour: 'tour', lunch: 'lunch place', drinks: 'aperitivo place', gelato: 'gelato place', dinner: 'dinner place', sight: 'attraction' } as Record<string, string>,
         name: 'Name',
         city: 'City',
         address: 'Address',

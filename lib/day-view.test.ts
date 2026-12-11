@@ -39,7 +39,7 @@ function line(type: string, extra: Partial<DayLine> = {}): DayLine {
 describe('kindOf', () => {
   it('maps Sugati record types to row kinds', () => {
     expect(['Accommodation', 'Private Road Transfer', 'Excursion', 'Lunch Options', 'Aperitivo Time', 'Recommendation', 'Walk In Dinner Options', 'Rail', 'Ferry', 'Check Out', 'City Info'].map(kindOf)).toEqual([
-      'stay', 'car', 'tour', 'lunch', 'drinks', 'gelato', 'dinner', 'rail', 'travel', 'note', 'note',
+      'stay', 'car', 'tour', 'lunch', 'drinks', 'gelato', 'dinner', 'rail', 'travel', 'note', 'sight',
     ])
   })
 })

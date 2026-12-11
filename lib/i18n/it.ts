@@ -299,7 +299,7 @@ export const it: Strings = {
     picks: {
       title: 'Scelte per città',
       pickCity: 'Scegli una città per vedere i suoi luoghi.',
-      kinds: { lunch: 'Pranzo', drinks: 'Aperitivo', gelato: 'Gelato', dinner: 'Cena libera', tour: 'Esperienze', stay: 'Hotel', car: 'Transfer' },
+      kinds: { lunch: 'Pranzo', drinks: 'Aperitivo', gelato: 'Gelato', dinner: 'Cena libera', sight: 'Attrazioni e info città', tour: 'Esperienze', stay: 'Hotel', car: 'Transfer' },
       onDay: (days: number[]) => `Nel giorno ${days.join(', ')}`,
       addTo: (day: number) => `Aggiungi al giorno ${day}`,
       added: 'Già nel giorno',
@@ -332,7 +332,7 @@ export const it: Strings = {
     rows: (n: number) => `${n} rig${n === 1 ? 'a' : 'he'}`,
     sugatiLines: (n: number) => `${n} rig${n === 1 ? 'a' : 'he'} Sugati`,
     empty: 'Ancora niente in questo giorno.',
-    tiles: { stay: 'HOTEL', car: 'AUTO', tour: 'TOUR', lunch: 'PRANZO', drinks: 'APERITIVO', gelato: 'GELATO', dinner: 'CENA', rail: 'TRENO', travel: 'VIAGGIO', note: 'NOTA' },
+    tiles: { stay: 'HOTEL', car: 'AUTO', tour: 'TOUR', lunch: 'PRANZO', drinks: 'APERITIVO', gelato: 'GELATO', dinner: 'CENA', rail: 'TRENO', travel: 'VIAGGIO', sight: 'CITTÀ', note: 'NOTA' },
     status: {
       tbd: 'TBD · Ricerca',
       included: (n: number) => (n === 0 ? 'Incluso' : `Incluso + ${n} alternativ${n === 1 ? 'a' : 'e'}`),
@@ -358,7 +358,7 @@ export const it: Strings = {
     removeRow: 'Rimuovi questa riga dal giorno',
     confirmRemove: (n: number) => `Rimuovere ${n} rig${n === 1 ? 'a' : 'he'} Sugati da questo giorno?`,
     addLine: '+ Aggiungi riga',
-    add: { stay: 'Hotel', car: 'Transfer privato', tour: 'Esperienza', lunch: 'Pranzo', drinks: 'Aperitivo', gelato: 'Gelato', dinner: 'Cena libera', rail: 'Treno', checkOut: 'Check out', freeTime: 'Tempo libero' },
+    add: { stay: 'Hotel', car: 'Transfer privato', tour: 'Esperienza', lunch: 'Pranzo', drinks: 'Aperitivo', gelato: 'Gelato', dinner: 'Cena libera', rail: 'Treno', sight: 'Info città o attrazione', checkOut: 'Check out', freeTime: 'Tempo libero' },
     panel: {
       choices: 'Scelte per il cliente',
       showOption: 'Apri',
@@ -373,6 +373,7 @@ export const it: Strings = {
       search: 'Cerca',
       fromCall: 'Dalla chiamata',
       include: 'Includi',
+      usePlace: 'Usa questo',
       addOption: '+ Opzione cliente',
       noPlaces: 'Nessun luogo trovato per questa città.',
       loading: 'Caricamento…',
@@ -490,7 +491,7 @@ export const it: Strings = {
       newItem: {
         open: 'Non è in libreria? Aggiungilo',
         title: (kind: string) => `Nuovo: ${kind}`,
-        kinds: { stay: 'hotel', car: 'ditta di transfer', tour: 'tour', lunch: 'posto per pranzo', drinks: 'posto per aperitivo', gelato: 'gelateria', dinner: 'posto per cena' } as Record<string, string>,
+        kinds: { stay: 'hotel', car: 'ditta di transfer', tour: 'tour', lunch: 'posto per pranzo', drinks: 'posto per aperitivo', gelato: 'gelateria', dinner: 'posto per cena', sight: 'attrazione' } as Record<string, string>,
         name: 'Nome',
         city: 'Città',
         address: 'Indirizzo',

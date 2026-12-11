@@ -221,7 +221,7 @@ function placeFields(place: LibraryPlace): { supplierId?: string; activityId?: s
  * or undefined. Other kinds keep what they get today.
  */
 async function placeText(client: SalesforceClient, kind: RowKind, place: LibraryPlace): Promise<string | undefined> {
-  if (kind !== 'stay' && kind !== 'tour') return undefined
+  if (kind !== 'stay' && kind !== 'tour' && kind !== 'sight') return undefined
   const source: TextSource = { recordTypeName: RECORD_TYPE_FOR_KIND[kind], supplierId: null, activityId: null, ...placeFields(place) }
   return libraryTextFor(source, await loadLibraryTexts(client, [source])) ?? undefined
 }
