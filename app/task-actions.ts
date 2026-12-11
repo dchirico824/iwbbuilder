@@ -5,7 +5,7 @@ import { revalidatePath } from 'next/cache'
 import { getSession } from '@/lib/auth/session'
 import { getStrings } from '@/lib/i18n/server'
 import { taskProblem, type AppTask, type TaskInput } from '@/lib/tasks'
-import { createTask, getTask, listTasksFor, loadTaskAssignees, setTaskDone, updateTask } from '@/lib/salesforce/tasks'
+import { createTask, getTask, listSubtasks, listTasksFor, loadTaskAssignees, setTaskDone, updateTask } from '@/lib/salesforce/tasks'
 
 /**
  * Tasks from the app (lib/tasks.ts): standard Salesforce Tasks, written as the signed-in user,
@@ -58,6 +58,18 @@ export async function setTaskDoneAction(taskId: string, done: boolean): Promise<
   }
   revalidatePath('/my-work')
   return { ok: true, task: await getTask(session.sf, taskId) }
+}
+
+/** A task's subtasks (open and done), for its panel. */
+export async function loadSubtasksAction(parentId: string): Promise<AppTask[] | null> {
+  if (!SF_ID.test(parentId)) return null
+  const session = await getSession()
+  try {
+    return await listSubtasks(session.sf, parentId)
+  } catch (error) {
+    console.error('[tasks] subtasks failed', error instanceof Error ? error.message : error)
+    return null
+  }
 }
 
 /** Open tasks related to these records (a line; or a trip and its lines). One query. */
