@@ -820,6 +820,19 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
     const stars = kind === 'stay' ? ['5★', '4★', '3★'] : []
     return [...stars, ...[...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([tag]) => tag)]
   }, [library, kind])
+  const rowIndex = row ? rows.findIndex((r) => r.key === row.key) : -1
+
+  // Inline map (meeting notes, Dec 10): where this place is, and how far from the day's stop
+  // before it (lunch near the Vatican after the Vatican tour). A new row counts as the last.
+  const stopBefore = previousStop(rows, rowIndex >= 0 ? rowIndex : rows.length)
+  const [preview, setPreview] = useState<{ name: string; query: string } | null>(null)
+  const [nearest, setNearest] = useState(false)
+  const ownStop = first?.mapQuery ? { name: first.activityName ?? lineLabel(first), query: first.mapQuery } : null
+  const awayFromStop = (query: string | null | undefined) => {
+    const km = stopBefore ? distanceKm(stopBefore.query, query) : null
+    return km === null || !stopBefore ? null : p.mapFromStop(formatDistance(km), stopBefore.name)
+  }
+
   const visible = (library ?? [])
     .filter((place) => !query || place.name.toLowerCase().includes(query.toLowerCase()))
     .filter((place) =>
@@ -827,7 +840,7 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
     )
     .sort((a, b) =>
       nearest && stopBefore
-        ? (distanceKm(stopBefore.query, a.mapQuery) ?? Infinity) - (distanceKm(stopBefore.query, b.mapQuery) ?? Infinity)
+        ? (distanceKm(stopBefore.query, a.mapQuery) ?? 1e9) - (distanceKm(stopBefore.query, b.mapQuery) ?? 1e9)
         : 0,
     )
     .slice(0, 80)
@@ -849,18 +862,6 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
       [...ticked.keys()].filter((id) => !existingIds.has(id)).length
     : row?.lineIds.length ?? 0
   const delta = lineCount - (row?.lineIds.length ?? 0)
-  const rowIndex = row ? rows.findIndex((r) => r.key === row.key) : -1
-
-  // Inline map (meeting notes, Dec 10): where this place is, and how far from the day's stop
-  // before it (lunch near the Vatican after the Vatican tour). A new row counts as the last.
-  const stopBefore = previousStop(rows, rowIndex >= 0 ? rowIndex : rows.length)
-  const [preview, setPreview] = useState<{ name: string; query: string } | null>(null)
-  const [nearest, setNearest] = useState(false)
-  const ownStop = first?.mapQuery ? { name: first.activityName ?? lineLabel(first), query: first.mapQuery } : null
-  const awayFromStop = (query: string | null | undefined) => {
-    const km = stopBefore ? distanceKm(stopBefore.query, query) : null
-    return km === null || !stopBefore ? null : p.mapFromStop(formatDistance(km), stopBefore.name)
-  }
 
   function moveWithinDay(by: -1 | 1) {
     if (rowIndex < 0) return
