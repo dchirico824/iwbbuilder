@@ -107,27 +107,30 @@ describe('setBookingNote', () => {
   })
 })
 
-describe('getBookingDetails (My Work pre-load)', () => {
-  it('loads any number of drawers in a fixed number of queries', async () => {
-    const { getBookingDetails } = await import('./bookings')
+describe('getBookingDetails', () => {
+  it('loads many drawers in three Salesforce calls, not one or two per drawer', async () => {
     const queries: string[] = []
-    const rows = Array.from({ length: 60 }, (_, i) => ({
-      Id: `a1r${String(i).padStart(15, '0')}`,
-      Booking_Stage__c: i === 0 ? 'Paused' : 'Research',
-      RecordType: { Name: i % 2 ? 'Excursion' : 'Accommodation' },
-    }))
+    const line = (i: number, stage: string, type: string) => ({
+      Id: `a1r00000000000${String(i).padStart(4, '0')}`,
+      Name: `L-${i}`,
+      Booking_Stage__c: stage,
+      RecordType: { Name: type },
+    })
+    const lines = Array.from({ length: 62 }, (_, i) => line(i, i % 9 === 0 ? 'On Hold' : 'Book', i % 2 ? 'Rail' : 'Accommodation'))
     const client = {
-      async soql(query: string) {
+      async soql<T>(query: string): Promise<T[]> {
         queries.push(query)
-        if (query.includes('IWB_Book_By_Rule__mdt')) return [{ Component_Type__c: 'Excursion', Rule_Label__c: '30 days before' }]
-        if (query.includes('__History')) return []
-        return rows
+        if (query.includes('IWB_Book_By_Rule__mdt')) return [{ Component_Type__c: 'Rail', Rule_Label__c: 'Trains: 60 days' }] as T[]
+        if (query.includes('__History')) return [{ ParentId: lines[0].Id, OldValue: 'Confirm' }] as T[]
+        return lines as T[]
       },
-    } as unknown as import('./client').SalesforceClient
-    const details = await getBookingDetails(client, rows.map((r) => r.Id))
-    expect(details).toHaveLength(60)
-    expect(details[1].bookByRule).toBe('30 days before')
-    expect(details[0].bookByRule).toBeNull()
-    expect(queries.length).toBeLessThanOrEqual(3)
+    } as unknown as SalesforceClient
+    const { getBookingDetails } = await import('./bookings')
+    const details = await getBookingDetails(client, lines.map((l) => l.Id))
+    expect(queries).toHaveLength(3)
+    expect(details).toHaveLength(62)
+    expect(details[1].bookByRule).toBe('Trains: 60 days')
+    expect(details[0].pausedFrom).toBe('Confirm')
+    expect(details[2].pausedFrom).toBeNull()
   })
 })

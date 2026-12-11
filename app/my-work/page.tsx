@@ -44,9 +44,10 @@ export default async function MyWorkPage() {
   }
 
   // Pre-load the first drawers so opening one is instant; the rest load on click
-  // (loadBookingDetail). Three queries for all of them, whatever the number (Cloudflare allows
-  // 50 subrequests per request).
-  const visible = [...bookings, ...research].slice(0, 60)
+  // (loadBookingDetail). Capped to stay under Cloudflare's 50 subrequests per request.
+  // Three calls for all of them (getBookingDetails), not one per drawer: a long queue used to
+  // run past the 50-subrequest limit.
+  const visible = [...bookings, ...research].slice(0, 200)
   const details: Record<string, BookingDetail> = {}
   for (const detail of await getBookingDetails(client, visible.map((b) => b.id))) details[detail.id] = detail
 

@@ -131,59 +131,57 @@ export async function getBookingDetail(
 }
 
 /**
- * Many drawers at once in a fixed number of queries (the lines, their Book by rules, and the
- * pause history when one is paused), whatever the number of lines. My Work pre-loads its first
- * drawers this way: one query per drawer went past Cloudflare's 50 subrequests per request once a
- * booker had 25+ lines (Dec 11 2026, "Application error" on My tasks).
+ * Several drawers at once, in at most three Salesforce calls however many lines (the lines, their
+ * Book by rules, and stage history for paused ones). My tasks preloads drawers this way: one
+ * call per drawer ran a long queue past Cloudflare's 50-subrequest limit (Dec 11 2026, a 62-line
+ * queue made 83 calls and the page failed).
  */
 export async function getBookingDetails(client: SalesforceClient, bookingIds: readonly string[]): Promise<BookingDetail[]> {
-  const ids = [...new Set(bookingIds)]
+  const ids = [...new Set(bookingIds)].filter(Boolean)
   if (ids.length === 0) return []
   const rows: Array<Record<string, unknown>> = []
+  // SOQL text stays well under its limit at 200 Ids a query.
   for (let start = 0; start < ids.length; start += 200) {
+    const chunk = ids.slice(start, start + 200)
     rows.push(
       ...(await client.soql<Record<string, unknown>>(
-        `SELECT ${DETAIL_FIELDS}
-     FROM ${SUPPLIER_BOOKING}
-     WHERE Id IN (${ids.slice(start, start + 200).map(soqlString).join(',')})`,
+        `SELECT ${DETAIL_FIELDS} FROM ${SUPPLIER_BOOKING} WHERE Id IN (${chunk.map(soqlString).join(',')})`,
       )),
     )
   }
-  const recordTypeOf = (row: Record<string, unknown>) => (row['RecordType'] as { Name?: string } | null)?.Name ?? null
+  if (rows.length === 0) return []
+  const recordTypes = [...new Set(rows.map((row) => (row['RecordType'] as { Name?: string } | null)?.Name).filter(Boolean))] as string[]
   const paused = rows.filter((row) => isPause((row.Booking_Stage__c as string) ?? null)).map((row) => row.Id as string)
-  const recordTypes = [...new Set(rows.map(recordTypeOf).filter((name): name is string => Boolean(name)))]
-  const [pausedFrom, rules] = await Promise.all([
-    loadPausedFrom(client, paused),
+  const [rules, pausedAt] = await Promise.all([
     // The Book by rule behind the due date (IWB_Book_By_Rule__mdt), shown read-only in the drawer.
-    recordTypes.length > 0
+    recordTypes.length
       ? client.soql<{ Component_Type__c: string; Rule_Label__c: string | null }>(
           `SELECT Component_Type__c, Rule_Label__c FROM IWB_Book_By_Rule__mdt WHERE Component_Type__c IN (${recordTypes.map(soqlString).join(',')})`,
         )
       : Promise.resolve([]),
+    loadPausedFrom(client, paused),
   ])
-  const ruleOf = new Map<string, string | null>()
-  for (const rule of rules) if (!ruleOf.has(rule.Component_Type__c)) ruleOf.set(rule.Component_Type__c, rule.Rule_Label__c)
+  const ruleFor = new Map<string, string | null>()
+  for (const rule of rules) if (!ruleFor.has(rule.Component_Type__c)) ruleFor.set(rule.Component_Type__c, rule.Rule_Label__c)
   const byId = new Map(rows.map((row) => [row.Id as string, row]))
-  return bookingIds
-    .map((id) => byId.get(id) ?? [...byId.values()].find((row) => (row.Id as string).slice(0, 15) === id.slice(0, 15)))
-    .filter((row): row is Record<string, unknown> => Boolean(row))
-    .map((row) => toDetail(row, pausedFrom[row.Id as string] ?? null, ruleOf.get(recordTypeOf(row) ?? '') ?? null))
+  return ids.map((id) => byId.get(id)).filter(Boolean).map((row) => toDetail(row!, ruleFor, pausedAt))
 }
 
-function toDetail(row: Record<string, unknown>, pausedFrom: string | null, bookByRule: string | null): BookingDetail {
+function toDetail(row: Record<string, unknown>, ruleFor: Map<string, string | null>, pausedAt: Record<string, string>): BookingDetail {
   const recordType = (row['RecordType'] as { Name?: string } | null)?.Name ?? null
   const whereToGo = row['sugati__SB_Where_to_go__r'] as { Name?: string } | null
   const supplier = row['sugati__SB_Supplier__r'] as Record<string, string | null> | null
+  const summary = toSummary(row)
   return {
-    ...toSummary(row),
-    pausedFrom: isPause((row.Booking_Stage__c as string) ?? null) ? pausedFrom : null,
+    ...summary,
+    pausedFrom: isPause(summary.stage) ? (pausedAt[summary.id] ?? null) : null,
     note: (row.Booking_Note__c as string) ?? null,
     supplierContact: (row.Supplier_Contact_Details__c as string) ?? null,
     finalDetails: (row.Final_Details_Draft__c as string) ?? null,
     toDate: (row.sugati__SB_To_Date__c as string) ?? null,
     assigneeId: (row.Booking_Assignee__c as string) ?? null,
     whereToGoName: whereToGo?.Name ?? null,
-    bookByRule,
+    bookByRule: recordType ? (ruleFor.get(recordType) ?? null) : null,
     recordType,
     reservationRef: (row.sugati__SB_Reservation_Ref__c as string) ?? null,
     reservationConfirmed: (row.sugati__SB_Reservation_Confirmed__c as string) ?? null,
