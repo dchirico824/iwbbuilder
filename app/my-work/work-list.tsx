@@ -6,11 +6,13 @@ import type { BookingDetail, BookingSummary, DrawerTraveller } from '@/lib/sales
 import type { BookerOption } from '@/lib/team-load'
 import { groupByBucket } from '@/lib/work-buckets'
 import { STATUS_CLASS, statusColour } from '@/lib/status-colour'
-import { WORK_FILTERS, componentIcon, ownerOptions, isTbdSupplier, matchesFilter, stageNumber, workStats, type WorkFilter } from '@/lib/my-work'
+import { WORK_FILTERS, pauseTone, componentIcon, ownerOptions, isTbdSupplier, matchesFilter, stageNumber, workStats, type WorkFilter } from '@/lib/my-work'
 import { combineWork, combinedStats, groupMatches, taskMatches, type LineGroup } from '@/lib/combined-work'
 import { byTrip, type TripHead } from '@/lib/by-trip'
 import type { AppTask } from '@/lib/tasks'
 import { AddTaskButton, TaskItem } from '@/components/tasks'
+import { PauseLabel } from '@/components/pause-label'
+import { bucketFor } from '@/lib/work-buckets'
 import { flagsForLine, type RaisedTravelerFlag } from '@/lib/traveler-flags'
 import { TravelerFlagRow } from '@/components/traveler-flag-row'
 import { ComponentIconTile } from '@/components/component-icon'
@@ -74,6 +76,25 @@ export function WorkList({
   const [trip, setTrip] = useState<string>('')
   const [owner, setOwner] = useState<string>(initialOwner)
   const [loaded, setLoaded] = useState<Record<string, BookingDetail>>({})
+  /**
+   * Tasks under a line are folded by default (Peter, Dec 11 2026), with a "▸ 2 tasks" marker that
+   * turns red when one is overdue. Open lines are remembered while on the page.
+   */
+  const [openLines, setOpenLines] = useState<Set<string>>(new Set())
+  const [allOpen, setAllOpen] = useState(false)
+  const isOpen = (id: string) => allOpen !== openLines.has(id)
+  const toggleTasks = (id: string) =>
+    setOpenLines((current) => {
+      const next = new Set(current)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  const setAll = (open: boolean) => {
+    setAllOpen(open)
+    setOpenLines(new Set())
+  }
+  const overdueCount = (list: readonly { dueDate: string | null }[]) => list.filter((task) => bucketFor(task.dueDate, new Date()) === 'overdue').length
   /** By due date (buckets) or By trip (client projects with categories); remembered per browser. */
   const [view, setViewState] = useState<'due' | 'trip'>('due')
   useEffect(() => {
@@ -148,11 +169,15 @@ export function WorkList({
                     >
                       <span
                         title={booking.stage ?? ''}
-                        className={`w-9 shrink-0 rounded-md py-1 text-center text-[11px] font-bold ${
-                          step ? 'bg-iwb-sand text-iwb-green' : 'bg-amber-100 text-amber-800'
+                        className={`w-9 shrink-0 rounded-md py-1 text-center font-bold ${
+                          step
+                            ? 'bg-iwb-sand text-[11px] text-iwb-green'
+                            : pauseTone(booking.stage) === 'modify'
+                              ? 'bg-purple-100 text-sm text-purple-800'
+                              : 'bg-amber-100 text-sm text-amber-900'
                         }`}
                       >
-                        {step ?? '‖'}
+                        {step ?? '⏸'}
                       </span>
                       <ComponentIconTile kind={componentIcon(booking.componentType)} label={booking.componentType} />
                       <span className="min-w-0 flex-1">
@@ -163,10 +188,11 @@ export function WorkList({
                         )}
                         <span className="block truncate text-[15px] font-bold text-iwb-green">{booking.taskTitle ?? booking.name}</span>
                         <span className="flex flex-wrap items-center gap-x-2 text-xs text-iwb-charcoal/70">
-                          <span>
-                            {booking.stage}
-                            {booking.pausedFrom && <span className="text-amber-800"> · {w.fromStage(booking.pausedFrom)}</span>}
-                          </span>
+                          {pauseTone(booking.stage) ? (
+                            <PauseLabel stage={booking.stage} from={booking.pausedFrom} fromText={w.fromStage} />
+                          ) : (
+                            <span>{booking.stage}</span>
+                          )}
                           {booking.assigneeName && (
                             <span className={showOwner ? 'font-semibold text-iwb-green' : ''}>· {t.tasks.forWhom(booking.assigneeName)}</span>
                           )}
@@ -192,7 +218,18 @@ export function WorkList({
                       )}
                     </button>
                     {group?.context && <p className="-mt-1 pb-1 pl-[3.25rem] text-xs text-iwb-charcoal/60">{t.tasks.notYourLine}</p>}
-                    {group?.tasks.map((task) => (
+                    {group && group.tasks.length > 0 && (
+                      <button
+                        type="button"
+                        aria-expanded={isOpen(booking.id)}
+                        onClick={() => toggleTasks(booking.id)}
+                        className={`mb-1.5 ml-[3.25rem] text-xs font-semibold hover:underline ${overdueCount(group.tasks) ? 'text-red-700' : 'text-iwb-green'}`}
+                      >
+                        {isOpen(booking.id) ? '▾' : '▸'} {w.nestedTasks(group.tasks.length)}
+                        {overdueCount(group.tasks) > 0 && ` · ${w.overdueCount(overdueCount(group.tasks))}`}
+                      </button>
+                    )}
+                    {group && isOpen(booking.id) && group.tasks.map((task) => (
                       <TaskItem key={task.id} task={task} showOwner nested head={booking.tripId ? tripHeads[booking.tripId] : undefined} />
                     ))}
                   </li>
@@ -256,6 +293,11 @@ export function WorkList({
                 </label>
               )}
               {withTasks && <AddTaskButton related={[{ id: null, label: t.tasks.relatedNone }]} className="order-last ml-auto" />}
+              {withTasks && (
+                <button type="button" onClick={() => setAll(!allOpen)} className="order-last min-h-9 rounded-full border border-iwb-sand bg-white px-3 text-sm hover:border-iwb-apricot">
+                  {allOpen ? w.collapseAll : w.expandAll}
+                </button>
+              )}
               {withTasks && (
                 <span role="group" aria-label={w.viewLabel} className="order-last flex overflow-hidden rounded-full border border-iwb-sand text-sm">
                   {(['due', 'trip'] as const).map((value) => (

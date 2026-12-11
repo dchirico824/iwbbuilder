@@ -80,6 +80,12 @@ export function showsPayments(stage: string | null, pausedAt: string | null = nu
   return at >= MAIN_STAGES.indexOf('Pay Deposit')
 }
 
+/** How a paused line is coloured: Modify purple, the waiting states and On Hold amber. */
+export function pauseTone(stage: string | null): 'modify' | 'waiting' | null {
+  if (stage === 'Modify') return 'modify'
+  return isPause(stage) ? 'waiting' : null
+}
+
 /** Waiting on Client / Partner, On Hold, Modify. */
 export function isPause(stage: string | null): boolean {
   return (SIDE_STAGES as readonly string[]).includes(stage ?? '')

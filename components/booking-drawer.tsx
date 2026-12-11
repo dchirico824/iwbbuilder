@@ -7,6 +7,7 @@ import { createPortal } from 'react-dom'
 
 import { useWorking } from '@/components/working'
 import { BookingFiles } from '@/components/booking-files'
+import { PauseLabel } from '@/components/pause-label'
 import { ReassignLine } from '@/components/reassign'
 import { RelatedTasks } from '@/components/tasks'
 import type { BookerOption } from '@/lib/team-load'
@@ -205,6 +206,7 @@ export function BookingDrawer({
         <span className="flex items-center gap-2">
           <ComponentIconTile kind={componentIcon(current.componentType)} label={current.componentType} large />
           <span className="rounded bg-iwb-sand px-1.5 text-[11px] font-semibold text-iwb-green">{current.componentType}</span>
+          <PauseLabel stage={current.stage} from={current.pausedFrom} fromText={w.fromStage} />
           <TravelerFlagRow flags={flags} labels />
         </span>
         <span className="flex items-center gap-1">
