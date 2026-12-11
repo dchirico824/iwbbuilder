@@ -12,7 +12,7 @@
 
 import { decodeEntities } from './html-text'
 import { deriveSegments, type LayoutLine } from './build-layout'
-import type { LineTransport } from './line-transport'
+import { missingEnds, needsFromTo, type LineTransport, type MissingEnd } from './line-transport'
 
 export interface DayLine extends LayoutLine {
   recordTypeId: string
@@ -277,7 +277,13 @@ export function buildRows(dayLines: readonly DayLine[], context: DayContext): Ro
 }
 
 export function rowNeedsAttention(row: Row): boolean {
-  return row.status.kind === 'tbd' || row.status.kind === 'needsGlutenFree'
+  return row.status.kind === 'tbd' || row.status.kind === 'needsGlutenFree' || rowMissingEnds(row) !== null
+}
+
+/** A train, transfer or ferry row with no From or To: see missingEnds. */
+export function rowMissingEnds(row: Row): MissingEnd | null {
+  const line = row.included ?? row.lines[0]
+  return line && needsFromTo(line.recordTypeName) ? missingEnds(line.transport) : null
 }
 
 export interface DaySummary {

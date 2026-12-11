@@ -20,6 +20,7 @@ import {
   type DayLine,
   type Row,
   type RowKind,
+  rowMissingEnds,
 } from '@/lib/day-view'
 import type { LibraryPlace } from '@/lib/salesforce/day-lines'
 import type { SupplierOption } from '@/lib/salesforce/suppliers'
@@ -29,6 +30,8 @@ import {
   checkTransport,
   describeTransport,
   isFlight,
+  missingEnds,
+  needsFromTo,
   type PlaceRef,
   type TransportChange,
   type TransportPlace,
@@ -484,6 +487,11 @@ export function DayView({ tripId, lines, departureDate, glutenFree, travelerFlag
                     {rowWhen(row, summary?.date ?? null, locale) && (
                       <span className="block text-xs font-semibold text-iwb-green/80">{rowWhen(row, summary?.date ?? null, locale)}</span>
                     )}
+                    {rowMissingEnds(row) && (
+                      <span className="mt-0.5 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900" role="note">
+                        ⚠ {t.missingEnds[rowMissingEnds(row)!]}
+                      </span>
+                    )}
                     {describeTransport(row.lines[0]?.transport ?? null, t.ref) && (
                       <span className="block truncate text-xs text-iwb-charcoal/80">{describeTransport(row.lines[0]?.transport ?? null, t.ref)}</span>
                     )}
@@ -776,6 +784,8 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
     for (const key of textKeys) if (travel[key].trim() !== (transport[key] ?? '')) transportChange[key] = travel[key]
   }
   const transportChanged = Object.keys(transportChange).length > 0
+  // The From/To as the panel now has it (picks not yet applied count), for the warning.
+  const stillMissing = transport && needsFromTo(first?.recordTypeName ?? '') ? missingEnds({ ...transport, fromStation, toStation, toCity, fromHotel, toHotel }) : null
   const transportProblem = checkTransport(transportChange)
   const [carrierList, setCarrierList] = useState<string[]>([])
   useEffect(() => {
@@ -1568,6 +1578,11 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
                 </label>
               )}
             </div>
+            {stillMissing && (
+              <p role="note" className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                ⚠ {t.missingEnds[stillMissing]} · {p.missingEndsHint}
+              </p>
+            )}
             {transportProblem ? (
               <p role="alert" className="text-xs text-red-700">{p.transportErrors[transportProblem]}</p>
             ) : (

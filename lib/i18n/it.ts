@@ -298,6 +298,7 @@ export const it: Strings = {
       research: 'Ricerca',
       note: 'Nota',
     },
+    missingEnds: { from: 'Manca il Da', to: 'Manca l’A', both: 'Mancano Da e A' },
     alternatives: 'Alternative',
     internalNote: 'Interna',
     ref: 'Rif.',
@@ -357,6 +358,7 @@ export const it: Strings = {
       departureTerminal: 'Terminal di partenza',
       arrivalTerminal: 'Terminal di arrivo',
       bookingRef: 'Codice prenotazione',
+      missingEndsHint: 'Scegli stazione, aeroporto o hotel su ogni lato, così cliente e team prenotazioni vedono da dove e per dove.',
       transportHint: 'Il Da e A che mostra il planner di Sugati. Salvato su ogni opzione di questa riga.',
       transportErrors: {
         badCheckIn: 'Usa un orario come 07:45.',

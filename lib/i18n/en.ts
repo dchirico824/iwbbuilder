@@ -294,6 +294,7 @@ export const en = {
       research: 'Research',
       note: 'Note',
     },
+    missingEnds: { from: 'No From', to: 'No To', both: 'No From or To' },
     alternatives: 'Alternatives',
     internalNote: 'Internal',
     ref: 'Ref',
@@ -353,6 +354,7 @@ export const en = {
       departureTerminal: 'Departure terminal',
       arrivalTerminal: 'Arrival terminal',
       bookingRef: 'Booking ref',
+      missingEndsHint: 'Pick the station, airport or hotel on each side so the client and the booking team see where it goes from and to.',
       transportHint: 'What the Sugati planner shows as From and To. Saved to every option of this line.',
       transportErrors: {
         badCheckIn: 'Use a time like 07:45.',

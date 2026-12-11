@@ -439,6 +439,14 @@ Newark (EWR) · United Airlines UA19". Code: `lib/line-transport.ts` (tested), `
   ("Malpensa (MXP)" and "Milan Malpensa (MXP)"); the picker lists both, with the IATA code.
 - Also: Apply no longer re-saves a line's client title/text unless it was edited (re-saving turned its HTML
   into plain paragraphs), so editing transport or notes can't change the client's text.
+### From/To warning (Dec 11 2026)
+
+Trains, transfers and ferries (`FROM_TO_TYPES`; not flights, often client-booked, nor car hire)
+warn when an end is missing: an amber "No From" / "No To" / "No From or To" chip on the day row, the
+day counts as needing attention, and the panel repeats it (live, as stations are picked) above the
+Apply button. From counts as set with a hotel or a station / airport; the city Sugati shows on its
+own does not. To counts as set with a hotel, station / airport or city. A warning, never a block.
+
 ## Derek's review items (Dec 10 2026)
 
 - **My Work trip filter:** a Trip picker beside the status chips; the stat cards follow it. Drawers past the first 35 rows load on click (`loadBookingDetail`), so long queues stay within Cloudflare's subrequest limit.

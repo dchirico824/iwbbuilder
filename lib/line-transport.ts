@@ -140,6 +140,36 @@ export function describeTransport(transport: LineTransport | null, refLabel = 'R
   return parts.join(' · ')
 }
 
+export type MissingEnd = 'from' | 'to' | 'both'
+
+/**
+ * Trains, transfers and ferries: the lines the From/To warning is for (Peter, Dec 11 2026).
+ * Flights are often booked by the client and car hire is a pickup, so they are left out.
+ */
+export const FROM_TO_TYPES = [
+  'Rail',
+  'Ferry',
+  'Private Road Transfer',
+  'Transfer',
+  'Private Speed Boat Transfer',
+  'Private Transfer with Excursion',
+] as const
+
+export const needsFromTo = (recordTypeName: string) => (FROM_TO_TYPES as readonly string[]).includes(recordTypeName)
+
+/**
+ * Which end of a journey is not set (meeting notes, Dec 11 2026: transfers and trains reached the
+ * itinerary with no From or To). From counts as set with a hotel or a station / airport: the city
+ * Sugati falls back to on its own says nothing about where the car or train leaves from. To counts
+ * as set with a hotel, a station / airport or a city. Null when both are set.
+ */
+export function missingEnds(transport: LineTransport | null): MissingEnd | null {
+  if (!transport) return null
+  const from = Boolean(transport.fromHotel || transport.fromStation)
+  const to = Boolean(transport.toHotel || transport.toStation || transport.toCity)
+  return from && to ? null : !from && !to ? 'both' : !from ? 'from' : 'to'
+}
+
 /** The fields to read with a line (the query in lib/salesforce/day-lines.ts). */
 export const TRANSPORT_SOQL = `sugati__S_SB_From_Place_Location__c, sugati__S_SB_To_Place_Location__c,
        sugati__SB_Departure_Airport_l__c, sugati__SB_Departure_Airport_l__r.Name,
