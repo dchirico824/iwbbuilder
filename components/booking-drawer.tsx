@@ -8,7 +8,7 @@ import { useWorking } from '@/components/working'
 import { BookingFiles } from '@/components/booking-files'
 
 import type { BookingDetail, BookingStage, DrawerTraveller } from '@/lib/salesforce/booking-types'
-import { formatDob, missingDobs } from '@/lib/drawer-travellers'
+import { TOUR_TYPES, formatDob, missingDobs } from '@/lib/drawer-travellers'
 import { stripHtml } from '@/lib/html-text'
 import { SIDE_STAGES, componentIcon, isTbdSupplier, stepper } from '@/lib/my-work'
 import { ComponentIconTile } from '@/components/component-icon'
@@ -210,6 +210,10 @@ export function BookingDrawer({
         ) : (
           <>
             {missing > 0 && <p className="mt-1 text-xs font-semibold text-red-700">{c.missingDobs(missing)}</p>}
+            {missing > 0 && TOUR_TYPES.includes(current.recordType ?? '') && (
+              // Tours are never blocked for DOBs (Peter, Dec 11 2026): a reminder only.
+              <p className="mt-1 rounded-xl bg-amber-50 px-3 py-2 text-amber-900">{c.tourDobNote}</p>
+            )}
             <ul className="mt-1 divide-y divide-iwb-sand/60">
               {travellers.map((person) => (
                 <li key={person.id} className="py-1.5">
