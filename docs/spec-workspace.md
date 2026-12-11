@@ -22,7 +22,8 @@ trips". Deferred trips show only with the Deferred filter. Destinations are the 
 ## Views
 
 - **Daily Focus**: numbered actions in three groups (Needs attention, Coming up soon, Ready to move forward), and
-  "My Trips" with a 7-step progress bar.
+  "My Trips" with a 7-step progress bar. Each group header is a toggle with the group's count; only
+  Needs attention starts open (or the first group with trips, when nothing needs attention). Dec 11 2026, Peter.
 - **Journey**: one row per trip with the stage stepper, "Stage n of 7", the suggested action and its reason.
 - **Portfolio**: photo cards and the "Our Italy" map with destination chips that set the search.
 - Search (name, destinations, context), stage filter, sort (needs attention first, departure, name, stage),

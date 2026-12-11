@@ -412,6 +412,20 @@ function FocusView({ trips, fallback, onOpen }: { trips: WorkspaceTrip[]; fallba
   const all = useStrings()
   const locale = useLocale()
   const t = all.workspace
+  // Dec 11 2026 (Peter): only "Needs attention" starts open; the other groups are collapsed
+  // with a count. When nothing needs attention, the first group that has trips opens instead.
+  const [openGroups, setOpenGroups] = useState<Set<WorkGroup>>(() => {
+    const first = GROUPS.find((g) => trips.some((trip) => trip.priority.group === g))
+    return new Set<WorkGroup>(first ? [first] : ['attention'])
+  })
+  function toggle(group: WorkGroup) {
+    setOpenGroups((prev) => {
+      const next = new Set(prev)
+      if (next.has(group)) next.delete(group)
+      else next.add(group)
+      return next
+    })
+  }
   let n = 0
   return (
     <div className="grid grid-cols-[1.55fr_1fr] items-start gap-6 max-[800px]:grid-cols-1">
@@ -425,12 +439,26 @@ function FocusView({ trips, fallback, onOpen }: { trips: WorkspaceTrip[]; fallba
         </div>
         {GROUPS.map((group) => {
           const items = trips.filter((trip) => trip.priority.group === group)
+          const start = n
+          n += items.length
           if (items.length === 0) return null
+          const isOpen = openGroups.has(group)
           return (
             <div key={group}>
-              <div className="bg-iwb-band px-[22px] py-3 text-[10px] font-bold uppercase tracking-[1.6px] text-iwb-green">{t.groups[group]}</div>
-              {items.map((trip) => {
-                const index = n++
+              <button
+                type="button"
+                onClick={() => toggle(group)}
+                aria-expanded={isOpen}
+                aria-controls={`focus-group-${group}`}
+                className="flex w-full items-center gap-2 bg-iwb-band px-[22px] py-3 text-left text-[10px] font-bold uppercase tracking-[1.6px] text-iwb-green hover:bg-[#e8dccb] focus-ring"
+              >
+                <span aria-hidden className={`inline-block w-3 text-[11px] transition-transform ${isOpen ? 'rotate-90' : ''}`}>›</span>
+                <span>{t.groups[group]}</span>
+                <span className="rounded-full bg-iwb-paper px-2 py-[1px] text-[11px] tracking-normal">{items.length}</span>
+              </button>
+              {isOpen && <div id={`focus-group-${group}`}>
+              {items.map((trip, i) => {
+                const index = start + i
                 const { title, reason } = describeAction(trip.priority.action, all, locale)
                 return (
                   <div key={trip.id} className="grid grid-cols-[40px_1fr_auto] items-center gap-3 border-b border-iwb-sand px-[22px] py-[17px] last:border-b-0">
@@ -456,6 +484,7 @@ function FocusView({ trips, fallback, onOpen }: { trips: WorkspaceTrip[]; fallba
                   </div>
                 )
               })}
+              </div>}
             </div>
           )
         })}
