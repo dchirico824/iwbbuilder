@@ -87,6 +87,7 @@ export async function getSession(): Promise<AppSession> {
     }
   } catch (error) {
     // invalid_app_access = authenticated with Google, but no permission set in Salesforce.
+    if (error instanceof SfAuthError) console.warn(`[auth] Salesforce session failed: ${error.code}`)
     if (error instanceof SfAuthError) redirect(`/login?error=${encodeURIComponent(error.code)}`)
     throw error
   }

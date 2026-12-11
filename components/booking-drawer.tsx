@@ -1,144 +1,496 @@
 'use client'
+import type { RaisedTravelerFlag } from '@/lib/traveler-flags'
+import { TravelerFlagRow } from '@/components/traveler-flag-row'
 
-import { useState, useTransition } from 'react'
+import { useState } from 'react'
 
-import { BOOKING_STAGES, type BookingDetail, type BookingStage } from '@/lib/salesforce/booking-types'
-import { strings } from '@/lib/i18n'
-import { moveStage, saveNote } from '@/app/my-work/actions'
+import { useWorking } from '@/components/working'
+import { BookingFiles } from '@/components/booking-files'
+import { ReassignLine } from '@/components/reassign'
+import type { BookerOption } from '@/lib/team-load'
+
+import type { BookingDetail, BookingStage, DrawerTraveller } from '@/lib/salesforce/booking-types'
+import { TOUR_TYPES, formatDob, missingDobs } from '@/lib/drawer-travellers'
+import { stripHtml } from '@/lib/html-text'
+import { RESUME_FALLBACK, SIDE_STAGES, componentIcon, isPause, isTbdSupplier, stepper } from '@/lib/my-work'
+import { ComponentIconTile } from '@/components/component-icon'
+import { useLocale, useStrings } from '@/lib/i18n/client'
+import { intlLocale } from '@/lib/i18n'
+import { allergiesChecked, isRestaurant, showsTickets, voucherUrl } from '@/lib/booking-confirm'
+import { checkAllergies, markConfirmed, modify, moveStage, resume, saveConfirmation, saveNote, type DrawerResult } from '@/app/my-work/actions'
 
 /**
- * The booking drawer: where a booker moves a line through its stages.
+ * The booking drawer: where a booker moves a line through its stages. A side panel beside
+ * the queue, after the task app prototype: the facts, a TBD / research note when relevant,
+ * the booking path as a stepper (click a step to move there), the pause states, the note.
  *
  * The due date is shown but never edited. `IWB_Booking_Stage_Due_Date` recomputes it from
  * the stage on save, so after a stage change this takes the re-read record the server
- * action returns rather than updating optimistically — the whole point of phase 2b is that
- * the booker sees the rule's answer, not the app's guess.
+ * action returns rather than updating optimistically — the booker sees the rule's answer,
+ * not the app's guess.
  */
 export function BookingDrawer({
   booking,
   onClose,
+  flags = [],
+  travellers = [],
+  reassignOptions,
 }: {
   booking: BookingDetail
   onClose: () => void
+  /** Traveller flags that matter for this line (already filtered by its type). */
+  flags?: readonly RaisedTravelerFlag[]
+  /** Everyone on the trip, with dates of birth and needs (trip context). */
+  travellers?: readonly DrawerTraveller[]
+  /** Roles that can reassign (liaison, owners) get an "Assigned to" picker. */
+  reassignOptions?: readonly BookerOption[]
 }) {
-  const t = strings()
+  const t = useStrings()
+  const locale = useLocale()
+  const w = t.work
+  const b = t.booking
   const [current, setCurrent] = useState(booking)
   const [note, setNote] = useState(booking.note ?? '')
+  const [confirm, setConfirm] = useState({ reservationRef: booking.reservationRef ?? '', ticketNo: booking.ticketNo ?? '', pnr: booking.pnr ?? '' })
   const [error, setError] = useState<string | null>(null)
-  const [pending, startTransition] = useTransition()
+  /** A completion check that refused a stage move: shown in the drawer until the next save. */
+  const [blocked, setBlocked] = useState<string | null>(null)
+  /** Moving to Modify asks what changed first (it goes in the note and the owner's Task). */
+  const [modifying, setModifying] = useState(false)
+  const [whatChanged, setWhatChanged] = useState('')
+  const working = useWorking()
+  const pending = working.busy
 
-  function changeStage(stage: BookingStage) {
+  /** Run a save; on success take the re-read record, on refusal show Salesforce's reason. */
+  function save(label: string, action: () => Promise<DrawerResult>, onRefused: (message: string) => void = setError) {
     setError(null)
-    startTransition(async () => {
+    setBlocked(null)
+    void working.run(label, async () => {
       try {
-        const updated = await moveStage(current.id, stage)
-        if (updated) setCurrent(updated)
+        const result = await action()
+        if (!result.ok) {
+          onRefused(result.error)
+          working.toast(result.error, 'error')
+          return
+        }
+        if (result.detail) {
+          setCurrent(result.detail)
+          setNote(result.detail.note ?? '')
+        }
+        working.toast(t.working.saved)
       } catch {
         setError(t.errors.saveFailed)
+        working.toast(t.errors.saveFailed, 'error')
       }
     })
   }
+
+  function changeStage(stage: BookingStage) {
+    if (stage === current.stage) return
+    if (stage === 'Modify') {
+      setModifying(true)
+      return
+    }
+    save(t.working.updatingStage, () => moveStage(current.id, stage), setBlocked)
+  }
+
+  function submitModify() {
+    if (!whatChanged.trim()) return
+    save(t.working.updatingStage, () => modify(current.id, whatChanged).then((result) => {
+      if (result.ok) {
+        setModifying(false)
+        setWhatChanged('')
+      }
+      return result
+    }), setBlocked)
+  }
+
+  const paused = isPause(current.stage)
+  const resumeTo = current.pausedFrom ?? RESUME_FALLBACK
 
   function commitNote() {
     if (note === (current.note ?? '')) return
-    setError(null)
-    startTransition(async () => {
-      try {
-        await saveNote(current.id, note)
-        setCurrent({ ...current, note })
-      } catch {
-        setError(t.errors.saveFailed)
-      }
-    })
+    save(t.working.saving, () => saveNote(current.id, note))
   }
 
+  function commitConfirmation() {
+    const unchanged =
+      confirm.reservationRef.trim() === (current.reservationRef ?? '') &&
+      confirm.ticketNo.trim() === (current.ticketNo ?? '') &&
+      confirm.pnr.trim() === (current.pnr ?? '')
+    if (unchanged) return
+    save(t.working.saving, () => saveConfirmation(current.id, confirm))
+  }
+
+  const tickets = showsTickets(current.recordType)
+  const restaurant = isRestaurant(current.recordType)
+  const confirmedWhen = current.reservationConfirmed
+    ? new Date(current.reservationConfirmed).toLocaleString(intlLocale(locale), { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+    : null
+
+  const facts: Array<[string, string | null]> = [
+    [t.booking.stage, current.stage],
+    // At Book the date is the Book by date; the rule it came from shows beside it (read-only).
+    [
+      current.stage === 'Book' ? t.booking.bookBy : t.booking.dueDate,
+      pending
+        ? t.booking.saving
+        : (current.dueDate ?? t.booking.noDueDate) + (current.stage === 'Book' && current.bookByRule ? ` · ${current.bookByRule}` : ''),
+    ],
+    [t.booking.supplier, current.supplierName],
+    [t.booking.serviceDate, current.serviceDate],
+    [w.city, current.whereToGoName],
+    [t.booking.contact, current.supplierContact],
+  ]
+  const c = t.booking.context
+  const description = stripHtml(current.serviceDescription)
+  const missing = missingDobs(travellers)
+
   return (
-    <aside className="fixed inset-y-0 right-0 z-10 w-full max-w-md overflow-y-auto border-l border-stone-200 bg-white shadow-xl">
-      <header className="flex items-start justify-between border-b border-stone-200 p-4">
-        <div>
-          <h2 className="font-medium">{current.taskTitle ?? current.name}</h2>
-          <p className="text-sm text-stone-500">{current.tripName}</p>
-        </div>
-        <button onClick={onClose} className="text-stone-400 hover:text-stone-700" aria-label="Close">
+    <aside
+      aria-label={current.taskTitle ?? current.name}
+      className="flex w-full min-w-0 flex-[1_1_380px] flex-col gap-4 rounded-3xl border border-iwb-sand bg-white p-5 lg:sticky lg:top-4 lg:max-w-[520px]"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex items-center gap-2">
+          <ComponentIconTile kind={componentIcon(current.componentType)} label={current.componentType} large />
+          <span className="rounded bg-iwb-sand px-1.5 text-[11px] font-semibold text-iwb-green">{current.componentType}</span>
+          <TravelerFlagRow flags={flags} labels />
+        </span>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label={w.close}
+          className="flex h-11 w-11 items-center justify-center rounded-lg text-iwb-green hover:bg-iwb-canvas"
+        >
           ×
         </button>
-      </header>
+      </div>
 
-      <div className="space-y-5 p-4 text-sm">
-        <div>
-          <label htmlFor="stage" className="block text-xs font-medium uppercase tracking-wide text-stone-500">
-            {t.booking.stage}
-          </label>
-          <select
-            id="stage"
-            value={current.stage ?? ''}
-            disabled={pending}
-            onChange={(event) => changeStage(event.target.value as BookingStage)}
-            className="mt-1 w-full rounded border border-stone-300 px-2 py-1 disabled:opacity-50"
-          >
-            {BOOKING_STAGES.map((stage) => (
-              <option key={stage} value={stage}>
-                {stage}
-              </option>
-            ))}
-          </select>
-        </div>
+      <div>
+        <h2 className="font-display text-xl leading-tight text-iwb-green">{current.taskTitle ?? current.name}</h2>
+        <p className="mt-1 text-sm text-iwb-charcoal/70">
+          {current.tripName}
+          {current.tripId && (
+            <>
+              {' · '}
+              <a href={`/trips/${current.tripId}/bookings`} className="text-iwb-green underline underline-offset-2 hover:text-iwb-apricot">
+                {c.openTrip}
+              </a>
+            </>
+          )}
+        </p>
+      </div>
 
-        <div>
-          <span className="block text-xs font-medium uppercase tracking-wide text-stone-500">
-            {t.booking.dueDate}
-          </span>
-          <p className="mt-1">
-            {pending ? t.booking.saving : (current.dueDate ?? t.booking.noDueDate)}
-          </p>
-          <p className="text-xs text-stone-400">{t.booking.dueDateOwnedBySalesforce}</p>
-        </div>
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-sm">
+        {facts
+          .filter(([, value]) => value)
+          .map(([label, value]) => (
+            <div key={label}>
+              <dt className="text-[11px] uppercase tracking-wider text-iwb-charcoal/60">{label}</dt>
+              <dd className="mt-0.5 break-words font-medium">{value}</dd>
+            </div>
+          ))}
+      </dl>
+      <p className="-mt-2 text-xs text-iwb-charcoal/50">{t.booking.dueDateOwnedBySalesforce}</p>
 
-        <Field label={t.booking.supplier} value={current.supplierName} />
-        <Field label={t.booking.serviceDate} value={current.serviceDate} />
-        <Field label={t.booking.contact} value={current.supplierContact} />
-
-        <div>
-          <label htmlFor="note" className="block text-xs font-medium uppercase tracking-wide text-stone-500">
-            {t.booking.note}
-          </label>
-          <textarea
-            id="note"
-            value={note}
-            disabled={pending}
-            onChange={(event) => setNote(event.target.value)}
-            onBlur={commitNote}
-            placeholder={t.booking.notePlaceholder}
-            rows={3}
-            className="mt-1 w-full rounded border border-stone-300 px-2 py-1 disabled:opacity-50"
+      {reassignOptions && (
+        <label className="-mt-1 flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-[11px] uppercase tracking-wider text-iwb-charcoal/60">{t.reassign.assignTo}</span>
+          <ReassignLine
+            bookingId={current.id}
+            assigneeId={current.assigneeId}
+            options={reassignOptions}
+            onDone={(detail) => detail && setCurrent(detail)}
           />
-        </div>
+        </label>
+      )}
 
-        {current.finalDetails && (
-          <div>
-            <span className="block text-xs font-medium uppercase tracking-wide text-stone-500">
-              {t.booking.finalDetails}
-            </span>
-            {/* Authored by the IWB team in Salesforce, not user input. */}
-            <div
-              className="mt-1 text-stone-600"
-              dangerouslySetInnerHTML={{ __html: current.finalDetails }}
+      {(current.supplierEmail || current.supplierPhone) && (
+        <p className="-mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+          {current.supplierEmail && (
+            <a href={`mailto:${current.supplierEmail}`} className="text-iwb-green underline underline-offset-2 hover:text-iwb-apricot">
+              ✉ {current.supplierEmail}
+            </a>
+          )}
+          {current.supplierPhone && (
+            <a href={`tel:${current.supplierPhone.replace(/[^\d+]/g, '')}`} className="text-iwb-green underline underline-offset-2 hover:text-iwb-apricot">
+              ☎ {current.supplierPhone}
+            </a>
+          )}
+        </p>
+      )}
+
+      {(description || current.internalNotes) && (
+        <section aria-labelledby="line-text" className="space-y-2 text-sm">
+          <h3 id="line-text" className="text-xs font-semibold uppercase tracking-wider text-iwb-charcoal/70">{c.thisService}</h3>
+          {description && (
+            <div>
+              <span className="text-[11px] uppercase tracking-wider text-iwb-charcoal/60">{c.clientText}</span>
+              <p className="mt-0.5 whitespace-pre-line text-iwb-charcoal/90">{description}</p>
+            </div>
+          )}
+          {current.internalNotes && (
+            <div className="rounded-xl bg-iwb-canvas px-3 py-2">
+              <span className="text-[11px] uppercase tracking-wider text-iwb-charcoal/60">{c.builderNotes}</span>
+              <p className="mt-0.5 whitespace-pre-line">{current.internalNotes}</p>
+            </div>
+          )}
+        </section>
+      )}
+
+      <section aria-labelledby="travellers" className="text-sm">
+        <h3 id="travellers" className="text-xs font-semibold uppercase tracking-wider text-iwb-charcoal/70">
+          {c.travellers(travellers.length)}
+        </h3>
+        {travellers.length === 0 ? (
+          <p className="mt-1 rounded-xl bg-amber-50 px-3 py-2 text-amber-900">{c.noTravellers}</p>
+        ) : (
+          <>
+            {missing > 0 && <p className="mt-1 text-xs font-semibold text-red-700">{c.missingDobs(missing)}</p>}
+            {missing > 0 && TOUR_TYPES.includes(current.recordType ?? '') && (
+              // Tours are never blocked for DOBs (Peter, Dec 11 2026): a reminder only.
+              <p className="mt-1 rounded-xl bg-amber-50 px-3 py-2 text-amber-900">{c.tourDobNote}</p>
+            )}
+            <ul className="mt-1 divide-y divide-iwb-sand/60">
+              {travellers.map((person) => (
+                <li key={person.id} className="py-1.5">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span className="font-medium">{person.name}</span>
+                    {person.dob ? (
+                      <span className="text-xs text-iwb-charcoal/70">{formatDob(person.dob, locale)}</span>
+                    ) : (
+                      <span className="rounded bg-red-50 px-1.5 text-xs font-semibold text-red-700">{c.noDob}</span>
+                    )}
+                  </div>
+                  {(person.dietary || person.mobility) && (
+                    <div className="text-xs text-iwb-charcoal/70">
+                      {[person.dietary && `${c.dietary}: ${person.dietary}`, person.mobility && `${c.mobility}: ${person.mobility}`]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </section>
+
+      {isTbdSupplier(current.supplierName) && (
+        <div className="rounded-xl bg-amber-50 px-3 py-2.5 text-sm text-amber-900">
+          <b className="block">{w.tbdTitle}</b>
+          {w.tbdNote}
+        </div>
+      )}
+      {current.needsResearch && <div className="rounded-xl bg-amber-50 px-3 py-2.5 text-sm text-amber-900">{w.researchNote}</div>}
+
+      <div>
+        <h3 className="text-xs font-semibold uppercase tracking-wider text-iwb-charcoal/70">{w.path}</h3>
+        <ol className="ml-2 mt-2 border-l-2 border-iwb-sand">
+          {stepper(current.stage, current.pausedFrom ?? null).map((step) => (
+            <li key={step.stage}>
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => changeStage(step.stage as BookingStage)}
+                className={`-ml-[9px] flex min-h-9 items-center gap-2.5 text-sm disabled:opacity-60 ${
+                  step.state === 'current' ? 'font-bold text-iwb-green' : step.state === 'done' ? 'text-iwb-green' : 'text-iwb-charcoal/70'
+                }`}
+              >
+                <span
+                  aria-hidden
+                  className={`h-3.5 w-3.5 shrink-0 rounded-full border-2 ${
+                    step.state === 'done'
+                      ? 'border-iwb-green bg-iwb-green'
+                      : step.state === 'current'
+                        ? 'border-[3px] border-iwb-green bg-white'
+                        : 'border-iwb-sand bg-white'
+                  }`}
+                />
+                {step.stage}
+              </button>
+            </li>
+          ))}
+        </ol>
+      </div>
+
+      {paused && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-50 px-3 py-2.5 text-sm text-amber-900">
+          <span>{current.pausedFrom ? w.pausedFrom(current.pausedFrom) : w.pausedUnknown}</span>
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => save(t.working.updatingStage, () => resume(current.id), setBlocked)}
+            className="rounded-full bg-iwb-green px-4 py-1.5 font-button text-sm text-iwb-cream hover:opacity-90 disabled:opacity-50"
+          >
+            {w.resume(resumeTo)}
+          </button>
+        </div>
+      )}
+
+      <div>
+        <h3 className="text-xs font-semibold uppercase tracking-wider text-iwb-charcoal/70">{w.sideStates}</h3>
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {SIDE_STAGES.map((stage) => (
+            <button
+              key={stage}
+              type="button"
+              disabled={pending}
+              onClick={() => changeStage(stage)}
+              className={`min-h-9 rounded-full border px-3 text-sm disabled:opacity-60 ${
+                current.stage === stage ? 'border-amber-600 bg-amber-100 text-amber-900' : 'border-iwb-sand hover:border-iwb-apricot'
+              }`}
+            >
+              {stage}
+            </button>
+          ))}
+        </div>
+        {modifying && (
+          <div className="mt-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm">
+            <label htmlFor="what-changed" className="font-semibold text-amber-900">
+              {w.whatChanged}
+            </label>
+            <textarea
+              id="what-changed"
+              value={whatChanged}
+              disabled={pending}
+              autoFocus
+              maxLength={200}
+              rows={2}
+              onChange={(event) => setWhatChanged(event.target.value)}
+              placeholder={w.whatChangedPlaceholder}
+              className="mt-1 w-full rounded-xl border border-iwb-sand bg-white px-3 py-2"
             />
+            <p className="text-xs text-amber-900/80">{w.whatChangedHint}</p>
+            <div className="mt-2 flex gap-2">
+              <button
+                type="button"
+                disabled={pending || !whatChanged.trim()}
+                onClick={submitModify}
+                className="rounded-full bg-iwb-green px-4 py-1.5 font-button text-sm text-iwb-cream hover:opacity-90 disabled:opacity-50"
+              >
+                {w.moveToModify}
+              </button>
+              <button type="button" onClick={() => setModifying(false)} className="rounded-full px-3 py-1.5 text-sm text-iwb-charcoal/70 hover:bg-white">
+                {w.cancel}
+              </button>
+            </div>
           </div>
         )}
-
-        {error && <p className="text-sm text-red-600">{error}</p>}
       </div>
-    </aside>
-  )
-}
 
-function Field({ label, value }: { label: string; value: string | null }) {
-  if (!value) return null
-  return (
-    <div>
-      <span className="block text-xs font-medium uppercase tracking-wide text-stone-500">{label}</span>
-      <p className="mt-1 text-stone-700">{value}</p>
-    </div>
+      {blocked && (
+        <div role="alert" className="rounded-xl border border-red-300 bg-red-50 px-3 py-2.5 text-sm text-red-900">
+          <b className="block">{b.blocked}</b>
+          {blocked}
+        </div>
+      )}
+
+      <section aria-labelledby="confirmations">
+        <h3 id="confirmations" className="text-xs font-semibold uppercase tracking-wider text-iwb-charcoal/70">{b.confirmations}</h3>
+        <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2 text-sm">
+          <label className="col-span-2 sm:col-span-1">
+            <span className="text-[11px] uppercase tracking-wider text-iwb-charcoal/60">{b.reservationRef}</span>
+            <input
+              value={confirm.reservationRef}
+              disabled={pending}
+              maxLength={100}
+              onChange={(event) => setConfirm({ ...confirm, reservationRef: event.target.value })}
+              onBlur={commitConfirmation}
+              className="mt-0.5 w-full rounded-full border border-iwb-sand px-3 py-1.5 disabled:opacity-50"
+            />
+          </label>
+          {tickets && (
+            <>
+              <label>
+                <span className="text-[11px] uppercase tracking-wider text-iwb-charcoal/60">{b.pnr}</span>
+                <input
+                  value={confirm.pnr}
+                  disabled={pending}
+                  maxLength={30}
+                  onChange={(event) => setConfirm({ ...confirm, pnr: event.target.value })}
+                  onBlur={commitConfirmation}
+                  className="mt-0.5 w-full rounded-full border border-iwb-sand px-3 py-1.5 disabled:opacity-50"
+                />
+              </label>
+              <label>
+                <span className="text-[11px] uppercase tracking-wider text-iwb-charcoal/60">{b.ticketNo}</span>
+                <input
+                  value={confirm.ticketNo}
+                  disabled={pending}
+                  maxLength={255}
+                  onChange={(event) => setConfirm({ ...confirm, ticketNo: event.target.value })}
+                  onBlur={commitConfirmation}
+                  className="mt-0.5 w-full rounded-full border border-iwb-sand px-3 py-1.5 disabled:opacity-50"
+                />
+              </label>
+            </>
+          )}
+          <label className="col-span-2 flex min-h-9 items-center gap-2">
+            <input
+              type="checkbox"
+              checked={Boolean(current.reservationConfirmed)}
+              disabled={pending}
+              onChange={(event) => save(t.working.saving, () => markConfirmed(current.id, event.target.checked))}
+              className="h-4 w-4 accent-iwb-green"
+            />
+            <span>{confirmedWhen ? b.confirmedAt(confirmedWhen) : b.confirmed}</span>
+          </label>
+          {restaurant && (
+            <label className="col-span-2 flex min-h-9 items-center gap-2">
+              <input
+                type="checkbox"
+                checked={allergiesChecked(current.note)}
+                // Ticking writes a dated line into the note; untick by editing the note.
+                disabled={pending || allergiesChecked(current.note)}
+                onChange={() => save(t.working.saving, () => checkAllergies(current.id))}
+                className="h-4 w-4 accent-iwb-green"
+              />
+              <span>{allergiesChecked(current.note) ? b.allergiesDone : b.allergies}</span>
+            </label>
+          )}
+          {voucherUrl(current.supplierVoucher) && (
+            <a
+              href={voucherUrl(current.supplierVoucher)!}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="col-span-2 text-sm text-iwb-green underline underline-offset-2 hover:text-iwb-apricot"
+            >
+              {b.voucher} ↗
+            </a>
+          )}
+        </div>
+      </section>
+
+      <BookingFiles bookingId={current.id} />
+
+      <div>
+        <label htmlFor="note" className="text-xs font-semibold uppercase tracking-wider text-iwb-charcoal/70">
+          {t.booking.note}
+        </label>
+        <textarea
+          id="note"
+          value={note}
+          disabled={pending}
+          onChange={(event) => setNote(event.target.value)}
+          onBlur={commitNote}
+          placeholder={t.booking.notePlaceholder}
+          maxLength={255}
+          rows={3}
+          className="mt-1 w-full rounded-2xl border border-iwb-sand px-3 py-2 text-sm disabled:opacity-50"
+        />
+      </div>
+
+      {current.finalDetails && (
+        <div>
+          <span className="text-xs font-semibold uppercase tracking-wider text-iwb-charcoal/70">{t.booking.finalDetails}</span>
+          {/* Authored by the IWB team in Salesforce, not user input. */}
+          <div className="mt-1 text-sm text-iwb-charcoal/80" dangerouslySetInnerHTML={{ __html: current.finalDetails }} />
+        </div>
+      )}
+
+      {error && <p className="text-sm text-red-700">{error}</p>}
+    </aside>
   )
 }

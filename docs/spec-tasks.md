@@ -27,7 +27,7 @@ Due = done by. One definitive date per stage, set by rule.
 | Stage | Set by | Rule | Field |
 |---|---|---|---|
 | Research | Trip builder | "Need back by" when flagged | `Booking_Action_By__c` |
-| Book | Flow | Hotels: at signing. Trains: when sales open (~90 days out). Restaurants: per-restaurant window. Others: lane default | `Booking_Action_By__c` |
+| Book | Flow (v3, Dec 10 2026) | Dec 8 book-by rules from `IWB_Book_By_Rule__mdt` (see "Booking work at signing" below): hotels, rental cars, flights, trains at signing; restaurants 45 days before (or the supplier's window); car services a week after signing (at signing if departing within 120 days); experiences 2 days after signing; ferries 45 days before. Never earlier than today | `Booking_Action_By__c` |
 | Confirm | Flow | Service date − supplier confirm lead (default 30). Override per booking | Supplier `Confirm_Lead_Days__c` + booking `Confirm_Lead_Days_Override__c` — **both added Dec 8 2026**. `sugati__S_Booking_Confirmation__c` turned out to be a channel picklist (Both/Email/SMS), not a lead time, so it was not reusable |
 | Pay Deposit | Flow | Supplier payment terms; skip if none | `sugati__S_Payment_Terms_in_Days__c` |
 | Complete Payment | Flow / manual | Supplier terms; some drivers paid after service | `sugati__SB_Supplier_Payment_Due_Date__c` |
@@ -102,7 +102,7 @@ Everything else (bookings, checklist) starts at **Contract Signed**.
 
 ## D. Assignment (replaces Marianne's manual assigning)
 
-Lane table: component type × region → primary booker + backups. Assign at Contract Signed with section A dates. Checklist by role (see `roles.md`).
+**Changed Dec 10 2026 (Peter): capacity round robin.** At Contract Signed the whole trip goes to ONE Italian team booker, the active one with the most room left in `IWB_Booker__mdt` (see "Booking work at signing"). The region lane table stays in place, unused, for when regions and lanes are set. Checklist by role (see `roles.md`).
 
 ## E. Completion checks
 
@@ -112,6 +112,18 @@ Lane table: component type × region → primary booker + backups. Assign at Con
 | Confirmation code entered | Hotel → Confirm |
 | DOBs entered | Ticket / train → Book |
 | Dates match the trip | Any save. Lodging overlap = **warning only** |
+
+**Built Dec 11 2026, in Salesforce (decision #4).** The app only shows the message (EN or IT half of the rule's "English / Italiano" text) in a red box in the booking drawer when a stage move is refused.
+
+| Check | Where | Rule |
+|---|---|---|
+| Reservation ref | Validation rule `Reservation_Ref_Before_Confirm` | Accommodation cannot move to Confirm or Final Details with `sugati__SB_Reservation_Ref__c` blank |
+| Allergies | Validation rule `Allergies_Checked_Before_Leaving_Book` | Dinner / Lunch Reservation cannot move from Book to Pay Deposit, Complete Payment, Confirm or Final Details unless `Booking_Note__c` contains "Allergies checked:". The drawer's tick writes `Allergies checked: <date> <name>` on its own line (no new field; the note is 255 characters) |
+| Traveller DOBs | Apex `IWBBookingChecks` (before update trigger `IWBBookingChecksTrigger`) | Rail, Int Flight, Dom Flights and Ferry cannot move from Book to those stages while the trip has no travellers or any traveller (`sugati__Group_Member__c`) lacks `sugati__GM_DOB__c`. Tours and Excursions are never blocked (Peter, Dec 11 2026); their drawer shows an amber note when DOBs are missing |
+
+None blocks a pause (Waiting / On Hold / Modify) or Booking Complete, so the daily service-date sweep never fails. Dates-match is not built.
+
+Drawer fields (existing Sugati fields, Dec 11 2026): Reservation ref (all lines), PNR and Ticket no. (Rail, flights, Ferry), a **Confirmed** tick that stamps `sugati__SB_Reservation_Confirmed__c` with now (untick clears it), the Allergies tick (restaurants), and a link to the Sugati Supplier Voucher (a read-only formula that is only filled once the trip is Booked). FLS for these is in `IWB_Team_App_Access`.
 
 ## F. Correspondence
 
@@ -156,7 +168,7 @@ The task app's first live screens, against the phase 2a rules.
 | Due-date and price write guards, shared with the Build tab | `lib/salesforce/guards.ts` |
 | Overdue / today / next 7 days / later bucketing | `lib/work-buckets.ts` |
 | Screen and drawer | `app/my-work/`, `components/booking-drawer.tsx` |
-| Strings (decision #5) | `lib/i18n/` |
+| Strings (decision #5) and the EN \| IT switch | `lib/i18n/` (bookers default to Italian; see `roles.md`) |
 
 **Salesforce owns the due date, enforced in code.** `setBookingStage` writes `Booking_Stage__c` and nothing else, then re-reads so the booker sees the date the Flow computed rather than an optimistic guess. `assertNoDueDateWrite` throws if any payload contains `Booking_Action_By__c`, so a future change cannot quietly start racing the Flow.
 
@@ -202,9 +214,9 @@ lost — if they ever need different leads, Rail needs splitting or a field to d
 | `Status_Amber_Days` | 3 | A due date this close shows amber; past due shows red |
 | `Lane_Fallback_Booker` | `marianne@italywithbella.com` | Assigned when no lane matches |
 
-### Red flags — `IWB_Red_Flag_Rule__mdt`
+### Red flags — `IWB_Deadline_Alert__mdt`
 
-Thresholds and on/off are editable; the logic per `Rule_Key__c` lives in `lib/red-flags.ts`, so
+Thresholds and on/off are editable; the logic per `Alert_Key__c` lives in `lib/deadline-alerts.ts`, so
 **renaming a key detaches it from its logic**. Unknown keys are skipped rather than guessed at.
 
 | Rule key | Threshold | Fires when |
@@ -238,7 +250,7 @@ real person rather than to nobody.
 
 ## Phase 3 — trip page notes (Dec 9 2026)
 
-Red flags are computed in `lib/red-flags.ts` from `IWB_Red_Flag_Rule__mdt` and shown twice: as
+Red flags are computed in `lib/deadline-alerts.ts` from `IWB_Deadline_Alert__mdt` and shown twice: as
 chips in the trip header, and as a ⚑ on each booking row the flag is actually about, so a
 header count can always be traced to rows.
 
@@ -255,3 +267,178 @@ failure the tab exists to prevent.
 Traveller red flags come from the free-text `Contact.Red_Flags__c` that holds them today. The
 multi-select replacement and its values are still owed by Derek (section G), so the text is
 shown as-is rather than parsed into categories that might not match what he chooses.
+
+## Traveller flags (Dec 9 2026)
+
+"Red flags" was overloaded. It now means **traveller flags** — what the Italian team should
+know at a glance about the people on a trip. The old meaning, work that is late, is now
+**deadline alerts** (`IWB_Deadline_Alert__mdt`, `lib/deadline-alerts.ts`); the logic is
+unchanged, only the names.
+
+### Config — `IWB_Traveler_Flag__mdt`
+
+Key, label, icon, translation key, sort order, active. IWB can add, relabel, reorder or
+retire a flag without a deploy. Only the *derivation* is code.
+
+| Flag | Icon | Derived from |
+|---|---|---|
+| Mobility / accessibility | ♿ | `sugati__S_GM_Mobility_Requirements__c`, falling back to Contact `sugati__S_C_Medical_Requirements__c` |
+| Dietary | 🍽 | `sugati__S_GM_Dietary_Requirements__c`, falling back to Contact `sugati__Dietary_Requirements__c` |
+| Kids / infant | 🧒 | `sugati__GM_Occupancy_Type__c` = Child/Infant, or age at departure under 18 |
+| Older travellers | 👵 | `sugati__S_GM_Age_at_departure_date__c` ≥ 70 |
+| Nervous traveller | 😬 | **no field** — manual picklist only |
+| First time in Italy | 🇮🇹 | `Is_this_your_first_time_to_Italy__c` = "Yes" (Group Member) |
+| Celebration | 🎉 | `O_Special_Occasion__c` on the trip |
+| Repeat / VIP | ⭐ | `Been_to_Italy_before_Briefly_describe__c` (Group Member) |
+
+Everything but Nervous comes from fields the post-signing form (`IWB_TravellerConfirmCtrl`)
+already writes, so most flags need no extra data entry.
+
+### New fields
+
+`IWB_Traveler_Flags__c`, a restricted multi-select picklist, on **Contact** (per person) and
+on **Opportunity** (whole party). A placeholder until the form captures these directly —
+today it is the only way to record Nervous traveller. Values merge with derived flags, and a
+flag set both ways shows once.
+
+### Display
+
+Icons only, one row, no wrapping, on every booking row and in the trip header. Label and
+per-person detail are in the tooltip: "Gluten-free: Sarah". Rolled up from every traveller on
+the trip, so a booker working one line still sees the wheelchair.
+
+Labels are translatable; Italian is in `lib/i18n/it.ts`. A flag whose translation key is
+missing falls back to its English `Label__c`, so a newly added flag is never blank.
+
+### Two things real data forced
+
+**"None" is not a dietary requirement.** A real traveller has `Dietary Requirements = "None"`,
+which would have put a knife-and-fork icon on the card reading "None: Bake". `none`, `n/a`,
+`no`, `nil`, `nothing` and `-` are all treated as no answer.
+
+**Older is set at 70**, a judgement call rather than a fact. It exists so the booker thinks
+about stairs, walking pace and long transfer days; flagging everyone over 60 would make the
+icon meaningless. Change it in `lib/traveler-flags.ts` — it is one constant.
+
+### Where icons show, and editing (Dec 10 2026)
+
+- **Which lines a flag affects** is config: `Applies_To__c` on `IWB_Traveler_Flag__mdt`, Supplier
+  Booking record type names separated by semicolons. Dietary → restaurants, lunch/dinner options,
+  aperitivo, breakfast, excursions, tours. Mobility → accommodation, excursions, tours, transfers,
+  rail, ferry. Kids and Older → accommodation, excursions, tours. Blank (Nervous, First time,
+  Celebration, VIP) = trip-level only.
+- **Shown:** trip header (icon + label chips, detail on hover/focus, "Edit flags" link); homepage
+  cards (all flags); Build line rows and the line panel ("Travellers: for this line" with
+  details); Bookings tab rows, My Work rows and the booking drawer (only the flags for that line).
+- **Edited on the Travelers tab:** trip-level flags with a detail, saved to the trip's
+  `IWB_Traveler_Flags__c` and the new **`IWB_Traveler_Flag_Notes__c`** (long text, one
+  "Label: detail" line per flag, e.g. "Dietary: gluten free"; Peter approved this field Dec 10);
+  and each traveller's dietary and mobility answers, written to the Sugati Group Member fields
+  the post-signing form uses. Who can edit: `can.build` or `can.editChecklist`.
+
+### Still to settle with Derek
+
+The flag list, icons and the age threshold are all placeholders. The post-signing form does
+not ask about nervousness at all, so that flag stays manual until it does.
+
+## My Work screen (Dec 9 2026, step 6)
+
+After the task app prototype (`lib/my-work.ts`, tested; `app/my-work/work-list.tsx`, `components/booking-drawer.tsx`):
+
+- Filter chips: All, Overdue, Due today, This week (next 7 days incl. today), Waiting (Waiting on Client /
+  Partner, On Hold), Research (stage Research or `Needs_Research__c`). Four stat cards; a click filters.
+- Rows grouped by due bucket with counts: a stage badge (1–7 on the main path, ‖ for a pause), a component
+  icon, title, stage · trip · service date, Research and TBD tags, traveller flags, due date in red/amber.
+- The drawer sits beside the list (sticky): component, title, trip, facts (stage, due, supplier, service date,
+  city, contact), a TBD note (Supplier Required To Book), the research note, the booking path as a stepper
+  (click a step to move there), the pause states as chips, the note, final details. The due date stays
+  read-only: the Flow sets it.
+- **Trip context (Dec 11 2026):** a link to the trip's Bookings tab; the supplier's email and phone
+  (`sugati__S_Email__c`, `sugati__S_Phone__c` or Mobile) as mailto:/tel: links; "This service": the
+  client-facing Service Description (`sugati__S_SB_Service_Description__c`, shown as text) and the trip
+  builder's internal Notes (`sugati__SB_Notes__c`); and the travellers with dates of birth (missing ones in
+  red, with a count), dietary and mobility needs. The travellers come from the query the page already runs
+  for traveller flags, so the drawer adds no Salesforce call; rows past the preloaded drawers still load
+  their detail on click (`loadBookingDetail`).
+- **Documents (Dec 11 2026):** supplier confirmations, tickets and vouchers are uploaded from the drawer as
+  Salesforce Files on the Supplier Booking (ContentVersion with `FirstPublishLocationId` = the booking), so they
+  also show on the booking's Files list in Salesforce. PDF and images only, up to 10 MB (the file passes through
+  the Worker in memory; refused with a clear message above that). Upload is a route
+  (`POST /api/booking-files/<booking>`) because server actions cap bodies at 1 MB. Downloads go through
+  `GET /api/booking-files/<booking>/<version>` as the signed-in user, only for a file on that booking; PDFs and
+  images open in the browser, anything else downloads. A booker can remove a file they added (it goes to the
+  recycle bin). The list loads when the drawer opens.
+- **Pauses, Resume and Modify (Dec 11 2026):** a paused line (Waiting on Client / Partner, On Hold, Modify)
+  shows the main stage it paused from, read from `Booking_Stage__c` field history (the newest change whose old
+  value is a main stage, so a chain of pauses is skipped), in My tasks ("from Confirm") and in the drawer, where
+  **Resume at <stage>** moves it back (Book if the history has none; completion checks still apply). Choosing
+  **Modify** first asks what changed: `Modify: <date> <text>` is added to the note in the same save as the
+  stage (255-character limit, "shorten it first" if full), and Salesforce gives the trip owner a Task on the
+  booking quoting it (Apex `IWBBookingModify`, after-update trigger `IWBBookingModifyTrigger`; best effort,
+  never blocks the save). "Due today" for Modify is the due-date Flow's job, not the app's.
+- **Reassign (Dec 11 2026):** roles with `can.reassign` (liaison, owners) get a booker picker: in the drawer
+  ("Assigned to"), per line on the trip's Bookings tab, "Reassign all open lines on this trip to…" on the
+  Bookings tab, and under the booking team load table "Move a booker's open lines on a trip" (from, trip with its
+  open count, to). The choices are the active `IWB_Booker__mdt` users plus the fallback booker; the server action
+  checks the role and the target again. Only `Booking_Assignee__c` is written (`assignBooking` for one line,
+  `assignBookings` with the same guards for a trip's open lines). Open = the stages a booker's load counts.
+## Booking work at signing (built Dec 10 2026)
+
+Peter's Dec 8 book-by rules, plus capacity round robin (decision cards Dec 10: "Capacity round robin", "Approve, and block TBD").
+
+**Apex `IWBBookingWork`** (triggers `IWBBookingWorkTrigger` on Opportunity, `IWBBookingLineTrigger` on Supplier Booking), tests `IWBBookingWorkTest`. Apex rather than a flow so lines save one by one: a line that fails stays as it was and the trip owner gets a Task; the trip's own save never fails. `IWB_Assign_Bookings_At_Contract_Signed` is switched off (`flowDefinitions` activeVersionNumber 0), its file kept.
+
+| Line at Contract Signed | Result |
+|---|---|
+| Bookable record type (the same list as `IWB_New_Booking_Row_Starts_at_Research`), real supplier, stage Research or blank | **Book** + the trip's booker, in one save, so the booker is set when the due date is |
+| No supplier, or a "… TBD" placeholder supplier | Stays in **Research** (filtered out before saving). The app flags it "Can't book: supplier TBD" |
+| Own Arrangement (record type `Own Arrangement` or the checkbox) | **Final Details**, no booker |
+| Not bookable, already past Research, or Cancelled | Untouched |
+
+- **One booker per trip**: the active `IWB_Booker__mdt` row with the most room (Capacity − open bookings, Book through Final Details); a tie goes to whoever holds fewer bookings overall, then by name. (A "least recently assigned" tie-break would need a field to remember it; fewer bookings overall evens out the same way.) Nobody active → `Lane_Fallback_Booker`. Over capacity still assigns, and shows on My Work's "Booking team load" for liaison/owner roles.
+- **Lines added after signing** (created, or given a real supplier, on a trip at Contract Signed / Booked) go to Book with the trip's booker, in a queued job a moment later (in the line's own save the due-date flow did not recalculate the Book date; verified). Exceptions: `Needs_Research__c` stays in Research; Own Arrangement → Final Details.
+- **Validation** `Supplier_Required_To_Book` now also blocks a "… TBD" supplier (name contains TBD) from Research → Book by hand. Backup of the old rule in `data/backups/`.
+- **Rental Car → Car Hire**: the 4 lane rows and the confirm-lead row said "Rental Car"; the record type is "Car Hire". Values fixed (row names unchanged).
+- The Research ladder in `IWB_New_Booking_Row_Starts_at_Research` is left alone, so **the Book dates no longer match it** (Research still uses Accommodation 90, Rail/Flights 60, …).
+- `IWB_Setting.Experience_Book_By_Days` is no longer the source of the experience rule: the 2 days live in the Excursion and Tour rows below.
+
+### Book by — `IWB_Book_By_Rule__mdt`
+
+Date = anchor + Offset Days, never earlier than today. S = the trip's Booking Date (stamped at Contract Signed), D = the line's From Date. No row → the old lead-day ladder.
+
+| Component (record type) | Anchor | Offset | Instant if departing within | Label |
+|---|---|---|---|---|
+| Accommodation | Signing | 0 | — | Hotels: at signing |
+| Car Hire | Signing | 0 | — | Rental cars: at signing |
+| Int Flight, Dom Flights | Signing | 0 | — | Flights: at signing |
+| Rail | Signing | 0 | — | Trains: at signing (fast trains) — open question 1 |
+| Dinner Reservation, Lunch Reservation | Service | −45 (a numeric supplier `BE_Booking_Lead_Time__c` replaces it) | — | Restaurants: 45 days before |
+| Private Road Transfer, Transfer, Private Speed Boat Transfer, Private Transfer with Excursion | Signing | +7 | 120 days → at signing | Car services: a week after signing |
+| Excursion, Tour | Signing | +2 | — | Experiences: 2 days after signing — open question 2 |
+| Ferry | Service | −45 | — | Ferries: 45 days before (to confirm) — open question 4 |
+
+### Bookers — `IWB_Booker__mdt`
+
+| Booker | Username | Active | Capacity |
+|---|---|---|---|
+| Daniela Cerboncini | daniela@italywithbella.com | ✓ | 40 |
+| Giulia Blangiforti | giulia@italywithbella.com | ✓ | 40 |
+| Leonardo Giuzio | leonardo@italywithbella.com | ✓ | 40 |
+| Lorenzo Santamaria | lorenzo@italywithbella.com | ✓ | 40 |
+| Valentina Bramardi | valentina@italywithbella.com | ✓ | 40 |
+
+`Handles__c` (booking types) is empty and not used yet: for when lanes and types come in.
+
+### Verified
+
+`node scripts/verify-book-by.mjs` on two new TEST- trips (one departing in 200 days with a line of every type plus a TBD, an Own Arrangement and a City Info line; one departing in 60 days): **59/59** — stage, book-by date and single booker per line, the trip save with the TBD line, the validation, a line added after signing, and the booker's My Work.
+
+### Open questions
+
+| # | Question | Owner |
+|---|---|---|
+| 1 | Regional vs fast trains: split `Rail`, or add a field? | Peter + IWB |
+| 2 | Experiences "1–2 days": after signing or before service? | Italian team |
+| 3 | Car services "7 days after invoice": invoice sent or invoice paid (= signing)? | Derek |
+| 4 | Ferry book-by rule | Italian team |
+| 5 | Real lane list (still placeholders; every city's `IWB_Region__c` is blank) — round robin is used meanwhile | IWB / Marianne |

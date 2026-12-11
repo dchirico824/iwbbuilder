@@ -23,6 +23,15 @@ function fakeClient(queryResults: unknown[][] = []) {
     async update(sobject, id, fields) {
       writes.push({ sobject, id, fields })
     },
+    async createMany() {
+      throw new Error('bookings.ts must never create records')
+    },
+    async deleteMany() {
+      throw new Error('bookings.ts must never delete records')
+    },
+    async updateMany(sobject, records) {
+      for (const { id, fields } of records) writes.push({ sobject, id, fields })
+    },
   }
   return { client, writes }
 }
@@ -95,5 +104,33 @@ describe('setBookingNote', () => {
     const { client, writes } = fakeClient()
     await setBookingNote(client, 'a1rLINE', 'Called the hotel')
     expect(writes[0].fields).toEqual({ Booking_Note__c: 'Called the hotel' })
+  })
+})
+
+describe('getBookingDetails', () => {
+  it('loads many drawers in three Salesforce calls, not one or two per drawer', async () => {
+    const queries: string[] = []
+    const line = (i: number, stage: string, type: string) => ({
+      Id: `a1r00000000000${String(i).padStart(4, '0')}`,
+      Name: `L-${i}`,
+      Booking_Stage__c: stage,
+      RecordType: { Name: type },
+    })
+    const lines = Array.from({ length: 62 }, (_, i) => line(i, i % 9 === 0 ? 'On Hold' : 'Book', i % 2 ? 'Rail' : 'Accommodation'))
+    const client = {
+      async soql<T>(query: string): Promise<T[]> {
+        queries.push(query)
+        if (query.includes('IWB_Book_By_Rule__mdt')) return [{ Component_Type__c: 'Rail', Rule_Label__c: 'Trains: 60 days' }] as T[]
+        if (query.includes('__History')) return [{ ParentId: lines[0].Id, OldValue: 'Confirm' }] as T[]
+        return lines as T[]
+      },
+    } as unknown as SalesforceClient
+    const { getBookingDetails } = await import('./bookings')
+    const details = await getBookingDetails(client, lines.map((l) => l.Id))
+    expect(queries).toHaveLength(3)
+    expect(details).toHaveLength(62)
+    expect(details[1].bookByRule).toBe('Trains: 60 days')
+    expect(details[0].pausedFrom).toBe('Confirm')
+    expect(details[2].pausedFrom).toBeNull()
   })
 })

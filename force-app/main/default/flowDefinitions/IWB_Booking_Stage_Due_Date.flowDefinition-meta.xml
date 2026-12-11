@@ -8,8 +8,8 @@
   new version should go live; set it to 0 to deactivate. Keeps activation in the repo
   rather than as a click in Setup (CLAUDE.md rule 1).
 
-  v2 reads the confirm lead from IWB_Confirm_Lead__mdt instead of a hardcoded 30.
+  v2 reads the confirm lead from IWB_Confirm_Lead__mdt instead of a hardcoded 30. v3 (Dec 10 2026) sets the Book date from IWB_Book_By_Rule__mdt (Dec 8 book-by rules).
 -->
 <FlowDefinition xmlns="http://soap.sforce.com/2006/04/metadata">
-    <activeVersionNumber>2</activeVersionNumber>
+    <activeVersionNumber>3</activeVersionNumber>
 </FlowDefinition>

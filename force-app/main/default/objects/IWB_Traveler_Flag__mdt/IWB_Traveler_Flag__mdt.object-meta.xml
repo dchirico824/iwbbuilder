@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomObject xmlns="http://soap.sforce.com/2006/04/metadata">
+    <label>IWB Traveler Flag</label>
+    <pluralLabel>IWB Traveler Flags</pluralLabel>
+    <description>Traveller flags: what the Italian team should know at a glance about the people on a trip - mobility needs, dietary needs, a first-timer, a celebration. Shown as a compact icon row on every booking card and on the trip page, rolled up from all travellers.
+
+IWB can add, relabel, reorder or retire a flag here without a deploy. What a flag is DERIVED from is code (lib/traveler-flags.ts) and keyed on Flag_Key__c, so a new row with an unknown key only works through the manual IWB_Traveler_Flags__c picklist until the derivation is written.
+
+Not to be confused with IWB_Deadline_Alert__mdt, which is about late work.</description>
+    <visibility>Public</visibility>
+</CustomObject>

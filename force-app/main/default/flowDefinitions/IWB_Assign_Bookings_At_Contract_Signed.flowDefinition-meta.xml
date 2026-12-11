@@ -8,8 +8,8 @@
   new version should go live; set it to 0 to deactivate. Keeps activation in the repo
   rather than as a click in Setup (CLAUDE.md rule 1).
 
-  v2 keys lanes on region and falls back to the Lane_Fallback_Booker setting.
+  v2 keys lanes on region and falls back to the Lane_Fallback_Booker setting. Set to 0 on Dec 10 2026: IWBBookingWork (Apex) now assigns at Contract Signed by capacity round robin (IWB_Booker__mdt); the lanes are kept for later.
 -->
 <FlowDefinition xmlns="http://soap.sforce.com/2006/04/metadata">
-    <activeVersionNumber>2</activeVersionNumber>
+    <activeVersionNumber>0</activeVersionNumber>
 </FlowDefinition>

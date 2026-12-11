@@ -1,8 +1,9 @@
 'use client'
 
-import { useState, useTransition } from 'react'
+import { useState } from 'react'
 
-import { strings } from '@/lib/i18n'
+import { useStrings } from '@/lib/i18n/client'
+import { useWorking } from '@/components/working'
 import { toggleResearch } from './actions'
 
 /** Builder-only research flag. Bookers get a static marker instead (see the page). */
@@ -15,9 +16,10 @@ export function ResearchToggle({
   lineId: string
   initial: boolean
 }) {
-  const t = strings()
+  const t = useStrings()
   const [on, setOn] = useState(initial)
-  const [pending, startTransition] = useTransition()
+  const working = useWorking()
+  const pending = working.busy
 
   return (
     <button
@@ -26,13 +28,14 @@ export function ResearchToggle({
       aria-pressed={on}
       title={on ? t.bookings.researchOn : t.bookings.researchOff}
       onClick={() =>
-        startTransition(async () => {
+        void working.run(t.working.saving, async () => {
           const next = !on
           setOn(next)
           try {
             await toggleResearch(tripId, lineId, next)
           } catch {
             setOn(!next) // put it back; the server refused
+            working.toast(t.errors.saveFailed, 'error')
           }
         })
       }

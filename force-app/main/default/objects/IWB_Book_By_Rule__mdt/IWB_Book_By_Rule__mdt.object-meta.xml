@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomObject xmlns="http://soap.sforce.com/2006/04/metadata">
+    <label>IWB Book By Rule</label>
+    <pluralLabel>IWB Book By Rules</pluralLabel>
+    <description>When a booking must be booked (its Book-stage due date), by component type: the signing date (S, the trip's Booking Date) or the service date (D) plus Offset Days, never earlier than today. Read by IWB - Booking Stage Due Date. Dec 8 2026 rules, seeded Dec 10 2026; IWB edits these without a deploy. A component with no row keeps the old lead-day ladder.</description>
+    <visibility>Public</visibility>
+</CustomObject>

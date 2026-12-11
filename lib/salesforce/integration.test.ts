@@ -23,8 +23,8 @@ import { listStays, listCities } from './library'
 import { getBookingDetail, listMyWork, setBookingStage } from './bookings'
 import { loadConfig, loadConfirmLeads } from './config'
 import { getFlaggableBookings, getTripHeader, listChecklist, listTravellers } from './trip'
-import { evaluateRedFlags } from '../red-flags'
-import { IMPLEMENTED_RULE_KEYS } from '../red-flags'
+import { evaluateDeadlineAlerts } from '../deadline-alerts'
+import { IMPLEMENTED_ALERT_KEYS } from '../deadline-alerts'
 
 const RUN = process.env.SF_INTEGRATION === '1'
 const RT_TRIP_FIT = '012QH000004O18oYAC'
@@ -257,9 +257,9 @@ describe.skipIf(!RUN)('salesforce integration', () => {
     expect(config.laneFallbackBooker).toBe('marianne@italywithbella.com')
 
     // Every seeded rule must have an evaluator, or it is config pointing at nothing.
-    expect(config.redFlagRules).toHaveLength(7)
-    for (const rule of config.redFlagRules) {
-      expect(IMPLEMENTED_RULE_KEYS, `no evaluator for ${rule.key}`).toContain(rule.key)
+    expect(config.deadlineAlerts).toHaveLength(7)
+    for (const rule of config.deadlineAlerts) {
+      expect(IMPLEMENTED_ALERT_KEYS, `no evaluator for ${rule.key}`).toContain(rule.key)
     }
   }, 60_000)
 
@@ -269,7 +269,7 @@ describe.skipIf(!RUN)('salesforce integration', () => {
     expect(leads.get('Accommodation')).toBe(30)
     expect(leads.get('Private Road Transfer')).toBe(14)
     expect(leads.get('Excursion')).toBe(14)
-    expect(leads.get('Rental Car')).toBe(14)
+    expect(leads.get('Car Hire')).toBe(14)
     expect(leads.get('Dinner Reservation')).toBe(7)
     expect(leads.get('Rail')).toBe(7)
     expect(leads.get('Int Flight')).toBe(3)
@@ -295,7 +295,7 @@ describe.skipIf(!RUN)('salesforce integration', () => {
     expect(travellers.filter((t) => t.isLead)).toHaveLength(1)
   }, 120_000)
 
-  it('raises red flags on a real signed trip', async () => {
+  it('raises deadline alerts on a real signed trip', async () => {
     const POPULATED_TRIP = '006P100000cphcwIAA'
     const [header, bookings, config] = await Promise.all([
       getTripHeader(client, POPULATED_TRIP),
@@ -304,7 +304,7 @@ describe.skipIf(!RUN)('salesforce integration', () => {
     ])
     expect(bookings.length).toBeGreaterThan(0)
 
-    const flags = evaluateRedFlags(header!, bookings, config.redFlagRules)
+    const flags = evaluateDeadlineAlerts(header!, bookings, config.deadlineAlerts)
     // This trip is signed with unassigned bookings, so that rule must fire.
     expect(flags.map((f) => f.key)).toContain('Unassigned_Booking')
     // Every flagged booking id must be a booking we actually loaded.

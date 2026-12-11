@@ -6,11 +6,13 @@ Assign by **role, not person**. Roles live in a config (role → views, lanes, c
 |---|---|---|---|---|
 | Italian team (booker) | Gino, Leo, Giulia, … | My Work: their bookings + research by due date | Booking drawer (stage, partner, know-before-you-book, customization, Slack thread, email partner), whole trip read-only, checklist status | Building, pricing, margins, checklist editing |
 | Trip builder | Derek, … | Their trips | Build, Bookings, Checklist, Travelers & flags; flag lines for research | Other builders' queues (unless admin) |
-| Liaison / QC | Marianne, Sam | Exceptions: unassigned, overdue, waiting > X days, date conflicts | Everything; reassign, lane coverage | — |
+| Liaison / QC | Marianne, Sam | Exceptions: unassigned, overdue, waiting > X days, date conflicts | Everything; reassign (drawer, Bookings tab, team load table; built Dec 11 2026), lane coverage | — |
 | Insurance & payments | Dante (insurance), Anthony (payments) | My Work filtered to their checklist items / payments | Own items | Building |
 | Owner | IWB owners | Dashboard: departing in 7 days + red flags, cancellations, partner response times | Everything | — |
 
 Checklist ownership defaults: trip builder = Opportunity (Trip) owner; insurance → insurance role; final call ("deep dive") → final-call role.
+
+Language (Dec 11 2026): an **EN | IT** switch in the top bar, per person, kept in the `iwb_locale` cookie (every IWB user is en_US in Salesforce, so no Salesforce field is used). Until someone picks, the booking team start in Italian and every other role in English. Code: `lib/i18n/` (`getStrings()` on the server, `useStrings()` in client components).
 
 Access: the Salesforce permission set **IWB Team App Access** gates who can use the app (18 active staff as of Dec 7 2026).
 

@@ -8,7 +8,8 @@
  */
 
 import { soqlString, type SalesforceClient } from './client'
-import type { FlaggableBooking, FlaggableTrip } from '../red-flags'
+import { completionFields } from '../checklist'
+import type { FlaggableBooking, FlaggableTrip } from '../deadline-alerts'
 
 export interface TripHeader extends FlaggableTrip {
   returnDate: string | null
@@ -74,7 +75,7 @@ export async function getTripHeader(
 const PAID_STAGES = new Set(['Confirm', 'Final Details', 'Booking Complete'])
 
 /**
- * Bookings in the shape the red-flag rules need.
+ * Bookings in the shape the deadline-alert rules need.
  *
  * `paymentPaid` is **derived from the stage**, because no field records whether a supplier
  * payment has actually gone out: a booking past Complete Payment is treated as paid. That is
@@ -92,18 +93,24 @@ export async function getFlaggableBookings(
      WHERE sugati__SB_Opportunity__c = ${soqlString(tripId)}
        AND Booking_Stage__c != null`,
   )
-  return rows.map((row) => {
-    const stage = (row.Booking_Stage__c as string) ?? null
-    return {
-      id: row.Id as string,
-      stage,
-      componentType: (row.sugati__SB_Component_Name__c as string) ?? '',
-      assigneeId: (row.Booking_Assignee__c as string) ?? null,
-      paymentDueDate: (row.sugati__SB_Supplier_Payment_Due_Date__c as string) ?? null,
-      paymentPaid: stage !== null && PAID_STAGES.has(stage),
-      finalDetailsDone: row.Publish_Final_Details__c === true,
-    }
-  })
+  return rows.map(toFlaggableBooking)
+}
+
+/** The Supplier Booking fields the deadline alerts read; shared with My Workspace's bulk query. */
+export const FLAGGABLE_BOOKING_FIELDS =
+  'Id, Booking_Stage__c, sugati__SB_Component_Name__c, Booking_Assignee__c, sugati__SB_Supplier_Payment_Due_Date__c, Publish_Final_Details__c'
+
+export function toFlaggableBooking(row: Record<string, unknown>): FlaggableBooking {
+  const stage = (row.Booking_Stage__c as string) ?? null
+  return {
+    id: row.Id as string,
+    stage,
+    componentType: (row.sugati__SB_Component_Name__c as string) ?? '',
+    assigneeId: (row.Booking_Assignee__c as string) ?? null,
+    paymentDueDate: (row.sugati__SB_Supplier_Payment_Due_Date__c as string) ?? null,
+    paymentPaid: stage !== null && PAID_STAGES.has(stage),
+    finalDetailsDone: row.Publish_Final_Details__c === true,
+  }
 }
 
 export async function listChecklist(
@@ -170,4 +177,58 @@ export async function listTravellers(
       redFlags: contact?.Red_Flags__c ?? null,
     }
   })
+}
+
+export interface TripSummary {
+  id: string
+  name: string
+  stage: string | null
+  departureDate: string | null
+}
+
+/**
+ * The Trips list: real trips (never templates), newest change first, optionally filtered by
+ * name. Capped at 50 — it is a way into a trip, not a report.
+ */
+export async function listTrips(client: SalesforceClient, query = ''): Promise<TripSummary[]> {
+  const q = query.trim().slice(0, 80)
+  // LIKE wildcards typed by the user are escaped so "50%" searches for the text "50%".
+  // Quoted by hand: soqlString would double the backslash that escapes the wildcard.
+  const escaped = q
+    .replace(/\\/g, '\\\\')
+    .replace(/'/g, "\\'")
+    .replace(/[%_]/g, (c) => `\\${c}`)
+  const like = q ? `AND Name LIKE '%${escaped}%'` : ''
+  const rows = await client.soql<Record<string, unknown>>(
+    `SELECT Id, Name, StageName, sugati__O_Departure_Date__c
+     FROM Opportunity
+     WHERE sugati__O_Is_Template__c = false ${like}
+     ORDER BY LastModifiedDate DESC
+     LIMIT 50`,
+  )
+  return rows.map((row) => ({
+    id: row.Id as string,
+    name: row.Name as string,
+    stage: (row.StageName as string) ?? null,
+    departureDate: (row.sugati__O_Departure_Date__c as string) ?? null,
+  }))
+}
+
+/**
+ * Tick or untick one of the trip's checklist items: Complete, Completed By (the user), Completed
+ * Date, and Sugati's Task Status. The item must be on this trip.
+ */
+export async function setChecklistComplete(
+  client: SalesforceClient,
+  tripId: string,
+  itemId: string,
+  complete: boolean,
+  userId: string,
+  today: string,
+): Promise<void> {
+  const [item] = await client.soql<{ Id: string }>(
+    `SELECT Id FROM sugati__Checklist_Item__c WHERE Id = ${soqlString(itemId)} AND sugati__CLI_Opportunity__c = ${soqlString(tripId)}`,
+  )
+  if (!item) throw new Error('That checklist item is not on this trip')
+  await client.update('sugati__Checklist_Item__c', itemId, completionFields(complete, userId, today))
 }

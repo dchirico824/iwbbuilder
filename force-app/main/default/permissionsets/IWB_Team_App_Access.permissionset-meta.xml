@@ -21,4 +21,63 @@
         <editable>true</editable>
         <readable>true</readable>
     </fieldPermissions>
+    <fieldPermissions>
+        <field>Contact.IWB_Traveler_Flags__c</field>
+        <editable>true</editable>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <field>sugati__Where_to_go__c.IWB_Region__c</field>
+        <editable>true</editable>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <field>Opportunity.IWB_Traveler_Flag_Notes__c</field>
+        <editable>true</editable>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <field>Opportunity.IWB_Traveler_Flags__c</field>
+        <editable>true</editable>
+        <readable>true</readable>
+    </fieldPermissions>
+
+    <!-- Booking drawer confirmations and completion checks (Dec 11 2026). Every IWB user is a
+         System Administrator today, so these only matter for a future non-admin profile.
+         Supplier Voucher is a Sugati formula: read only. -->
+    <fieldPermissions>
+        <field>sugati__Supplier_Booking__c.sugati__SB_Reservation_Ref__c</field>
+        <editable>true</editable>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <field>sugati__Supplier_Booking__c.sugati__SB_Reservation_Confirmed__c</field>
+        <editable>true</editable>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <field>sugati__Supplier_Booking__c.sugati__SB_Ticket_No__c</field>
+        <editable>true</editable>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <field>sugati__Supplier_Booking__c.sugati__SB_PNR__c</field>
+        <editable>true</editable>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <field>sugati__Supplier_Booking__c.sugati__SB_Supplier_Voucher__c</field>
+        <editable>false</editable>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <field>sugati__Supplier_Booking__c.Booking_Note__c</field>
+        <editable>true</editable>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <field>sugati__Group_Member__c.sugati__GM_DOB__c</field>
+        <editable>false</editable>
+        <readable>true</readable>
+    </fieldPermissions>
 </PermissionSet>

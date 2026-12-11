@@ -1,20 +1,18 @@
 import { getSession } from '@/lib/auth/session'
 import { loadConfig } from '@/lib/salesforce/config'
 import { listChecklist } from '@/lib/salesforce/trip'
-import { STATUS_CLASS, statusColour } from '@/lib/status-colour'
-import { strings } from '@/lib/i18n'
+import { getStrings } from '@/lib/i18n/server'
+import { ChecklistView } from './checklist-view'
 
 export const dynamic = 'force-dynamic'
 
 /**
- * The Checklist tab: the same-every-trip steps, from Sugati's Checklist Items.
- *
- * Read-only here. Bookers see checklist status but may not edit it (docs/roles.md), and
- * completing an item is a Sugati-side action with its own rules, so the app shows state
- * rather than racing it.
+ * The Checklist tab: the trip's Sugati Checklist Items, created at Contract Signed (and the proposal
+ * review at Itinerary Approved) by IWBChecklistGenerator in Salesforce (docs/checklist.md). Grouped
+ * by due date; roles that may edit the checklist tick items done (docs/roles.md), others only see.
  */
 export default async function TripChecklistPage({ params }: { params: Promise<{ id: string }> }) {
-  const t = strings()
+  const t = (await getStrings())
   const session = await getSession()
   const { id } = await params
   const client = session.sf
@@ -22,38 +20,21 @@ export default async function TripChecklistPage({ params }: { params: Promise<{ 
   const [items, config] = await Promise.all([listChecklist(client, id), loadConfig(client)])
 
   if (items.length === 0) {
-    return <main className="p-8 text-sm text-stone-500">{t.checklist.empty}</main>
+    return (
+      <main className="p-8 text-sm text-iwb-charcoal/70">
+        <p>{t.checklist.empty}</p>
+        <p className="mt-1 text-xs">{t.checklist.generated}</p>
+      </main>
+    )
   }
 
-  const open = items.filter((item) => !item.complete)
-  const done = items.filter((item) => item.complete)
-
   return (
-    <main className="p-8">
-      <p className="text-sm text-stone-500">
-        {open.length} {t.checklist.open.toLowerCase()} · {done.length} {t.checklist.done.toLowerCase()}
-      </p>
-
-      <ul className="mt-4 divide-y divide-stone-100 rounded border border-stone-200 bg-white">
-        {[...open, ...done].map((item) => (
-          <li key={item.id} className="flex items-baseline justify-between px-4 py-3 text-sm">
-            <span className={item.complete ? 'text-stone-400 line-through' : ''}>
-              {item.question ?? item.name}
-              {item.category && <span className="ml-2 text-stone-400">{item.category}</span>}
-            </span>
-            <span className="shrink-0 text-right text-stone-500">
-              <span className="mr-3">{item.ownerName ?? t.checklist.unowned}</span>
-              {item.complete ? (
-                <span className="text-stone-400">{t.checklist.done}</span>
-              ) : (
-                <span className={STATUS_CLASS[statusColour(item.dueDate, config.statusAmberDays)]}>
-                  {item.dueDate ?? t.booking.noDueDate}
-                </span>
-              )}
-            </span>
-          </li>
-        ))}
-      </ul>
-    </main>
+    <ChecklistView
+      tripId={id}
+      items={items}
+      today={new Date().toISOString().slice(0, 10)}
+      amberDays={config.statusAmberDays}
+      canEdit={session.can.editChecklist}
+    />
   )
 }

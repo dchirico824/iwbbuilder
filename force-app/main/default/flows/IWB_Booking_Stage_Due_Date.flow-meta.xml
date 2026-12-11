@@ -14,7 +14,7 @@ After-save rather than before-save: the Complete Payment rule reads sugati__SB_S
         <locationX>50</locationX>
         <locationY>0</locationY>
         <connector>
-            <targetReference>Get_Component_Confirm_Lead</targetReference>
+            <targetReference>Get_Book_Rule</targetReference>
         </connector>
         <filterFormula>ISCHANGED({!$Record.Booking_Stage__c})</filterFormula>
         <object>sugati__Supplier_Booking__c</object>
@@ -40,6 +40,27 @@ After-save rather than before-save: the Complete Payment rule reads sugati__SB_S
         </connector>
     </assignments>
 
+
+    <recordLookups>
+        <name>Get_Book_Rule</name>
+        <label>Get Book By Rule</label>
+        <locationX>50</locationX>
+        <locationY>30</locationY>
+        <connector>
+            <targetReference>Get_Component_Confirm_Lead</targetReference>
+        </connector>
+        <filterLogic>and</filterLogic>
+        <filters>
+            <field>Component_Type__c</field>
+            <operator>EqualTo</operator>
+            <value>
+                <elementReference>$Record.RecordType.Name</elementReference>
+            </value>
+        </filters>
+        <getFirstRecordOnly>true</getFirstRecordOnly>
+        <object>IWB_Book_By_Rule__mdt</object>
+        <storeOutputAutomatically>true</storeOutputAutomatically>
+    </recordLookups>
 
     <recordLookups>
         <name>Get_Component_Confirm_Lead</name>
@@ -143,11 +164,51 @@ IF(NOT(ISBLANK({!Get_Default_Confirm_Lead.Lead_Days__c})), {!Get_Default_Confirm
         <scale>0</scale>
     </formulas>
 
+    <!-- The old lead-day ladder: used only for a component with no IWB_Book_By_Rule__mdt row. -->
     <formulas>
-        <name>BookDate</name>
+        <name>LadderBookDate</name>
         <dataType>Date</dataType>
         <expression>IF(ISBLANK({!$Record.sugati__SB_From_Date__c}), {!$Record.Booking_Action_By__c},
 IF({!$Record.sugati__SB_From_Date__c} - {!BookLeadDays} &lt; TODAY(), TODAY(), {!$Record.sugati__SB_From_Date__c} - {!BookLeadDays}))</expression>
+    </formulas>
+
+    <!-- Dec 8 2026 book-by rules (IWB_Book_By_Rule__mdt). S = the trip's Booking Date (stamped at Contract Signed; today if blank). -->
+    <formulas>
+        <name>SigningDate</name>
+        <dataType>Date</dataType>
+        <expression>BLANKVALUE({!$Record.sugati__SB_Opportunity__r.sugati__O_Booking_Date__c}, TODAY())</expression>
+    </formulas>
+
+    <!-- Signing anchor: S + offset, or S itself when the trip departs within the rule's N days of S. -->
+    <formulas>
+        <name>RuleSigningDate</name>
+        <dataType>Date</dataType>
+        <expression>IF(AND(NOT(ISBLANK({!Get_Book_Rule.Instant_If_Departure_Within_Days__c})), NOT(ISBLANK({!$Record.sugati__SB_Opportunity__r.sugati__O_Departure_Date__c})),
+{!$Record.sugati__SB_Opportunity__r.sugati__O_Departure_Date__c} - {!SigningDate} &lt;= {!Get_Book_Rule.Instant_If_Departure_Within_Days__c}),
+{!SigningDate}, {!SigningDate} + BLANKVALUE({!Get_Book_Rule.Offset_Days__c}, 0))</expression>
+    </formulas>
+
+    <!-- Service anchor: D + offset (e.g. -45); restaurants: a numeric supplier Booking Lead Time replaces it. No D: leave the date. -->
+    <formulas>
+        <name>RuleServiceDate</name>
+        <dataType>Date</dataType>
+        <expression>IF(ISBLANK({!$Record.sugati__SB_From_Date__c}), {!$Record.Booking_Action_By__c},
+{!$Record.sugati__SB_From_Date__c} + IF(AND({!Get_Book_Rule.Use_Supplier_Lead_Time__c}, ISNUMBER({!$Record.sugati__SB_Supplier__r.BE_Booking_Lead_Time__c})),
+-VALUE({!$Record.sugati__SB_Supplier__r.BE_Booking_Lead_Time__c}), BLANKVALUE({!Get_Book_Rule.Offset_Days__c}, 0)))</expression>
+    </formulas>
+
+    <formulas>
+        <name>RuleBookDate</name>
+        <dataType>Date</dataType>
+        <expression>IF({!Get_Book_Rule.Anchor__c} = "Service", {!RuleServiceDate}, {!RuleSigningDate})</expression>
+    </formulas>
+
+    <!-- Book: the rule's date, never earlier than today; no rule row: the old ladder. -->
+    <formulas>
+        <name>BookDate</name>
+        <dataType>Date</dataType>
+        <expression>IF(ISBLANK({!Get_Book_Rule.Component_Type__c}), {!LadderBookDate},
+IF({!RuleBookDate} &lt; TODAY(), TODAY(), {!RuleBookDate}))</expression>
     </formulas>
 
     <formulas>

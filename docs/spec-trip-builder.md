@@ -148,6 +148,12 @@ costs more, `Save €1,000.00` when it costs less.
 The renderer is `sugati_journey.AlternativeOptionsController`. Its body is `(hidden)` managed
 package source, which is why this was established by experiment rather than by reading it.
 
+> **Update, Dec 11 2026:** for *unpriced* options the client itinerary does not use creation
+> order. It shows, in the day, the option with the **lowest `SB_Order__c`**; options that share an
+> Order come out in no fixed order. See "Client itinerary output" at the end. The app now puts
+> alternatives one above their slot's Order, so the oldest line is still the included one
+> everywhere (Build tab, trip total, client itinerary).
+
 ### The rule for the Build tab
 
 **The included option is the oldest line in its choice group, so the app must insert the
@@ -251,3 +257,322 @@ will still be there after an option is removed.
 |---|---|
 | 5 | **Quality fields are not used for now.** `Quality__c` on Activity and `Quality_Score__c` on Supplier are not read, and the library lists show no grades or "top pick" badges. `qualityScore` has been dropped from the stay query, the `Stay` type and the UI. Star rating (`S_Rating__c`) stays — it is the property's own rating, not a grade IWB assigns |
 | 6 | **Templates with no city data are hidden** from the picker rather than shown as unbuildable (see Template facts above) |
+
+## Start step (Dec 9 2026, Build tab step 1)
+
+Shown on the Build tab of a trip with **no lines**, to builders only. Code: `lib/build-layout.ts`
+(layout, unit-tested), `createPlannedLines()` in `lib/salesforce/build-save.ts` (write).
+
+| Rule | Why |
+|---|---|
+| A city block is a **stay**: the template's Accommodation line (city, start day, nights) | Templates park every city's recommendations on day 1, and day trips (Capri, Positano) sit inside the host stay with their own Where to go, so Where to go alone does not give city blocks |
+| Days before the first stay are trip-level and keep their day | Day 1 = international flight + recommendation pools |
+| A stay's departure day is the next city's arrival day; lines there with the *leaving* city's Where to go (check out, taxi, train) move with the leaving city | So reordering cities keeps each check-out with its own city |
+| Fewer nights: keep arrival and departure, drop middle days from the end. More nights: add **empty** days before departure. Never repeat days | Repeating would copy tours and dinners. **Open question for Derek** |
+| Removing a city drops its days and its day-1 recommendations; a swapped-in city starts empty | — |
+| Dates = trip departure date + (day − 1); a stay's To Date = From + chosen nights; other lines keep the template's length | Sugati computes `SB_Night__c` from the dates (confirmed on the test trip) |
+| The template's wording is copied: Itinerary Title, Itinerary Description, At A Glance, Booking Note | On insert Sugati only writes a generic title ("Private Car Service") and none for recommendations |
+| Bulk insert (sObject Collections, 100 per call), Order stamped from one `nextOrder` read; included option (oldest line of its choice group) inserted before alternatives, which share its Order | Creation order decides the included option (above); one call per line would exceed a Worker request's subrequest budget |
+
+Tested on `TEST- Build start step` (`006P100000gFFmXIAW`): Rome Amalfi, 114 lines over 9 days,
+titles and descriptions kept, nights 3 and 4 computed by Sugati, Research stage set by the IWB Flow.
+
+## Day view and line panel (Dec 9 2026, Build tab step 2)
+
+Code: `lib/day-view.ts` (rows, status, outline; unit-tested), `app/trips/[id]/build/day-view.tsx`,
+step 2 functions in `lib/salesforce/build-save.ts`, reads in `lib/salesforce/day-lines.ts`.
+
+| Rule | Detail |
+|---|---|
+| Rows | Priced (Accommodation, car transfers, Excursion/Tour): one row per option group, oldest line = included. Place types (Lunch Options, Aperitivo Time, Recommendation, Walk In Dinner Options / Dinner Reservation): one row per type per day. Rail, other travel and notes: one row per line |
+| Order in a day | From Date, then `SB_Order__c`. Move up/down renumbers the day's rows; all lines of a row share one Order |
+| Status | Gold dot when a row is TBD (TBD supplier or no place), or a place row has no gluten-free place while a traveller's Dietary flag mentions gluten/coeliac |
+| Include | Resolves the row's TBD line to the place (keeps creation order, so it stays the included one). With no row yet, creates the line |
+| + Client option | `addOption` on the included line: created after it, so it is an alternative. No "Make included" (decision 15) |
+| Places | One line per ticked place; unticked places are deleted; lines without a place (template text lines) are left alone |
+| + Add line | Stay / transfer / experience start on the "– TBD" supplier with Research on; train starts in Research; check out / free time start with a title; lunch / aperitivo / gelato / dinner create nothing until places are ticked |
+| Rail | Preferred departure is the line's **From time** (`sugati__S_SB_From_Time__c`, and the text `sugati__SB_From_Time__c`; Morning/Midday/Afternoon presets = 09:00/12:00/15:00, or any time). Class, which has no field, goes in `Booking_Note__c` ("Class: First"). "Queue for the booking team" = `Needs_Research__c` (Peter, Dec 9 2026) |
+| Move | Any day (decision 13); dates shift by the same number of days |
+| Remove | Deletes the row's lines (recycle bin); every write checks the lines belong to the trip |
+
+Findings: Sugati re-titles new Lunch Options lines "Lunch Options — <city>" on insert (Aperitivo keeps the
+title), so place rows show the activity name. The template's lunch/aperitivo/dinner lines point at generic
+activities ("Lunch (your choice)") with the places in the description, not one line per place. Rome has
+duplicate Activity records (two "Adelaide Ristorante & Salotto").
+### Generic meal lines become places (Peter, Dec 9 2026)
+
+"Yes, as long as it doesn't create redundant or duplicative rows." When the Start step lays out a
+template (`lib/place-expansion.ts`, run inside `loadTemplateForStart`):
+
+- A **generic** line is a Lunch Options / Lunch Reservation / Aperitivo Time / Walk In Dinner Options /
+  Dinner Reservation line whose activity has no `Labels_Tags__c` ("Lunch (your choice)", "Aperitivo Time").
+- Its title and description are matched against that city's places tagged for the meal (whole words,
+  4+ characters, case and accents ignored), in the order the text names them.
+- Duplicate place records (same name) → one, the oldest. A place already on that day → skipped.
+- The generic line is **replaced** by its places, and kept only when the text names none.
+
+Rome Amalfi: of 17 generic lines only day 3's aperitivo names places (Latteria Trastevere, Essenza Wine
+Bar); the others say "see Recommendations → Rome → Lunch" and are kept as they are.
+## City picks rail (Dec 9 2026, Build tab step 3)
+
+Always open beside the day card (`CityPicks` in `app/trips/[id]/build/day-view.tsx`): city select (defaults to
+the selected day's city; any city allowed, decision 13), chips Lunch / Aperitivo / Gelato / Walk-in dinner /
+Experiences / Stays / Transfers, search, a "From the call" badge (name appears in the call notes) and an
+"On Day n" badge (the place is already on those days). Library lists show each place name once (Salesforce
+duplicates: the oldest record).
+
+"Add to Day n" on the selected day:
+
+| Component | Result |
+|---|---|
+| Lunch / aperitivo / gelato / dinner | One more line in that day's row of that type (one line per place). Disabled when the place is already on the day |
+| Stay / transfer | Resolves the day's TBD row; else a **client option** of the row's included line (one stay / one car per slot); else a new row |
+| Experience | Resolves a TBD tour row; else a **new** line (experiences add up rather than replace each other) |
+## Drag and drop (Dec 9 2026, Build tab step 4)
+
+HTML5 drag and drop in `day-view.tsx`; the drops call the same server actions as the buttons.
+
+| Drag | Drop on | Result |
+|---|---|---|
+| A place (City picks) | A day in the outline, or the day card | Added to that day, by the City picks rules (step 3) |
+| A place | A row of the same component | Joins that row: one more place, or a client option of the included stay / transfer / experience |
+| A row | Another row of the same day | Reorders the day (`reorderRows`: one Order per row). A row with a From time gets a time between its new neighbours' times (halfway, or 30 min after / before the only timed neighbour), so time order and position agree (decision 12) |
+| A row | A day in the outline | Moves to that day, any city (decision 13); dates shift with it |
+
+Within a day rows sort by From Date, then From time when both have one, then Order. A client option added
+later now shares its slot's Order instead of taking the next one (`addOption`).
+## Client preview (Dec 9 2026, Build tab step 5)
+
+`app/trips/[id]/preview/page.tsx` + `lib/preview.ts` (tested). Read-only; shows only lines with Show in
+Itinerary on and Hide In Itinerary Day By Day off, as the client view does.
+
+- Hero: trip name, travellers' first names (or the pax count), dates, nights.
+- One section per day with a date column; items in the day view's row order.
+- Priced rows: the included option as the main item with its itinerary text; alternatives listed as
+  "Alternative <name>" with **no prices or price differences** (decision 16).
+- Place rows: "Lunch ideas in Rome" etc., place + neighbourhood (`Neighborhood__c`), grouped by city.
+  A generic meal line with no place keeps its own text.
+- Trains and other travel: title (route) and From time. Notes: title and text.
+- Itinerary HTML is sanitised before rendering (no scripts, styles, iframes, handlers, javascript: links).
+## Build failures and the Workers subrequest limit (Dec 9 2026)
+
+Found in Peter's demo: "Build days" made only Day 1, then stopped silently; later an edit failed with
+"Too many subrequests by single Worker invocation" (the Workers Free plan allows 50 per request).
+
+| Cause | Fix |
+|---|---|
+| Live templates still use two **inactive record types**: "Days at Leisure" (16 lines, self-guided walks, hikes, a free day) and "Image" (6, only on the hidden Hidden Gems template). The API refuses an inactive record type, so the batch holding the first such line failed after 200 Day-1 lines had been created | `adaptRecordTypes()` in `templates.ts`: Days at Leisure → **Free Time** (keeping its title and text); inactive types with no replacement are left out |
+| Every Salesforce call read the token from KV first (a subrequest each), doubling every request's count | `getSfSession()` keeps the token in memory; KV is read at most once per isolate |
+| Reorder, move and set-time updated **one line per request**: a reorder on Day 1 (239 lines on the Venice template) was ~480 subrequests | Bulk `updateMany` (sObject Collections PATCH, 200 per call) |
+| A failed build left the lines already created, and the Start panel then disappeared | `createPlannedLines` deletes what the run created if any batch fails (`BuildFailedError` says "nothing was created"); the panels show the real error, including a request that dies |
+| A half-built trip could not be restarted | On TEST- trips the day view offers "remove all n lines and start again" (checked on the server from the trip name; lines go to the recycle bin) |
+
+Measured on the Venice Verona Milan La Morra Santa Margherita template (335 lines, 15 days): **10 subrequests**
+for the whole build (8 queries, 2 inserts of up to 200), all 335 lines created, every day's count equal to the
+template's. Errors from bulk calls now name the real record and field instead of "rolled back".
+### Recommendations section (Dec 9 2026)
+
+The demo's Preview looked blank: the trip only had Day 1 lines, and those are the templates' recommendation
+pool (every city's places, 237 on the Venice template), which carry **Hide In Itinerary Day By Day = true**.
+The preview showed only day-by-day lines, so it had nothing but a one-line "Nothing to show yet."
+
+Now: day by day as before (`buildPreview`, hidden lines excluded), plus a **Recommendations** section
+(`buildRecommendations`) for lines with Show in Itinerary on and Hide In Itinerary Day By Day on, grouped by
+city, then by the place's first tag ("Milan → Museum"). An empty trip, or one with only recommendations, gets
+a clear message saying why and what to do. Venice template: 15 days, 98 day items, 228 places in 61 groups.
+## A line's "When": From/To date and time (Dec 9 2026)
+
+Peter: "how do I know or input the date and time (if applicable) of to/from (which is on the Sugati Trip
+Planning ui)". The line panel has a **When** section: From date + time, To date + time. Code: `lib/line-times.ts`
+(tested), `setLinesWhen` in `build-save.ts`, `saveWhen` action.
+
+| | Field |
+|---|---|
+| From / To date | `sugati__SB_From_Date__c`, `sugati__SB_To_Date__c` (Date) |
+| From / To time | `sugati__S_SB_From_Time__c`, `sugati__S_SB_To_Time__c` (Time, read by the planner; wall-clock "HH:mm", never shifted by a time zone) and the text `sugati__SB_From_Time__c`, `sugati__SB_To_Time__c`, kept in step |
+
+- Times are optional; To may not be before From; a time needs its date. Errors show in the panel and Apply waits.
+- Applies to every line of the row (a slot's options share it), in one bulk update.
+- **Day and From date stay in step.** Changing the From date moves the line to that day (day = From date − departure
+  + 1); moving it with the Day select shifts its dates by the same number of days (existing `moveLines`). Without a
+  departure date on the trip, the day is left alone.
+- Rows show the time under the title ("09:30 → 11:00"; a date only where it differs from the day, e.g. a stay's
+  "→ 5 Oct"); within a day, rows with times sort by From time (decision #12).
+- A train's preferred departure is its From time; the Morning / Midday / Afternoon presets set it.
+## Internal notes on a line (Dec 10 2026)
+
+From the Trip Planner review (Peter chose "Notes + Transport details"). Sugati's planner shows **Notes**
+(`sugati__SB_Notes__c`, long text) as a main-table column and on every type's detail tab; real trips use it on
+15% of lines. The line panel has an **Internal notes** box (🔒), saved with Apply; the row shows the first
+note on one line, "🔒 Internal: …". Code: `lib/line-notes.ts` (tested), `setLinesNotes` in `build-save.ts`,
+`saveNotes` action.
+
+- **Per Sugati line**, as in the planner: a row with several lines (a stay's options, a day's places, up to
+  hundreds on a Recommendation row) gets a line picker above one box; ● marks lines that have a note. Only
+  changed notes are written, in one bulk update.
+- **Never client-facing**: `loadPreviewLines` blanks `notes`, and Preview renders no notes. (In `next dev`,
+  React's debug data embeds raw Salesforce responses in every page; production builds don't.)
+- Not the client text (`SB_Itinerary_Description__c`) and not the booking team's `Booking_Note__c`.
+## Transport details on a line (Dec 10 2026)
+
+Second gap Peter picked. Transfers, trains, ferries, car hire and flights get a **Transport** section in the
+line panel, and the row shows "Roma Termini → Firenze S.M. Novella · Ref PDWA4N" or "Milan Malpensa (MXP) →
+Newark (EWR) · United Airlines UA19". Code: `lib/line-transport.ts` (tested), `setLinesTransport`,
+`saveTransport` / `transportPlaces` / `carriers` actions.
+
+| Panel | Sugati field |
+|---|---|
+| From | `SB_Departure_Airport_l__c` (lookup `sugati__Airport__c`, which also holds train stations) |
+| To | `SB_Arrival_Airport_l__c`, or a city: `S_SB_To_Where_to_go__c` |
+| Carrier, Flight no. (flights) | `SB_Carrier__c` (unrestricted picklist: free text + suggestions), `SB_Flight_No__c` (10) |
+| Departure / Arrival terminal (flights) | `SB_Departure_Terminal__c`, `SB_Arrival_Terminal__c` |
+| Check-in / meeting time | `SB_Check_In_Time__c` (5-char "HH:mm" text: no time zone involved) |
+| Booking ref (not flights) | `SB_Booking_Ref__c` (100) |
+
+- What Sugati shows as From/To is two read-only formulas, `S_SB_From/To_Place_Location__c`:
+  hotel (`S_SB_From/To_Supplier__c`) › airport/station › city (Where to go / To Where to go). The app sets the
+  lookups behind them; picking a station or city on a side clears a hotel there (it would still show), and a
+  To city clears the To station. Hotels are shown read-only (set in Sugati). Without a From pick, From shows the
+  line's city, like the formula.
+- One journey per row: written to every line of the row (a car slot's options), like the When.
+- Not built: PNR (4 lines in a year), Class for flights, hotel endpoints. Sugati has duplicate airport records
+  ("Malpensa (MXP)" and "Milan Malpensa (MXP)"); the picker lists both, with the IATA code.
+- Also: Apply no longer re-saves a line's client title/text unless it was edited (re-saving turned its HTML
+  into plain paragraphs), so editing transport or notes can't change the client's text.
+## Derek's review items (Dec 10 2026)
+
+- **My Work trip filter:** a Trip picker beside the status chips; the stat cards follow it. Drawers past the first 35 rows load on click (`loadBookingDetail`), so long queues stay within Cloudflare's subrequest limit.
+- **Drag and drop:** the row moves at once and saves in the background, with a toast when done; a failed save puts the old order back. A drop line shows whether the row lands above or below. Only lines whose Order changes are written. Lines with no From date count as on the day's date, so a hotel no longer always sorts last and saved moves stick. Move up and Move down in the line panel work the same way.
+- **Photos and maps:** each line shows the first Sugati Supplier Booking Image, the same images the digital itinerary uses. They are Salesforce Files, served through `/api/line-image/[id]` as the signed-in user. The Maps link uses the activity's Google Maps URL, else its coordinates, else the supplier's, else a search on name and address. Both appear in Build and Preview.
+- **City recommendations:** "+ Add all {city} recommendations" in City picks calls the invocable Apex `IWBCityRecommendations`. It creates the same Recommendation lines as the pilot `IWB_Add_City_Recommendations` flow, from `IWB_City_Bundle_Item__mdt` in bundle order. A place already on the trip is skipped, so pressing twice adds nothing, and a place listed under two categories is added once. `IWB_Recommendation_Rows_Park_On_Day_1` parks the lines on day 1. The pilot flow is unchanged.
+- **Hotel options:** open the stay row; in the panel's Library, "+ Client option" adds that hotel as another option. Dropping a hotel from City picks onto the stay row does the same. Option 1 stays the included one (#15) and option prices stay internal (#16).
+## Fixes before training (Dec 10 2026)
+
+- **Times:** the From/To time boxes are wide enough to show AM/PM. A half-entered time (hours and minutes, no AM/PM) holds no value in the browser, so the box turns red, a message explains why, and Apply stays off until it is finished or cleared.
+- **Preview times:** every item with a From time shows it ("3:00–4:00 pm"), not only trains and transfers.
+- **Day dropdown:** the Day choice in Position saves with Apply, like every other field, and Cancel discards it.
+- **This hotel / tour / transfer:** clicking a stay, tour or car row opens a section at the top of the panel with the included option's name, address, supplier phone, email and website, its internal note, and its editable Title and Client text. Below it are the client choices and the Library. Option prices stay internal.
+- **Client wording:** Title and Client text can now be edited on every row with one line to describe, including hotels, tours, cars and single-place restaurant rows. A row of several places keeps each place's own Sugati text. The text is saved only when it was edited, so untouched HTML keeps its formatting.
+## New trip from scratch (Dec 10 2026)
+
+Peter lifted the hold on this (Lead auto-convert stays parked). "+ New trip" on the trips page (builders only) opens `/trips/new`:
+
+- **Client:** search existing Contacts by name or email, or add a new one (first name, last name, email, phone). A new client becomes an Account and a Contact; this org has no person accounts.
+- **Trip:**
+  - **Name:** "{client} - Italy" by default, as the web form names trips.
+  - **Dates:** departure and return, or blank while undecided.
+  - **Travellers:** adults and children, written to Sugati's Adult/Child fields, from which Sugati works out Pax.
+  - **Cities:** stored as "Rome; Florence", the way the web form stores them.
+  - **Owner:** the signed-in user by default.
+- **Created as:**
+  - **Opportunity:** FIT Booking, stage **Presentation Scheduled**, where website trips start (Peter chose this Dec 10; at first it was Enquiry). Nothing fires on that stage by itself, Close Date 90 days out like the web form's trips, Booking Contact = the client.
+  - **Group Member:** the client as lead traveller, so the Travelers tab and traveller flags work at once.
+  - Then Build opens on the new trip.
+- **What fires (checked on TEST- trips, Dec 10):**
+  - `IWB_Default_Deposit_Amount` sets the deposit to 500.
+  - Sugati's triggers are before-insert field defaults.
+  - No email, task, client group or background job.
+  - The ATOL workflow rule is inactive.
+  - `External_Tour_Booking_With_No_Payment_Expiry_Timer` is managed and meant for tour bookings; no effect was seen.
+
+## Client itinerary output (Dec 11 2026)
+
+From the Dec 10 meeting: trips built in the app looked thin in Sugati's client itinerary. Tested on
+`006P100000gIMpvIAG` (Peter Test LarsonTEst - Italy) against the live digital itinerary.
+
+### Library text (`lib/itinerary-text.ts`)
+
+Sugati's "Refresh all" copies the place's Itinerary Text (`sugati__Itinerary_Text__c.IT_Message__c`,
+Approved, keyed by Supplier / What to do / Transfer Option) into `SB_Itinerary_Description__c`. Hotel
+texts carry "Why consider this stay", Highlights and an "Explore the property" link; template copies
+carried older text without them. The itinerary uses the line's own text for stays
+(`Day_By_Day_Accom_Description_Source__c` = Current on the trip's settings).
+
+- New lines: a stay or tour put on a day ("Include", "+ Client option") gets its place's library
+  text; template hotels get it in the Start step (other template lines keep the template's
+  trip-specific wording); switching a hotel's supplier takes the new hotel's text unless the text
+  was edited; each newly ticked place gets its own text.
+- **Refresh text from library**: trip-wide (Build tab, under "+ Add line") for **stays and tours
+  only** — the library texts for trains, transfers and the lunch / aperitivo slots are generic
+  ("Trenitalia…") while the template's are about this trip, so refreshing them would make the
+  itinerary worse. Per line from the details card, any type.
+- **Never over hand-edited text**: `SB_Itinerary_Description__c` has field history. A change more
+  than a minute after the line was created (Sugati fills text in the insert's own save) counts as an
+  edit — in the app, in the planner, or by an earlier refresh. The trip-wide refresh skips those and
+  says how many it kept; the details card asks first. If the history cannot be read, every line with
+  text counts as edited.
+
+### Grouped recommendation picks
+
+The places ticked for one slot on one day are one slot with options (one Supplier Booking Choice,
+option 1 = oldest line, options 2..n in pick order), not one line per place. The Build tab is
+unchanged: a place row still lists every place, ticks reflect what is on the day, unticking removes.
+
+How the client itinerary shows it: the included pick in the day with its text, then "N additional
+options" listing the others with their text ("Option 2 · Barnum — A hip coffee…"). This does **not**
+depend on `Show_Alternative_Options__c`: with it off (as Send pricing sets it) the options still
+show in the day; that flag governs the separate Alternative Options section that prices them.
+
+**Which option shows in the day: the lowest Order.** With every option on one Order (what the app and
+the planner did), Journey showed option 2 in the day on day 9 and a different pick on day 2 each
+time Orders were touched; swapping Option Numbers changed nothing. Giving option 1 a lower Order than
+its alternatives made it the one shown, every time. So the app now writes alternatives one above
+their slot's Order (`ALTERNATIVE_ORDER_OFFSET` in `lib/salesforce/build-save.ts`) everywhere it sets
+Order: + Client option, the Start step, grouped picks, Move up/down and Move to day. Alternatives are
+nested under option 1, so their Order places nothing in the day.
+
+Not covered: lines the IWBCityRecommendations Apex creates ("Add the city's bundle") are still one
+line per place; that is Salesforce metadata, for a later PR.
+
+### Journey summary (`lib/trip-summary.ts`)
+
+`Itinerary_Configuration__c.Trip_Summary_Content__c` ("Journey Summary" at the top of the
+itinerary) was IWB's generic text on every trip. The app writes an overview of the trip instead:
+
+> Your 11-day journey through Italy: 3 nights in Rome, 3 in Florence and 3 in Venice.
+> **Day 1 · Tue, 20 April 2027**: Check in for your flights
+> **3 nights in Rome**: Donna Camilla Savelli Hotel. Private Rome Guided Driving Tour, … and Private Vatican Tour.
+> …
+> **Day 11 · Fri, 30 April 2027**: Private water taxi: hotel → Marco Polo Airport
+
+Stays from the included Accommodation lines (city, nights, hotel), each stay's included tours and
+excursions, and the first and last day's transfer or first titled line. Written just before Send
+itinerary emails, and from "Write trip summary" on Preview. The stored text starts with an invisible
+`<!-- iwb-trip-summary:hash -->` marker, so the app can tell its own text from a hand edit: an empty
+summary, IWB's default (the `Is_Default__c` configuration's text) or the app's own unchanged text is
+replaced; anything else is kept by Send itinerary and replaced from Preview only after the builder
+confirms. A trip with no itinerary settings yet is told so; the app never creates them.
+
+
+## At-a-glance wording (Dec 11 2026)
+
+The client's "At a glance" text (`SB_Itinerary_At_A_Glance__c`) is written by our Apex
+`IWBItineraryGlance` (called from `IWBHotelRoomTextTrigger`, before insert/update), not by the
+`IWB_Row_*` flows. Lines it manages carry `IWB_At_A_Glance_Managed__c`; text edited by hand turns that
+off and is never overwritten. Generic wording on trip `006P100000gIMpvIAG` ("Transfer: Rome.", "Train:
+Florence.", "Check out of Check Out Day…") came from its transport and check-out branches:
+
+- **Transfers, trains, flights, boats**: `<type>: <from> → <to>` from the line's own From/To (supplier,
+  station or airport; To may be a city), `<type> to <to>` / `<type> from <from>` with one side, plus
+  `· departs <time>` from the From time. With no From/To, the line's title ("Taxi: hotel → Roma Termini");
+  the trip's city alone is no longer used.
+- **Check out**: `Check out of <hotel>.` — the hotel whose stay ends that day (its To date, else Day +
+  Nights), included option only; else "Check out of your hotel (in <city>)."
+- **Tours and excursions**: before the booking is released, the Meeting point and Guide the builder
+  inserted into the client text also show at a glance.
+- **Hotels**: unchanged (name, stay, room type when set).
+- A line still showing one of the old generic texts counts as managed, so it is rewritten on its next save.
+
+## City Recommendations for trips built from scratch (Dec 11 2026)
+
+The itinerary's Recommendations section lists the trip's "Recommendation" rows (Hide In Itinerary Day
+By Day on, parked on Day 1). Templates carry 48–246; trips started from scratch had none, and a city
+swapped in at the Start step lost its template city's rows without getting its own.
+
+- Including a **stay** in a city adds that city's bundle (`IWBCityRecommendations`, from
+  `IWB_City_Bundle_Item__mdt`; it skips places already on the trip, so a second hotel adds nothing).
+- The Start step adds the bundle of each city swapped in for a template city.
+- These rows are **not options**: they are a list, not a choice for one slot, so they are not grouped.
+- The Build tab leaves them out of the day view and shows only a count. On Day 1 they used to form one
+  "place" row of ~200 places that a single Remove deleted: that is how trip `006P100000gIMpvIAG` lost
+  its 199 (removed together at 21:54 UTC on Dec 10, six minutes after the Start step).

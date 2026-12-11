@@ -2,10 +2,16 @@ import { getSession } from '@/lib/auth/session'
 import { soqlString } from '@/lib/salesforce/client'
 import { loadConfig } from '@/lib/salesforce/config'
 import { getFlaggableBookings, getTripHeader } from '@/lib/salesforce/trip'
-import { evaluateRedFlags } from '@/lib/red-flags'
+import { evaluateDeadlineAlerts } from '@/lib/deadline-alerts'
 import { STATUS_CLASS, statusColour } from '@/lib/status-colour'
-import { strings } from '@/lib/i18n'
+import { getStrings } from '@/lib/i18n/server'
+import { flagsForLine, rollUpTravelerFlags } from '@/lib/traveler-flags'
+import { loadTravelerFlagConfig, loadTravelersForFlags } from '@/lib/salesforce/traveler-flags'
+import { TravelerFlagRow } from '@/components/traveler-flag-row'
 import { ResearchToggle } from './research-toggle'
+import { cantBookYet } from '@/lib/salesforce/booking-types'
+import { loadBookerOptions } from '@/lib/salesforce/bookings'
+import { ReassignLine, ReassignWholeTrip } from '@/components/reassign'
 
 export const dynamic = 'force-dynamic'
 
@@ -19,6 +25,8 @@ interface Row {
   sugati__SB_Day__c: number | null
   Needs_Research__c: boolean
   Booking_Assignee__c: string | null
+  sugati__SB_Supplier__c: string | null
+  sugati__SB_Supplier__r: { Name?: string } | null
 }
 
 /**
@@ -27,16 +35,16 @@ interface Row {
  * so a flag in the header can be traced to a row.
  */
 export default async function TripBookingsPage({ params }: { params: Promise<{ id: string }> }) {
-  const t = strings()
+  const t = (await getStrings())
   const session = await getSession()
   const { id } = await params
   const client = session.sf
 
-  const [rows, trip, flaggable, config, assignees] = await Promise.all([
+  const [rows, trip, flaggable, config, assignees, flagConfig, people, reassignOptions] = await Promise.all([
     client.soql<Row>(
       `SELECT Id, Name, Task_Title__c, Booking_Stage__c, Booking_Action_By__c,
               sugati__SB_Component_Name__c, sugati__SB_Day__c, Needs_Research__c,
-              Booking_Assignee__c
+              Booking_Assignee__c, sugati__SB_Supplier__c, sugati__SB_Supplier__r.Name
        FROM sugati__Supplier_Booking__c
        WHERE sugati__SB_Opportunity__c = ${soqlString(id)}
          AND Booking_Stage__c != null
@@ -50,9 +58,16 @@ export default async function TripBookingsPage({ params }: { params: Promise<{ i
          SELECT Booking_Assignee__c FROM sugati__Supplier_Booking__c
          WHERE sugati__SB_Opportunity__c = ${soqlString(id)} AND Booking_Assignee__c != null)`,
     ),
+    loadTravelerFlagConfig(client),
+    loadTravelersForFlags(client, id),
+    // Liaison and owners reassign lines here (docs/roles.md).
+    session.can.reassign ? loadBookerOptions(client) : Promise.resolve(null),
   ])
 
-  const flags = trip ? evaluateRedFlags(trip, flaggable, config.redFlagRules) : []
+  // Traveller flags are rolled up for the party; each row shows only those that apply to its\n  // type (Applies_To__c on IWB_Traveler_Flag__mdt): dietary on restaurants, mobility on hotels.\n  // Trip-wide ones (Nervous, VIP...) are in the trip header.
+  const travelerFlags = rollUpTravelerFlags(people.travelers, people.trip, flagConfig)
+
+  const flags = trip ? evaluateDeadlineAlerts(trip, flaggable, config.deadlineAlerts) : []
   // Which flags touch which row, so the header count and the row icons agree.
   const flagsByBooking = new Map<string, string[]>()
   for (const flag of flags) {
@@ -66,14 +81,17 @@ export default async function TripBookingsPage({ params }: { params: Promise<{ i
   const canFlagResearch = session.can.build
 
   if (rows.length === 0) {
-    return <main className="p-8 text-sm text-stone-500">{t.bookings.empty}</main>
+    return <main className="p-8 text-sm text-iwb-charcoal/70">{t.bookings.empty}</main>
   }
 
   return (
-    <main className="p-8">
+    <main className="p-6">
+      <div className="iwb-card overflow-x-auto">
+        <h2 className="mb-4 font-display text-xl text-iwb-green">{t.bookings.title}</h2>
+        {reassignOptions && <ReassignWholeTrip tripId={id} options={reassignOptions} />}
       <table className="w-full border-collapse text-sm">
         <thead>
-          <tr className="border-b border-stone-200 text-left text-xs uppercase tracking-wide text-stone-500">
+          <tr className="border-b border-iwb-sand text-left text-xs uppercase tracking-wide text-iwb-charcoal/70">
             <th className="py-2 pr-3 font-medium">{t.bookings.component}</th>
             <th className="py-2 pr-3 font-medium">{t.booking.stage}</th>
             <th className="py-2 pr-3 font-medium">{t.booking.dueDate}</th>
@@ -85,24 +103,40 @@ export default async function TripBookingsPage({ params }: { params: Promise<{ i
           {rows.map((row) => {
             const rowFlags = flagsByBooking.get(row.Id) ?? []
             return (
-              <tr key={row.Id} className="border-b border-stone-100 align-top">
+              <tr key={row.Id} className="border-b border-iwb-sand/60 align-top">
                 <td className="py-2 pr-3">
                   {rowFlags.length > 0 && (
-                    <span className="mr-1 text-red-600" title={rowFlags.join('\n')} aria-label={t.trip.redFlags}>
+                    <span className="mr-1 text-red-600" title={rowFlags.join('\n')} aria-label={t.trip.deadlineAlerts}>
                       ⚑
                     </span>
                   )}
                   {row.Task_Title__c ?? row.Name}
-                  <span className="ml-2 text-stone-400">{row.sugati__SB_Component_Name__c}</span>
+                  <span className="ml-2 text-iwb-charcoal/50">{row.sugati__SB_Component_Name__c}</span>
+                  {cantBookYet(
+                    { stage: row.Booking_Stage__c, supplierId: row.sugati__SB_Supplier__c, supplierName: row.sugati__SB_Supplier__r?.Name ?? null },
+                    trip?.stage ?? null,
+                  ) && (
+                    <span className="ml-2 rounded-full bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700">{t.bookings.cantBookTbd}</span>
+                  )}
+                  <TravelerFlagRow flags={flagsForLine(travelerFlags, row.sugati__SB_Component_Name__c)} className="ml-2 align-middle" />
                 </td>
-                <td className="py-2 pr-3 text-stone-600">{row.Booking_Stage__c}</td>
+                <td className="py-2 pr-3 text-iwb-charcoal/80">{row.Booking_Stage__c}</td>
                 <td className={`py-2 pr-3 ${STATUS_CLASS[statusColour(row.Booking_Action_By__c, config.statusAmberDays)]}`}>
                   {row.Booking_Action_By__c ?? t.booking.noDueDate}
                 </td>
-                <td className="py-2 pr-3 text-stone-600">
-                  {row.Booking_Assignee__c
-                    ? (userName.get(row.Booking_Assignee__c) ?? row.Booking_Assignee__c)
-                    : <span className="text-stone-400">{t.bookings.unassigned}</span>}
+                <td className="py-2 pr-3 text-iwb-charcoal/80">
+                  {reassignOptions ? (
+                    <ReassignLine
+                      bookingId={row.Id}
+                      assigneeId={row.Booking_Assignee__c}
+                      assigneeName={row.Booking_Assignee__c ? userName.get(row.Booking_Assignee__c) : null}
+                      options={reassignOptions}
+                    />
+                  ) : row.Booking_Assignee__c ? (
+                    (userName.get(row.Booking_Assignee__c) ?? row.Booking_Assignee__c)
+                  ) : (
+                    <span className="text-iwb-charcoal/50">{t.bookings.unassigned}</span>
+                  )}
                 </td>
                 <td className="py-2">
                   {canFlagResearch ? (
@@ -117,6 +151,7 @@ export default async function TripBookingsPage({ params }: { params: Promise<{ i
           })}
         </tbody>
       </table>
+      </div>
     </main>
   )
 }

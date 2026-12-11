@@ -72,20 +72,31 @@ async function exchange(env: AppEnv, username: string): Promise<SfSession> {
   return { accessToken: body.access_token, instanceUrl: body.instance_url, userId, username };
 }
 
-/** Cached per user in KV (production) or memory (dev/tests). */
+/**
+ * Cached per user in memory, backed by KV in production.
+ *
+ * Memory first, always. Every Salesforce call asks for the session, and on Workers each KV
+ * read is a subrequest: reading KV on every call doubled a request's subrequests and broke
+ * large builds on the Free plan's 50-subrequest limit (Dec 9 2026). Now KV is read at most
+ * once per isolate per token, only when memory has nothing.
+ */
 export async function getSfSession(env: AppEnv, username: string, kv?: KVLike): Promise<SfSession> {
   const key = `sf:${username.toLowerCase()}`;
   const store = kv ?? env.SF_TOKENS;
+  const cached = memoryCache.get(key);
+  if (cached && cached.expires > Date.now()) return cached.value;
   if (store) {
     const hit = await store.get(key);
-    if (hit) return JSON.parse(hit) as SfSession;
-  } else {
-    const hit = memoryCache.get(key);
-    if (hit && hit.expires > Date.now()) return hit.value;
+    if (hit) {
+      const session = JSON.parse(hit) as SfSession;
+      // KV's TTL bounds the token's age; hold it in memory only briefly on top of that.
+      memoryCache.set(key, { value: session, expires: Date.now() + 5 * 60 * 1000 });
+      return session;
+    }
   }
   const session = await exchange(env, username);
+  memoryCache.set(key, { value: session, expires: Date.now() + TOKEN_TTL_SECONDS * 1000 });
   if (store) await store.put(key, JSON.stringify(session), { expirationTtl: TOKEN_TTL_SECONDS });
-  else memoryCache.set(key, { value: session, expires: Date.now() + TOKEN_TTL_SECONDS * 1000 });
   return session;
 }
 

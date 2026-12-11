@@ -36,6 +36,8 @@ export interface BookingSummary {
   tripStage: string | null
   serviceDate: string | null
   needsResearch: boolean
+  /** For a paused line: the main stage it paused from (field history), if known. */
+  pausedFrom?: string | null
 }
 
 export interface BookingDetail extends BookingSummary {
@@ -45,4 +47,52 @@ export interface BookingDetail extends BookingSummary {
   toDate: string | null
   assigneeId: string | null
   whereToGoName: string | null
+  /** The Book by rule's label (IWB_Book_By_Rule__mdt), e.g. "Hotels: at signing". */
+  bookByRule: string | null
+  /** Record type name, e.g. "Rail" (decides which confirmation fields show). */
+  recordType: string | null
+  /** Confirmations (existing Sugati fields; spec section C). */
+  reservationRef: string | null
+  /** When the reservation was confirmed (ISO datetime), or null. */
+  reservationConfirmed: string | null
+  ticketNo: string | null
+  pnr: string | null
+  /** Sugati formula: read only. */
+  supplierVoucher: string | null
+  /** The client-facing service description (customisation text), HTML from Sugati. */
+  serviceDescription: string | null
+  /** The trip builder's internal notes on the line (`sugati__SB_Notes__c`), staff only. */
+  internalNotes: string | null
+  supplierEmail: string | null
+  supplierPhone: string | null
+}
+
+/** A traveller as the booking drawer lists them. */
+export interface DrawerTraveller {
+  id: string
+  name: string
+  dob: string | null
+  dietary: string | null
+  mobility: string | null
+}
+
+/** The confirmation fields a booker can edit in the drawer. */
+export interface ConfirmationEdit {
+  reservationRef: string
+  ticketNo: string
+  pnr: string
+}
+
+/** Trip stages after signing (IWBBookingWork's SIGNED_STAGES). */
+export const SIGNED_TRIP_STAGES = ['Contract Signed', 'Booked'] as const
+
+/**
+ * A line the automation leaves in Research at signing: no supplier, or a "... TBD" placeholder
+ * supplier (the same test as IWBBookingWork.isTbd and the Supplier_Required_To_Book rule). Display
+ * only: Salesforce decides; the app shows why a line didn't move.
+ */
+export function cantBookYet(line: { stage: string | null; supplierId: string | null; supplierName: string | null }, tripStage: string | null): boolean {
+  if (!tripStage || !(SIGNED_TRIP_STAGES as readonly string[]).includes(tripStage)) return false
+  if (line.stage !== 'Research') return false
+  return !line.supplierId || (line.supplierName ?? '').toUpperCase().includes('TBD')
 }

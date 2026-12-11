@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Use_Supplier_Lead_Time__c</fullName>
+    <label>Use Supplier Lead Time</label>
+    <description>Restaurants: a numeric supplier Booking Lead Time (BE_Booking_Lead_Time__c) replaces the offset, as days before the service date.</description>
+    <externalId>false</externalId>
+    <fieldManageability>DeveloperControlled</fieldManageability>
+    <defaultValue>false</defaultValue>
+    <type>Checkbox</type>
+</CustomField>

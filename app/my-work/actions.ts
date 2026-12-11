@@ -3,23 +3,145 @@
 import { revalidatePath } from 'next/cache'
 
 import { getSession } from '@/lib/auth/session'
-import { setBookingNote, setBookingStage, type BookingStage } from '@/lib/salesforce/bookings'
+import { refusedBecause, ruleMessage, withAllergiesLine, withModifyLine } from '@/lib/booking-confirm'
+import { getLocale } from '@/lib/i18n/server'
+import { strings } from '@/lib/i18n'
+import {
+  getBookingDetail,
+  setBookingNote,
+  setBookingStage,
+  setConfirmation,
+  setReservationConfirmed,
+  resumeBooking,
+  startModify,
+  type BookingDetail,
+  type BookingStage,
+  type ConfirmationEdit,
+} from '@/lib/salesforce/bookings'
+import { listBookingFiles, removeBookingFile, sameUser, type BookingFile } from '@/lib/salesforce/booking-files'
+
+class NoteFullError extends Error {}
+
+const SF_ID = /^[a-zA-Z0-9]{15}(?:[a-zA-Z0-9]{3})?$/
+
+/**
+ * What a drawer save returns. Server action errors reach the browser without their message in
+ * production, so a refusal comes back as a value: `error` is the Salesforce rule's message in
+ * the reader's language (completion checks, spec section E), or a generic "could not save".
+ */
+export type DrawerResult = { ok: true; detail: BookingDetail | null } | { ok: false; error: string }
+
+async function drawerSave(bookingId: string, save: (session: Awaited<ReturnType<typeof getSession>>) => Promise<void>): Promise<DrawerResult> {
+  if (!SF_ID.test(bookingId)) return { ok: false, error: strings(await getLocale()).errors.notFound }
+  const session = await getSession()
+  try {
+    await save(session)
+  } catch (error) {
+    const locale = await getLocale()
+    const rule = refusedBecause(error)
+    if (rule) return { ok: false, error: ruleMessage(rule, locale) }
+    if (error instanceof NoteFullError) return { ok: false, error: strings(locale).booking.noteFull }
+    if (error instanceof RangeError) return { ok: false, error: strings(locale).booking.tooLong }
+    console.error('[my-work] save failed', error instanceof Error ? error.message : error)
+    return { ok: false, error: strings(locale).errors.saveFailed }
+  }
+  revalidatePath('/my-work')
+  return { ok: true, detail: await getBookingDetail(session.sf, bookingId) }
+}
+
+/**
+ * One booking's drawer record, for rows past the ones the page preloads (Cloudflare allows
+ * 50 subrequests per request, so a long queue cannot preload every drawer).
+ */
+export async function loadBookingDetail(bookingId: string) {
+  if (!SF_ID.test(bookingId)) return null
+  const session = await getSession()
+  return getBookingDetail(session.sf, bookingId)
+}
 
 /**
  * Move a booking to a new stage.
  *
  * Returns the re-read record so the UI shows the due date `IWB_Booking_Stage_Due_Date`
  * computed, rather than guessing it. The app never writes that date itself (decision #4).
+ * A completion check that refuses the move comes back as `error`.
  */
-export async function moveStage(bookingId: string, stage: BookingStage) {
-  const session = await getSession()
-  const detail = await setBookingStage(session.sf, bookingId, stage)
-  revalidatePath('/my-work')
-  return detail
+export async function moveStage(bookingId: string, stage: BookingStage): Promise<DrawerResult> {
+  return drawerSave(bookingId, (session) => setBookingStage(session.sf, bookingId, stage).then(() => undefined))
 }
 
-export async function saveNote(bookingId: string, note: string) {
+export async function saveNote(bookingId: string, note: string): Promise<DrawerResult> {
+  return drawerSave(bookingId, (session) => setBookingNote(session.sf, bookingId, note))
+}
+
+export async function saveConfirmation(bookingId: string, edit: ConfirmationEdit): Promise<DrawerResult> {
+  return drawerSave(bookingId, (session) => setConfirmation(session.sf, bookingId, edit))
+}
+
+/** Back to the main stage the booking paused from (field history), or Book. */
+export async function resume(bookingId: string): Promise<DrawerResult> {
+  return drawerSave(bookingId, (session) => resumeBooking(session.sf, bookingId).then(() => undefined))
+}
+
+/**
+ * Move to Modify, with what changed added to the note in the same save. Salesforce
+ * (IWBBookingModify) gives the trip owner a Task quoting it.
+ */
+export async function modify(bookingId: string, whatChanged: string): Promise<DrawerResult> {
+  return drawerSave(bookingId, async (session) => {
+    if (!whatChanged.trim()) throw new RangeError('empty')
+    const current = await getBookingDetail(session.sf, bookingId)
+    const note = withModifyLine(current?.note ?? null, new Date().toISOString().slice(0, 10), whatChanged)
+    if (note === null) throw new NoteFullError()
+    await startModify(session.sf, bookingId, note)
+  })
+}
+
+/** The "Confirmed" tick: stamps now, or clears. */
+export async function markConfirmed(bookingId: string, confirmed: boolean): Promise<DrawerResult> {
+  return drawerSave(bookingId, (session) => setReservationConfirmed(session.sf, bookingId, confirmed ? new Date() : null))
+}
+
+/**
+ * "Allergies checked": adds a dated line with the booker's name to the Note, which is what
+ * Allergies_Checked_Before_Leaving_Book looks for (no new field).
+ */
+export async function checkAllergies(bookingId: string): Promise<DrawerResult> {
+  return drawerSave(bookingId, async (session) => {
+    const current = await getBookingDetail(session.sf, bookingId)
+    const today = new Date().toISOString().slice(0, 10)
+    const note = withAllergiesLine(current?.note ?? null, today, session.name)
+    if (note === null) throw new NoteFullError()
+    await setBookingNote(session.sf, bookingId, note)
+  })
+}
+
+/** The booking's files, loaded when its drawer opens (not preloaded: subrequest budget). */
+export async function loadBookingFiles(bookingId: string): Promise<BookingFile[] | null> {
+  if (!SF_ID.test(bookingId)) return null
   const session = await getSession()
-  await setBookingNote(session.sf, bookingId, note)
-  revalidatePath('/my-work')
+  try {
+    return mark(await listBookingFiles(session.sf, bookingId), session.salesforceUserId)
+  } catch (error) {
+    console.error('[my-work] files failed', error instanceof Error ? error.message : error)
+    return null
+  }
+}
+
+/** Remove a file the signed-in user uploaded. */
+export async function deleteBookingFile(bookingId: string, documentId: string): Promise<{ ok: boolean; files: BookingFile[] | null }> {
+  if (!SF_ID.test(bookingId) || !/^069[a-zA-Z0-9]{12}(?:[a-zA-Z0-9]{3})?$/.test(documentId)) return { ok: false, files: null }
+  const session = await getSession()
+  try {
+    await removeBookingFile(session.sf, bookingId, documentId, session.salesforceUserId)
+  } catch (error) {
+    console.error('[my-work] remove file failed', error instanceof Error ? error.message : error)
+    const files = await listBookingFiles(session.sf, bookingId).catch(() => null)
+    return { ok: false, files: files && mark(files, session.salesforceUserId) }
+  }
+  return { ok: true, files: mark(await listBookingFiles(session.sf, bookingId), session.salesforceUserId) }
+}
+
+function mark(files: BookingFile[], userId: string): BookingFile[] {
+  return files.map((file) => ({ ...file, mine: sameUser(file.createdById, userId) }))
 }
