@@ -19,7 +19,7 @@ import { useLocale, useStrings } from '@/lib/i18n/client'
 import { intlLocale } from '@/lib/i18n'
 import { partnerEmail } from '@/lib/partner-email'
 import { allergiesChecked, isRestaurant, showsTickets, voucherUrl, websiteFrom } from '@/lib/booking-confirm'
-import { checkAllergies, emailedPartner, markConfirmed, modify, moveStage, resume, saveConfirmation, saveNote, saveTourDetails, type DrawerResult } from '@/app/my-work/actions'
+import { cancelLine, checkAllergies, emailedPartner, markConfirmed, modify, moveStage, resume, saveConfirmation, saveNote, saveTourDetails, type DrawerResult } from '@/app/my-work/actions'
 
 /**
  * The booking drawer: where a booker moves a line through its stages. A side panel beside
@@ -62,6 +62,8 @@ export function BookingDrawer({
   /** A completion check that refused a stage move: shown in the drawer until the next save. */
   const [blocked, setBlocked] = useState<string | null>(null)
   /** Moving to Modify asks what changed first (it goes in the note and the owner's Task). */
+  const [cancelling, setCancelling] = useState(false)
+  const [cancel, setCancel] = useState({ amount: '', reason: '' })
   const [modifying, setModifying] = useState(false)
   const [whatChanged, setWhatChanged] = useState('')
   const working = useWorking()
@@ -550,6 +552,60 @@ export function BookingDrawer({
         </section>
       )}
 
+      {current.bookingStatus === 'Cancelled' ? (
+        <div role="status" className="rounded-xl border border-red-300 bg-red-50 px-3 py-2.5 text-sm text-red-900">
+          <b className="block">{b.cancel.cancelled}</b>
+          {current.cancellationAmount !== null && b.cancel.amountWas(current.cancellationAmount.toFixed(2))}
+        </div>
+      ) : cancelling ? (
+        <section aria-label={b.cancel.title} className="rounded-xl border border-red-300 bg-red-50 p-3 text-sm">
+          <h3 className="font-semibold text-red-900">{b.cancel.title}</h3>
+          <label className="mt-2 block">
+            <span className="text-[11px] uppercase tracking-wider text-red-900/70">{b.cancel.amount}</span>
+            <input
+              value={cancel.amount}
+              inputMode="decimal"
+              disabled={pending}
+              onChange={(event) => setCancel({ ...cancel, amount: event.target.value })}
+              placeholder="0"
+              className="mt-0.5 w-full rounded-full border border-iwb-sand bg-white px-3 py-1.5"
+            />
+          </label>
+          <label className="mt-2 block">
+            <span className="text-[11px] uppercase tracking-wider text-red-900/70">{b.cancel.reason}</span>
+            <input
+              value={cancel.reason}
+              maxLength={150}
+              disabled={pending}
+              onChange={(event) => setCancel({ ...cancel, reason: event.target.value })}
+              className="mt-0.5 w-full rounded-full border border-iwb-sand bg-white px-3 py-1.5"
+            />
+          </label>
+          <p className="mt-1 text-xs text-red-900/80">{b.cancel.hint}</p>
+          <div className="mt-2 flex gap-2">
+            <button
+              type="button"
+              disabled={pending || !cancel.reason.trim()}
+              onClick={() => {
+                if (!window.confirm(b.cancel.confirm)) return
+                save(t.working.saving, () =>
+                  cancelLine(current.id, cancel.amount, cancel.reason).then((result) => {
+                    if (result.ok) setCancelling(false)
+                    return result
+                  }),
+                )
+              }}
+              className="rounded-full bg-red-700 px-4 py-1.5 font-button text-sm text-white hover:opacity-90 disabled:opacity-50"
+            >
+              {b.cancel.do}
+            </button>
+            <button type="button" onClick={() => setCancelling(false)} className="rounded-full px-3 py-1.5 text-sm text-red-900/80 hover:bg-white">
+              {w.cancel}
+            </button>
+          </div>
+        </section>
+      ) : null}
+
       <BookingFiles bookingId={current.id} />
 
       <RelatedTasks
@@ -587,6 +643,11 @@ export function BookingDrawer({
       )}
 
       {error && <p className="text-sm text-red-700">{error}</p>}
+      {current.bookingStatus !== 'Cancelled' && !cancelling && (
+        <button type="button" disabled={pending} onClick={() => setCancelling(true)} className="self-start text-sm text-red-700 underline underline-offset-2 hover:text-red-900 disabled:opacity-50">
+          {b.cancel.open}
+        </button>
+      )}
     </aside>
   )
 }

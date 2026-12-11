@@ -140,6 +140,9 @@ Today: long text `Contact.Red_Flags__c` + Google sheet. Target: multi-select pic
 
 One event: Cancelled → cancellation task to booking owner; booker enters supplier refund; trip builder enters client refund (`sugati__SB_Cancellation_Amt__c`). Whole trip: one action → all bookings Cancelled + task per owner.
 
+
+**Built Dec 11 2026.** One line: the drawer's **Cancel booking…** asks for the supplier cancellation charge (`sugati__SB_Cancellation_Amt__c`, typed "120" or "120,50") and a reason, then saves status **Cancelled** (`sugati__SB_Booking_Status__c`), the amount and a `Cancelled: <date> <reason>` line in the note in one save (the stage is left as it was). Whole trip: **Cancel whole trip…** on the Bookings tab (liaison and owners) cancels every open line with the reason (the oldest note text is trimmed if a note is full). In Salesforce (Apex `IWBBookingCancel`, after-update trigger `IWBBookingCancelTrigger`): one **Client refund** Task per trip for the trip owner listing each cancelled line with its charge and reason, and one **Supplier cancellation** Task per booker holding cancelled lines (other than the person who cancelled). Cancelled lines leave My tasks, All tasks, the team load and reassigning. The client refund amount and Sugati's own cancellation totals are not touched.
+
 ## I. Checklist changes
 
 Send invoice = stage, not task. Referral gift → monthly report (drop Q-0075). Rename "deep dive" → "Final call". Trip evaluation not for every client (rule TBD).

@@ -80,6 +80,10 @@ export interface BookingDetail extends BookingSummary {
   toTime: string | null
   tripPax: number | null
   tripReference: string | null
+  /** sugati__SB_Booking_Status__c: Booked / On Hold / Cancelled / Reconfirmed. */
+  bookingStatus: string | null
+  /** Supplier cancellation amount (sugati__SB_Cancellation_Amt__c). */
+  cancellationAmount: number | null
 }
 
 /** A traveller as the booking drawer lists them. */

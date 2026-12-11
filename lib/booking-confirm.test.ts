@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { NOTE_MAX, websiteFrom, withModifyLine, voucherUrl, allergiesChecked, isRestaurant, refusedBecause, ruleMessage, showsTickets, withAllergiesLine } from './booking-confirm'
+import { NOTE_MAX, parseAmount, withCancelLine, withCancelLineForced, websiteFrom, withModifyLine, voucherUrl, allergiesChecked, isRestaurant, refusedBecause, ruleMessage, showsTickets, withAllergiesLine } from './booking-confirm'
 import { SalesforceError } from './salesforce/client'
 
 describe('which fields a line shows', () => {
@@ -43,6 +43,28 @@ describe('modify line in the note', () => {
   it('needs some text, and must fit', () => {
     expect(withModifyLine(null, '2026-12-11', '   ')).toBeNull()
     expect(withModifyLine('x'.repeat(NOTE_MAX - 5), '2026-12-11', 'more')).toBeNull()
+  })
+})
+
+describe('cancellation', () => {
+  it('reads amounts the way both teams type them', () => {
+    expect(parseAmount('120')).toBe(120)
+    expect(parseAmount('120,50')).toBe(120.5)
+    expect(parseAmount('€ 1.050,00')).toBe(1050)
+    expect(parseAmount('1,050.25')).toBe(1050.25)
+    expect(parseAmount('')).toBeNull()
+    expect(parseAmount('abc')).toBe('bad')
+    expect(parseAmount('-5')).toBe('bad')
+  })
+  it('adds the reason line, or refuses when the note is full', () => {
+    expect(withCancelLine('Window table', '2026-12-11', ' client  ill ')).toBe('Window table\nCancelled: 2026-12-11 client ill')
+    expect(withCancelLine('x'.repeat(NOTE_MAX - 5), '2026-12-11', 'ill')).toBeNull()
+  })
+  it('a whole-trip cancellation always keeps the reason, trimming the oldest note text', () => {
+    const forced = withCancelLineForced('x'.repeat(NOTE_MAX), '2026-12-11', 'trip cancelled by client')
+    expect(forced.length).toBeLessThanOrEqual(NOTE_MAX)
+    expect(forced.endsWith('Cancelled: 2026-12-11 trip cancelled by client')).toBe(true)
+    expect(withCancelLineForced(null, '2026-12-11', 'x')).toBe('Cancelled: 2026-12-11 x')
   })
 })
 
