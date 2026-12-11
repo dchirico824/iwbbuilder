@@ -76,6 +76,8 @@ export async function sendItinerary(
   client: SalesforceClient,
   tripId: string,
   email: { subject: string; body: string; recipientId: string },
+  /** Runs once every check has passed, just before the email: the trip summary is written here. */
+  beforeSend?: () => Promise<void>,
 ): Promise<SendItineraryResult> {
   if (!email.subject.trim() || !email.body.trim()) return { sent: false, reason: 'empty' }
   const trip = await loadWorkflow(client, tripId)
@@ -90,6 +92,7 @@ export async function sendItinerary(
     await client.update('sugati_journey__Itinerary_Configuration__c', trip.configId, { sugati_journey__Show_Pricing__c: false })
   }
   if (!client.action) throw new Error('This client cannot send email')
+  if (beforeSend) await beforeSend()
   await client.action('emailSimple', {
     recipientId: trip.contact.id,
     relatedRecordId: tripId,

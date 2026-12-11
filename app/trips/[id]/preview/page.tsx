@@ -4,6 +4,8 @@ import { loadPreviewLines } from '@/lib/salesforce/day-lines'
 import { getTripHeader, listTravellers } from '@/lib/salesforce/trip'
 import { buildPreview, buildRecommendations, safeHtml, type PreviewItem } from '@/lib/preview'
 import { getStrings } from '@/lib/i18n/server'
+import { draftTripSummary } from '@/lib/salesforce/trip-summary'
+import { SummaryPanel } from './summary-panel'
 
 export const dynamic = 'force-dynamic'
 
@@ -12,7 +14,8 @@ export const dynamic = 'force-dynamic'
  *
  * Read-only: it shows only lines with Show in Itinerary on, as the client view does: day by
  * day, plus a Recommendations section for those with Hide In Itinerary Day By Day on (every
- * city's places, parked on day 1 by the templates). Writes nothing. Alternatives are named, never
+ * city's places, parked on day 1 by the templates). Writes nothing, except "Write trip summary"
+ * (the journey summary, lib/trip-summary.ts), which trip builders press on purpose. Alternatives are named, never
  * priced (decision 16).
  *
  * The itinerary title can be stale after a date change — phase 0 found that
@@ -29,6 +32,10 @@ export default async function PreviewPage({ params }: { params: Promise<{ id: st
     listTravellers(session.sf, id),
     loadPreviewLines(session.sf, id),
   ])
+  const summary = await draftTripSummary(session.sf, id, { departureDate: trip?.departureDate ?? null, lines }).catch((error) => {
+    console.error('trip summary draft failed', error)
+    return null
+  })
   const days = buildPreview(lines)
   const recommendations = buildRecommendations(lines)
   const names = travellers.map((p) => p.firstName || p.fullName).filter(Boolean)
@@ -50,6 +57,18 @@ export default async function PreviewPage({ params }: { params: Promise<{ id: st
         </p>
         <p className="mt-4 text-xs text-iwb-canvas/60">{t.readOnly}</p>
       </section>
+
+      {summary && (
+        <SummaryPanel
+          tripId={id}
+          html={summary.html}
+          current={summary.current}
+          state={summary.state}
+          upToDate={summary.upToDate}
+          hasConfig={Boolean(summary.configId)}
+          canWrite={session.can.build}
+        />
+      )}
 
       {days.map((day) => (
         <section key={day.day} className="mt-8 grid grid-cols-[5.5rem_minmax(0,1fr)] gap-5">

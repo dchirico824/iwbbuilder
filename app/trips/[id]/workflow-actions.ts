@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache'
 
 import { getSession } from '@/lib/auth/session'
 import { approveItinerary, sendItinerary, sendPricing, type SendItineraryResult, type SendPricingResult } from '@/lib/salesforce/workflow'
+import { writeTripSummary, type SummaryWriteStatus } from '@/lib/salesforce/trip-summary'
 
 const SF_ID = /^[a-zA-Z0-9]{15}(?:[a-zA-Z0-9]{3})?$/
 
@@ -13,18 +14,34 @@ export type WorkflowActionResult = { ok: true } | { ok: false; error: string }
 export async function sendItineraryAction(
   tripId: string,
   email: { subject: string; body: string; recipientId: string },
-): Promise<SendItineraryResult | { sent: false; reason: 'error'; detail: string }> {
+): Promise<(SendItineraryResult & { summary?: SummaryWriteStatus | 'failed' }) | { sent: false; reason: 'error'; detail: string }> {
   try {
     const session = await getSession()
     if (!session.can.build) return { sent: false, reason: 'error', detail: 'Not allowed to send itineraries' }
     if (!SF_ID.test(tripId) || !SF_ID.test(email.recipientId)) return { sent: false, reason: 'error', detail: 'invalid' }
-    const result = await sendItinerary(session.sf, tripId, {
-      subject: String(email.subject).slice(0, 250),
-      body: String(email.body).slice(0, 30000),
-      recipientId: email.recipientId,
-    })
+    // The journey summary goes on the itinerary just before the email, unless someone edited it
+    // by hand (the Preview tab replaces that only when the builder confirms). It never blocks
+    // the send.
+    let summary: SummaryWriteStatus | 'failed' | undefined
+    const result = await sendItinerary(
+      session.sf,
+      tripId,
+      {
+        subject: String(email.subject).slice(0, 250),
+        body: String(email.body).slice(0, 30000),
+        recipientId: email.recipientId,
+      },
+      async () => {
+        try {
+          summary = (await writeTripSummary(session.sf, tripId)).status
+        } catch (error) {
+          console.error('trip summary not written', error)
+          summary = 'failed'
+        }
+      },
+    )
     if (result.sent) revalidatePath(`/trips/${tripId}`, 'layout')
-    return result
+    return summary ? { ...result, summary } : result
   } catch (error) {
     return { sent: false, reason: 'error', detail: error instanceof Error ? error.message : String(error) }
   }

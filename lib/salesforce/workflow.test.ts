@@ -71,9 +71,19 @@ describe('sendItinerary', () => {
       [{ sugati_journey__Itinerary_Configuration__c: null, sugati_journey__Itinerary_Configuration__r: null }, 'noConfig'],
     ] as const) {
       const { client, calls } = fakeClient(trip(extra))
-      expect(await sendItinerary(client, '006T', email)).toEqual({ sent: false, reason })
+      let summaryWritten = false
+      expect(await sendItinerary(client, '006T', email, async () => void (summaryWritten = true))).toEqual({ sent: false, reason })
       expect(calls).toEqual([])
+      expect(summaryWritten).toBe(false)
     }
+  })
+
+  it('writes the trip summary (beforeSend) after every check and before the email', async () => {
+    const { client, calls } = fakeClient(trip())
+    await sendItinerary(client, '006T', email, async () => {
+      calls.push({ kind: 'update', name: 'summary', fields: {} } as (typeof calls)[number])
+    })
+    expect(calls.map((c) => c.name)).toEqual(['sugati_journey__Itinerary_Configuration__c', 'summary', 'emailSimple', 'Opportunity'])
   })
 })
 
