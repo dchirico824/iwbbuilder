@@ -156,7 +156,7 @@ async function loadTripTextLines(client: SalesforceClient, tripId: string, lineI
 }
 
 /**
- * What "Refresh text from library" would change. Trip-wide (no lineIds): stays and tours, never a
+ * What "Refresh text from library" would change. Trip-wide (no lineIds): stays, tours and city lines, never a
  * line edited after it was created. For chosen lines (the details card): any type, and an edited
  * line only with `overwriteEdited` (the card asks first).
  */

@@ -15,7 +15,7 @@ import {
 import type { StartLine } from '@/lib/salesforce/templates'
 import { useStrings } from '@/lib/i18n/client'
 import { useWorking } from '@/components/working'
-import { buildDays, loadStartTemplate } from './actions'
+import { buildBlankDays, buildDays, loadStartTemplate } from './actions'
 
 interface Props {
   tripId: string
@@ -33,6 +33,8 @@ export function StartPanel({ tripId, departureDate, templates, cities }: Props) 
   const t = all.build.start
   const router = useRouter()
   const [templateId, setTemplateId] = useState('')
+  // "Start without a template" (Peter, Dec 11 2026): pick cities and nights, get TBD hotel stays.
+  const [blank, setBlank] = useState(false)
   const [lines, setLines] = useState<StartLine[] | null>(null)
   const [plan, setPlan] = useState<PlanCity[]>([])
   const [confirming, setConfirming] = useState(false)
@@ -41,13 +43,29 @@ export function StartPanel({ tripId, departureDate, templates, cities }: Props) 
   const working = useWorking()
   const building = working.busy
 
-  const segments = useMemo(() => (lines ? deriveSegments(lines) : []), [lines])
-  const planned = useMemo(() => (lines ? layoutTrip(lines, plan, departureDate) : []), [lines, plan, departureDate])
+  const segments = useMemo(() => (lines && !blank ? deriveSegments(lines) : []), [lines, blank])
+  const planned = useMemo(() => (lines && !blank ? layoutTrip(lines, plan, departureDate) : []), [lines, plan, departureDate, blank])
+  const lineCount = blank ? plan.length : planned.length
   const starts = cityStartDays(segments, plan)
   const days = totalDays(segments, plan)
   const tripLevel = lines ? lines.filter((line) => placeLine(line, segments).kind === 'pre').length : 0
 
+  function startBlank() {
+    setBlank(true)
+    setTemplateId('')
+    setLines(null)
+    setPlan([])
+    setError(null)
+    setConfirming(false)
+  }
+
+  const addCity = (whereToGoId: string) => {
+    const city = cities.find((c) => c.id === whereToGoId)
+    if (city) setPlan((current) => [...current, { segment: null, whereToGoId: city.id, whereToGoName: city.name, nights: 2 }])
+  }
+
   function chooseTemplate(id: string) {
+    setBlank(false)
     setTemplateId(id)
     setLines(null)
     setPlan([])
@@ -81,10 +99,17 @@ export function StartPanel({ tripId, departureDate, templates, cities }: Props) 
     setError(null)
     void working.run(all.working.buildingDays, async () => {
       try {
-        const result = await buildDays(tripId, templateId, plan)
+        const result = blank ? await buildBlankDays(tripId, plan) : await buildDays(tripId, templateId, plan)
         setConfirming(false)
         if (result.ok) router.refresh()
-        else setError(result.error === 'notEmpty' ? t.notEmpty : `${t.failed}${result.detail ? ` (${result.detail})` : ''}`)
+        else
+          setError(
+            result.error === 'notEmpty'
+              ? t.notEmpty
+              : result.detail === 'NO_DEPARTURE'
+                ? t.blankNeedsDeparture
+                : `${t.failed}${result.detail ? ` (${result.detail})` : ''}`,
+          )
       } catch (thrown) {
         // The request itself died (a Worker limit, the network): say so rather than go quiet,
         // and reload so a partly built trip shows its lines and the clear-and-restart option.
@@ -117,11 +142,23 @@ export function StartPanel({ tripId, departureDate, templates, cities }: Props) 
         ))}
       </select>
 
+      <div className="mt-3 flex items-center gap-3 text-sm">
+        <span className="text-xs uppercase tracking-wide text-iwb-charcoal/60">{t.or}</span>
+        <button
+          type="button"
+          onClick={startBlank}
+          className={`rounded-full border px-4 py-1.5 ${blank ? 'border-iwb-green bg-iwb-green text-iwb-canvas' : 'border-iwb-sand bg-white text-iwb-green hover:border-iwb-apricot'}`}
+        >
+          {t.startBlank}
+        </button>
+      </div>
+      {blank && <p className="mt-2 text-xs text-iwb-charcoal/70">{t.blankHint}</p>}
+
       {loading && <p className="mt-4 text-sm text-iwb-charcoal/70">{t.loading}</p>}
 
       {lines && segments.length === 0 && <p className="mt-4 text-sm text-red-700">{t.noStays}</p>}
 
-      {lines && segments.length > 0 && (
+      {(blank || (lines && segments.length > 0)) && (
         <>
           <h3 className="mt-6 font-display text-base text-iwb-green">{t.citiesTitle}</h3>
           {tripLevel > 0 && <p className="mt-1 text-xs text-iwb-charcoal/70">{t.tripLevel(tripLevel)}</p>}
@@ -136,7 +173,7 @@ export function StartPanel({ tripId, departureDate, templates, cities }: Props) 
                   <div className="font-semibold text-iwb-green">{city.whereToGoName}</div>
                   <div className="text-xs text-iwb-charcoal/70">
                     {t.days(starts[index], starts[index] + city.nights)}
-                    {city.segment === null && ` · ${t.swappedHint}`}
+                    {city.segment === null && !blank && ` · ${t.swappedHint}`}
                   </div>
                 </div>
                 <label className="flex items-center gap-2 text-xs">
@@ -172,23 +209,38 @@ export function StartPanel({ tripId, departureDate, templates, cities }: Props) 
                   <IconButton label={t.moveDown} onClick={() => move(index, 1)} disabled={index === plan.length - 1}>
                     ↓
                   </IconButton>
-                  <IconButton label={t.remove} onClick={() => remove(index)} disabled={plan.length === 1}>
+                  <IconButton label={t.remove} onClick={() => remove(index)} disabled={!blank && plan.length === 1}>
                     ×
                   </IconButton>
                 </div>
               </li>
             ))}
           </ol>
+          {blank && (
+            <select
+              value=""
+              onChange={(event) => addCity(event.target.value)}
+              aria-label={t.addCity}
+              className="mt-2 w-full rounded-full border border-dashed border-iwb-sand bg-white px-4 py-2 text-sm"
+            >
+              <option value="">{t.addCity}</option>
+              {cities.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.name}
+                </option>
+              ))}
+            </select>
+          )}
 
-          {!departureDate && <p className="mt-3 text-xs text-iwb-charcoal/70">{t.noDeparture}</p>}
+          {!departureDate && <p className="mt-3 text-xs text-iwb-charcoal/70">{blank ? t.blankNeedsDeparture : t.noDeparture}</p>}
 
           <div className="mt-5 flex items-center justify-between gap-4">
-            <span className="text-sm text-iwb-charcoal">{t.summary(planned.length, days)}</span>
+            <span className="text-sm text-iwb-charcoal">{t.summary(lineCount, days)}</span>
             <button
               type="button"
               className="iwb-button"
               onClick={() => setConfirming(true)}
-              disabled={building || planned.length === 0}
+              disabled={building || lineCount === 0 || (blank && !departureDate)}
             >
               {t.buildDays}
             </button>
@@ -196,8 +248,8 @@ export function StartPanel({ tripId, departureDate, templates, cities }: Props) 
 
           {confirming && (
             <div className="mt-4 rounded-2xl border border-iwb-apricot bg-white p-4">
-              <p className="font-semibold text-iwb-green">{t.confirmTitle(planned.length)}</p>
-              <p className="mt-1 text-sm text-iwb-charcoal/80">{t.confirmBody}</p>
+              <p className="font-semibold text-iwb-green">{t.confirmTitle(lineCount)}</p>
+              <p className="mt-1 text-sm text-iwb-charcoal/80">{blank ? t.blankConfirmBody : t.confirmBody}</p>
               <div className="mt-3 flex gap-2">
                 <button type="button" className="iwb-button" onClick={create} disabled={building}>
                   {building ? t.building : t.confirm}

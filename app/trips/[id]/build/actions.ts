@@ -5,7 +5,7 @@ import { after } from 'next/server'
 import { writeTripSummary } from '@/lib/salesforce/trip-summary'
 
 import { getSession } from '@/lib/auth/session'
-import { layoutTrip, type PlanCity } from '@/lib/build-layout'
+import { blankStays, layoutTrip, type PlanCity } from '@/lib/build-layout'
 import {
   addOption,
   createLine,
@@ -20,12 +20,13 @@ import {
   setLinesWhen,
   setLineRoomType,
   setLineTourContact,
+  setLineAtAGlance,
   setLinesDescription,
   setDayTitle,
   setPlaces,
   updateLineText,
 } from '@/lib/salesforce/build-save'
-import { libraryTextFor, withHotelTexts, type TextSource } from '@/lib/itinerary-text'
+import { libraryTextFor, inTripRefresh, withLibraryTexts, type TextSource } from '@/lib/itinerary-text'
 import { loadLibraryTexts, planLibraryRefresh, saveLibraryText } from '@/lib/salesforce/itinerary-text'
 import { swappedInCities } from '@/lib/city-recommendations'
 import { DAY_TITLE_RECORD_TYPE, PLACE_KINDS, PRICED_KINDS, RECORD_TYPE_FOR_KIND, type RowKind } from '@/lib/day-view'
@@ -95,9 +96,10 @@ export async function buildDays(tripId: string, templateId: string, plan: PlanCi
   if ((existing?.expr0 ?? 0) > 0) return { ok: false, error: 'notEmpty' }
 
   try {
-    // Hotels get their library text (links, highlights) instead of the template's older copy.
+    // Hotels, tours and city lines get their library text (links, highlights, current wording)
+    // instead of the template's older copy (lib/itinerary-text.ts).
     const template = await loadTemplateForStart(client, templateId)
-    const lines = withHotelTexts(template, await loadLibraryTexts(client, template.filter((line) => line.recordTypeName === 'Accommodation')))
+    const lines = withLibraryTexts(template, await loadLibraryTexts(client, template.filter(inTripRefresh)))
     const planned = layoutTrip(lines, plan, trip.departureDate ?? null)
     const created = await createPlannedLines(client, tripId, planned)
     // Cities swapped in for the template's get their Recommendations bundle (the template's own
@@ -107,6 +109,56 @@ export async function buildDays(tripId: string, templateId: string, plan: PlanCi
     return { ok: true, created }
   } catch (error) {
     console.error('buildDays failed', error)
+    return { ok: false, error: 'failed', detail: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+/**
+ * "Start without a template" (Peter, Dec 11 2026): the cities and nights the builder chose, each a
+ * TBD hotel stay back to back from day 1, plus each city's Recommendations bundle. Needs the
+ * trip's departure date (the stays' dates give Sugati their nights). Refuses a trip with lines.
+ */
+export async function buildBlankDays(tripId: string, plan: PlanCity[]): Promise<BuildDaysResult> {
+  const session = await getSession()
+  if (!session.can.build || !SF_ID.test(tripId)) return { ok: false, error: 'invalid' }
+  const valid =
+    Array.isArray(plan) &&
+    plan.length > 0 &&
+    plan.length <= 20 &&
+    plan.every((city) => Number.isInteger(city.nights) && city.nights >= 1 && city.nights <= 30 && SF_ID.test(city.whereToGoId))
+  if (!valid) return { ok: false, error: 'invalid' }
+
+  const client = session.sf
+  const [trip, [existing]] = await Promise.all([
+    getTripHeader(client, tripId),
+    client.soql<{ expr0: number }>(
+      `SELECT COUNT(Id) FROM sugati__Supplier_Booking__c WHERE sugati__SB_Opportunity__c = ${soqlString(tripId)}`,
+    ),
+  ])
+  if (!trip) return { ok: false, error: 'invalid' }
+  if (!trip.departureDate) return { ok: false, error: 'invalid', detail: 'NO_DEPARTURE' }
+  if ((existing?.expr0 ?? 0) > 0) return { ok: false, error: 'notEmpty' }
+
+  try {
+    const [stayType, tbdHotel] = await Promise.all([recordTypeId(client, RECORD_TYPE_FOR_KIND.stay), tbdSupplierId(client, 'stay')])
+    let created = 0
+    for (const stay of blankStays(plan, trip.departureDate)) {
+      await createLine(client, {
+        tripId,
+        recordTypeId: stayType,
+        day: stay.day,
+        fromDate: stay.fromDate ?? undefined,
+        toDate: stay.toDate ?? undefined,
+        whereToGoId: stay.whereToGoId,
+        ...(tbdHotel ? { supplierId: tbdHotel } : {}),
+      })
+      created++
+    }
+    for (const cityId of new Set(plan.map((city) => city.whereToGoId))) await addCityBundle(client, tripId, cityId)
+    revalidatePath(`/trips/${tripId}`, 'layout')
+    return { ok: true, created }
+  } catch (error) {
+    console.error('buildBlankDays failed', error)
     return { ok: false, error: 'failed', detail: error instanceof Error ? error.message : String(error) }
   }
 }
@@ -177,7 +229,7 @@ function placeFields(place: LibraryPlace): { supplierId?: string; activityId?: s
  * or undefined. Other kinds keep what they get today.
  */
 async function placeText(client: SalesforceClient, kind: RowKind, place: LibraryPlace): Promise<string | undefined> {
-  if (kind !== 'stay' && kind !== 'tour') return undefined
+  if (kind !== 'stay' && kind !== 'tour' && kind !== 'sight') return undefined
   const source: TextSource = { recordTypeName: RECORD_TYPE_FOR_KIND[kind], supplierId: null, activityId: null, ...placeFields(place) }
   return libraryTextFor(source, await loadLibraryTexts(client, [source])) ?? undefined
 }
@@ -458,6 +510,12 @@ export async function saveTourContact(tripId: string, lineId: string, pickupPoin
     await setLineTourContact(client, tripId, lineId, { pickupPoint: String(pickupPoint), contactPhone: String(contactPhone) })
   })
 }
+export async function saveAtAGlance(tripId: string, lineId: string, text: string) {
+  return attempt(tripId, async (client) => {
+    ids([lineId])
+    await setLineAtAGlance(client, tripId, lineId, String(text).slice(0, 1000))
+  })
+}
 /** Suppliers for a row's kind, in the line's city unless "all cities", matching the search. */
 export async function suppliersFor(kind: RowKind, whereToGoId: string | null, text: string): Promise<SupplierOption[]> {
   if (whereToGoId && !SF_ID.test(whereToGoId)) return []
@@ -485,7 +543,7 @@ export type LibraryRefreshPreview =
   | { ok: true; changes: number; kept: number; noText: number; unchanged: number }
   | { ok: false; error: string }
 
-/** What the trip-wide refresh would do (stays and tours), for the confirm dialog. */
+/** What the trip-wide refresh would do (stays, tours and city lines), for the confirm dialog. */
 export async function previewLibraryRefresh(tripId: string): Promise<LibraryRefreshPreview> {
   try {
     if (!SF_ID.test(tripId)) return { ok: false, error: 'invalid' }
@@ -497,7 +555,7 @@ export async function previewLibraryRefresh(tripId: string): Promise<LibraryRefr
   }
 }
 
-/** Trip-wide refresh: stays and tours whose text nobody edited. Re-plans on the server. */
+/** Trip-wide refresh: stays, tours and city lines whose text nobody edited. Re-plans on the server. */
 export async function refreshTripText(tripId: string) {
   return attempt(tripId, async (client) => {
     const plan = await planLibraryRefresh(client, tripId)
@@ -505,23 +563,29 @@ export async function refreshTripText(tripId: string) {
   })
 }
 
-export type LineRefreshResult = EditResult | { ok: false; error: 'edited' } | { ok: false; error: 'noText' } | { ok: false; error: 'unchanged' }
+export type LineRefreshResult =
+  | (EditResult & { ok: true; description?: string })
+  | { ok: false; error: string }
 
 /**
  * One line's refresh (details card), any type. A line whose text was edited after it was created
  * comes back as 'edited' unless `overwriteEdited` (the card asks first).
  */
 export async function refreshLineText(tripId: string, lineId: string, overwriteEdited = false): Promise<LineRefreshResult> {
-  const state: { outcome: 'edited' | 'noText' | 'unchanged' | null } = { outcome: null }
+  const state: { outcome: 'edited' | 'noText' | 'unchanged' | null; description?: string } = { outcome: null }
   const result = await attempt(tripId, async (client) => {
     const plan = await planLibraryRefresh(client, tripId, { lineIds: ids([lineId]), overwriteEdited: Boolean(overwriteEdited) })
     if (plan.kept.length > 0) state.outcome = 'edited'
     else if (plan.noText > 0) state.outcome = 'noText'
     else if (plan.unchanged > 0) state.outcome = 'unchanged'
-    else await setLinesDescription(client, tripId, plan.changes)
+    else {
+      await setLinesDescription(client, tripId, plan.changes)
+      state.description = plan.changes[0]?.description
+    }
     return lineId
   })
-  return state.outcome ? { ok: false, error: state.outcome } : result
+  if (state.outcome) return { ok: false, error: state.outcome }
+  return result.ok ? { ...result, description: state.description } : result
 }
 // ---------------------------------------------------------------------------------------
 // "Not in the library? Add it" (lib/new-library-item.ts): search every city for a similar name

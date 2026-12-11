@@ -244,3 +244,25 @@ export function groupOptions<T extends LayoutLine>(
   }
   return { singles, groups }
 }
+
+/** One stay of a trip started without a template: a TBD hotel in the city for its nights. */
+export interface BlankStay {
+  whereToGoId: string
+  day: number
+  nights: number
+  fromDate: string | null
+  toDate: string | null
+}
+
+/**
+ * "Start without a template" (Peter, Dec 11 2026): the plan's cities back to back from day 1,
+ * each a TBD hotel stay, so the day view has its days and cities to build on.
+ */
+export function blankStays(plan: readonly PlanCity[], departureDate: string | null): BlankStay[] {
+  const starts = cityStartDays([], plan)
+  return plan.map((city, index) => {
+    const nights = Math.max(1, city.nights)
+    const fromDate = departureDate ? addDays(departureDate, starts[index] - 1) : null
+    return { whereToGoId: city.whereToGoId, day: starts[index], nights, fromDate, toDate: fromDate ? addDays(fromDate, nights) : null }
+  })
+}

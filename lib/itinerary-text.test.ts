@@ -9,7 +9,7 @@ import {
   libraryTextFor,
   pickTexts,
   planRefresh,
-  withHotelTexts,
+  withLibraryTexts,
   type LibraryTextRow,
   type RefreshLine,
 } from './itinerary-text'
@@ -78,9 +78,9 @@ describe('pickTexts', () => {
 })
 
 describe('inTripRefresh', () => {
-  it('is stays and tours only: trains, transfers and meal slots keep their trip-specific text', () => {
-    expect(['Accommodation', 'Excursion', 'Tour'].map((name) => inTripRefresh({ recordTypeName: name, supplierId: null, activityId: null }))).toEqual([true, true, true])
-    expect(['Rail', 'Private Road Transfer', 'Lunch Options', 'Aperitivo Time', 'City Info'].some((name) => inTripRefresh({ recordTypeName: name, supplierId: null, activityId: null }))).toBe(false)
+  it('is stays, tours and city lines: trains, transfers and meal slots keep their trip-specific text', () => {
+    expect(['Accommodation', 'Excursion', 'Tour', 'City Info', 'Free Time', 'Notes'].map((name) => inTripRefresh({ recordTypeName: name, supplierId: null, activityId: null }))).toEqual([true, true, true, true, true, true])
+    expect(['Rail', 'Private Road Transfer', 'Lunch Options', 'Aperitivo Time'].some((name) => inTripRefresh({ recordTypeName: name, supplierId: null, activityId: null }))).toBe(false)
   })
 })
 
@@ -129,18 +129,23 @@ describe('planRefresh', () => {
   })
 })
 
-describe('withHotelTexts (Start step)', () => {
-  it("replaces a hotel's template description with its library text and leaves other lines alone", () => {
-    const texts = pickTexts([row({ supplierId: HOTEL, message: HOTEL_TEXT }), row({ supplierId: 'TRENITALIA', message: 'generic rail' })])
-    const lines = withHotelTexts(
+describe('withLibraryTexts (Start step)', () => {
+  it("replaces hotel and city line template text with the library text and leaves trains alone", () => {
+    const texts = pickTexts([
+      row({ supplierId: HOTEL, message: HOTEL_TEXT }),
+      row({ supplierId: 'TRENITALIA', message: 'generic rail' }),
+      row({ activityId: 'TRASTEVERE', message: 'Colourful, bohemian Trastevere…' }),
+    ])
+    const lines = withLibraryTexts(
       [
+        { recordTypeName: 'City Info', supplierId: null, activityId: 'TRASTEVERE', itineraryDescription: 'Trastevere… For an aperitivo…' },
         { recordTypeName: 'Accommodation', supplierId: HOTEL, activityId: null, itineraryDescription: 'Set in a beautifully restored…' },
         { recordTypeName: 'Accommodation', supplierId: 'NO_TEXT', activityId: null, itineraryDescription: 'keep me' },
         { recordTypeName: 'Rail', supplierId: 'TRENITALIA', activityId: null, itineraryDescription: 'Frecciarossa: Roma Termini → Firenze' },
       ],
       texts,
     )
-    expect(lines.map((l) => l.itineraryDescription)).toEqual([HOTEL_TEXT, 'keep me', 'Frecciarossa: Roma Termini → Firenze'])
+    expect(lines.map((l) => l.itineraryDescription)).toEqual(['Colourful, bohemian Trastevere…', HOTEL_TEXT, 'keep me', 'Frecciarossa: Roma Termini → Firenze'])
   })
 })
 

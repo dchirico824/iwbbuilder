@@ -24,6 +24,8 @@ export interface DayLine extends LayoutLine {
   activityTags: string | null
   title: string | null
   description: string | null
+  /** The line in the itinerary's At a glance table (sugati__SB_Itinerary_At_A_Glance__c, HTML). */
+  atAGlance?: string | null
   bookingNote: string | null
   /** From time "HH:MM" (sugati__S_SB_From_Time__c): a train's preferred departure. */
   fromTime: string | null
@@ -65,7 +67,7 @@ export interface DayLine extends LayoutLine {
   hideDayByDay?: boolean
 }
 
-export type RowKind = 'stay' | 'car' | 'tour' | 'lunch' | 'drinks' | 'gelato' | 'dinner' | 'rail' | 'travel' | 'note'
+export type RowKind = 'stay' | 'car' | 'tour' | 'lunch' | 'drinks' | 'gelato' | 'dinner' | 'rail' | 'travel' | 'sight' | 'note'
 
 export const PRICED_KINDS: readonly RowKind[] = ['stay', 'car', 'tour']
 export const PLACE_KINDS: readonly RowKind[] = ['lunch', 'drinks', 'gelato', 'dinner']
@@ -89,6 +91,8 @@ const KIND_BY_RECORD_TYPE: Record<string, RowKind> = {
   Ferry: 'travel',
   'Dom Flights': 'travel',
   'Int Flight': 'travel',
+  // City guides and attractions from the library (Peter's Dec 11 review): one line each, like notes.
+  'City Info': 'sight',
 }
 
 /** The Supplier Booking record type each "+ Add line" choice creates. */
@@ -102,6 +106,7 @@ export const RECORD_TYPE_FOR_KIND: Record<RowKind, string> = {
   dinner: 'Walk In Dinner Options',
   rail: 'Rail',
   travel: 'Ferry',
+  sight: 'City Info',
   note: 'Free Time',
 }
 
@@ -245,7 +250,7 @@ export function buildRows(dayLines: readonly DayLine[], context: DayContext): Ro
         alternatives: [],
         lines: [line],
         label: lineLabel(line),
-        status: kind === 'note' ? { kind: 'note' } : line.needsResearch ? { kind: 'research' } : { kind: 'note' },
+        status: kind === 'note' || kind === 'sight' ? { kind: 'note' } : line.needsResearch ? { kind: 'research' } : { kind: 'note' },
         first: line,
       })
     }
@@ -407,4 +412,31 @@ export function inOrder<T extends { key: string }>(rows: readonly T[], keys: rea
   if (!keys) return [...rows]
   const rank = new Map(keys.map((key, index) => [key, index]))
   return [...rows].sort((a, b) => (rank.get(a.key) ?? keys.length) - (rank.get(b.key) ?? keys.length))
+}
+/**
+ * A day's date with its weekday (Peter's Dec 11 review: "put the days of the week somewhere"):
+ * 'short' = "Thu 12 Mar" for the outline, 'long' = "Thursday 12 March" for the day header.
+ */
+export function weekdayDate(iso: string, locale: 'en' | 'it', style: 'short' | 'long' = 'short'): string {
+  const date = new Date(`${iso.slice(0, 10)}T12:00:00Z`)
+  if (Number.isNaN(date.getTime())) return iso
+  return date.toLocaleDateString(locale === 'it' ? 'it-IT' : 'en-GB', {
+    weekday: style,
+    day: 'numeric',
+    month: style,
+    timeZone: 'UTC',
+  })
+}
+
+/**
+ * The line of a multi-pick slot (several lunch / aperitivo places on one day) whose client text
+ * the itinerary shows: Journey shows the option with the lowest Order, so the panel edits that
+ * line's title and text.
+ */
+export function clientTextLine<T extends { id: string; order?: number | null }>(lines: readonly T[]): T | null {
+  return (
+    [...lines].sort(
+      (a, b) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER) || compareIds(a.id, b.id),
+    )[0] ?? null
+  )
 }

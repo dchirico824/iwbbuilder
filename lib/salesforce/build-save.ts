@@ -656,6 +656,21 @@ export async function setLineRoomType(
   })
 }
 /** A tour's meeting / pickup point and contact phone for this trip (meeting notes, Dec 10). */
+/**
+ * A line's At a glance text (Peter's Dec 11 review). IWBItineraryGlance (Apex) writes it for app
+ * lines and stops managing a line once someone writes their own text; a blank text hands it back
+ * to the Apex, which fills it again on this save.
+ */
+export async function setLineAtAGlance(client: SalesforceClient, tripId: string, lineId: string, text: string): Promise<void> {
+  await ownedLines(client, tripId, [lineId])
+  const clean = text.replace(/\s+/g, ' ').trim()
+  await client.update(SUPPLIER_BOOKING, lineId, {
+    sugati__SB_Itinerary_At_A_Glance__c: clean ? `<p>${escapeHtml(clean)}</p>` : null,
+  })
+}
+
+const escapeHtml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+
 export async function setLineTourContact(
   client: SalesforceClient,
   tripId: string,

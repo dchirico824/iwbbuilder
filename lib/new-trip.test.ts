@@ -15,9 +15,11 @@ const base: NewTripInput = {
 }
 
 describe('new trip', () => {
-  it('accepts a complete form, and one with dates still open', () => {
+  it('accepts a complete form; departure and return are required', () => {
     expect(checkNewTrip(base)).toBeNull()
-    expect(checkNewTrip({ ...base, departureDate: '', returnDate: '' })).toBeNull()
+    expect(checkNewTrip({ ...base, departureDate: '', returnDate: '' })).toBe('dates')
+    expect(checkNewTrip({ ...base, returnDate: '' })).toBe('dates')
+    expect(checkNewTrip({ ...base, departureDate: '2027-9-10' })).toBe('dates')
   })
 
   it('needs a client: an existing one, or a new one with a last name and a valid email', () => {
