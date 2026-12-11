@@ -89,7 +89,10 @@ export async function getBookingDetail(
             Final_Details_Draft__c, sugati__SB_To_Date__c, Booking_Assignee__c,
             sugati__SB_Where_to_go__r.Name, RecordType.Name,
             sugati__SB_Reservation_Ref__c, sugati__SB_Reservation_Confirmed__c,
-            sugati__SB_Ticket_No__c, sugati__SB_PNR__c, sugati__SB_Supplier_Voucher__c
+            sugati__SB_Ticket_No__c, sugati__SB_PNR__c, sugati__SB_Supplier_Voucher__c,
+            sugati__S_SB_Service_Description__c, sugati__SB_Notes__c,
+            sugati__SB_Supplier__r.sugati__S_Email__c, sugati__SB_Supplier__r.sugati__S_Phone__c,
+            sugati__SB_Supplier__r.sugati__S_Mobile__c
      FROM ${SUPPLIER_BOOKING}
      WHERE Id = ${soqlString(bookingId)}`,
   )
@@ -102,6 +105,7 @@ export async function getBookingDetail(
       )
     : []
   const whereToGo = row['sugati__SB_Where_to_go__r'] as { Name?: string } | null
+  const supplier = row['sugati__SB_Supplier__r'] as Record<string, string | null> | null
   return {
     ...toSummary(row),
     note: (row.Booking_Note__c as string) ?? null,
@@ -117,6 +121,10 @@ export async function getBookingDetail(
     ticketNo: (row.sugati__SB_Ticket_No__c as string) ?? null,
     pnr: (row.sugati__SB_PNR__c as string) ?? null,
     supplierVoucher: (row.sugati__SB_Supplier_Voucher__c as string) ?? null,
+    serviceDescription: (row.sugati__S_SB_Service_Description__c as string) ?? null,
+    internalNotes: (row.sugati__SB_Notes__c as string) ?? null,
+    supplierEmail: supplier?.sugati__S_Email__c ?? null,
+    supplierPhone: supplier?.sugati__S_Phone__c || supplier?.sugati__S_Mobile__c || null,
   }
 }
 

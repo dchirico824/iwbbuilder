@@ -85,6 +85,18 @@ export const en = {
     tooLong: 'Too long for Salesforce: shorten it and try again.',
     noteFull: 'The note is full: shorten it, then tick Allergies checked.',
     blocked: 'Not moved',
+    context: {
+      openTrip: 'Open trip bookings',
+      thisService: 'This service',
+      clientText: 'Client text (customisation)',
+      builderNotes: 'Trip builder notes (internal)',
+      travellers: (n: number) => `Travellers (${n})`,
+      noTravellers: 'No travellers on this trip yet.',
+      missingDobs: (n: number) => (n === 1 ? '1 traveller has no date of birth' : `${n} travellers have no date of birth`),
+      noDob: 'No date of birth',
+      dietary: 'Dietary',
+      mobility: 'Mobility',
+    },
   },
   auth: {
     signIn: 'Sign in with Salesforce',

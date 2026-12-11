@@ -353,6 +353,13 @@ After the task app prototype (`lib/my-work.ts`, tested; `app/my-work/work-list.t
   city, contact), a TBD note (Supplier Required To Book), the research note, the booking path as a stepper
   (click a step to move there), the pause states as chips, the note, final details. The due date stays
   read-only: the Flow sets it.
+- **Trip context (Dec 11 2026):** a link to the trip's Bookings tab; the supplier's email and phone
+  (`sugati__S_Email__c`, `sugati__S_Phone__c` or Mobile) as mailto:/tel: links; "This service": the
+  client-facing Service Description (`sugati__S_SB_Service_Description__c`, shown as text) and the trip
+  builder's internal Notes (`sugati__SB_Notes__c`); and the travellers with dates of birth (missing ones in
+  red, with a count), dietary and mobility needs. The travellers come from the query the page already runs
+  for traveller flags, so the drawer adds no Salesforce call; rows past the preloaded drawers still load
+  their detail on click (`loadBookingDetail`).
 ## Booking work at signing (built Dec 10 2026)
 
 Peter's Dec 8 book-by rules, plus capacity round robin (decision cards Dec 10: "Capacity round robin", "Approve, and block TBD").

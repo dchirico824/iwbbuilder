@@ -47,7 +47,7 @@ export function clearTravelerFlagConfigCache(): void {
   cachedConfig = null
 }
 
-const MEMBER_FIELDS = `Id, sugati__GM_Opportunity__c, sugati__GM_Name__c, sugati__GM_First_Name__c, sugati__GM_Last_Name__c,
+const MEMBER_FIELDS = `Id, sugati__GM_Opportunity__c, sugati__GM_Name__c, sugati__GM_First_Name__c, sugati__GM_Last_Name__c, sugati__GM_DOB__c,
               sugati__S_GM_Mobility_Requirements__c, sugati__S_GM_Dietary_Requirements__c,
               sugati__S_GM_Age_at_departure_date__c, sugati__GM_Occupancy_Type__c,
               Is_this_your_first_time_to_Italy__c, Been_to_Italy_before_Briefly_describe__c,
@@ -64,6 +64,8 @@ function toTraveler(row: Record<string, unknown>): FlaggableTraveler {
   return {
     id: row.Id as string,
     name,
+    fullName: ((row.sugati__GM_Name__c as string) || [first, last].filter(Boolean).join(' ')).trim() || name,
+    dob: (row.sugati__GM_DOB__c as string) ?? null,
     mobilityRequirements: (row.sugati__S_GM_Mobility_Requirements__c as string) ?? null,
     dietaryRequirements:
       (row.sugati__S_GM_Dietary_Requirements__c as string) ?? ((contact?.sugati__Dietary_Requirements__c as string) || null),

@@ -32,6 +32,10 @@ export interface TravelerFlagConfig {
 export interface FlaggableTraveler {
   id: string
   name: string
+  /** Full name, for lists (the booking drawer's travellers). */
+  fullName?: string
+  /** `sugati__GM_DOB__c`: tickets and trains need it (spec section C). */
+  dob?: string | null
   /** `sugati__S_GM_Mobility_Requirements__c` */
   mobilityRequirements?: string | null
   /** `sugati__S_GM_Dietary_Requirements__c`, or the Contact's Special Food Restrictions */

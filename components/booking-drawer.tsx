@@ -6,7 +6,9 @@ import { useState } from 'react'
 
 import { useWorking } from '@/components/working'
 
-import type { BookingDetail, BookingStage } from '@/lib/salesforce/booking-types'
+import type { BookingDetail, BookingStage, DrawerTraveller } from '@/lib/salesforce/booking-types'
+import { formatDob, missingDobs } from '@/lib/drawer-travellers'
+import { stripHtml } from '@/lib/html-text'
 import { SIDE_STAGES, componentIcon, isTbdSupplier, stepper } from '@/lib/my-work'
 import { ComponentIconTile } from '@/components/component-icon'
 import { useLocale, useStrings } from '@/lib/i18n/client'
@@ -28,11 +30,14 @@ export function BookingDrawer({
   booking,
   onClose,
   flags = [],
+  travellers = [],
 }: {
   booking: BookingDetail
   onClose: () => void
   /** Traveller flags that matter for this line (already filtered by its type). */
   flags?: readonly RaisedTravelerFlag[]
+  /** Everyone on the trip, with dates of birth and needs (trip context). */
+  travellers?: readonly DrawerTraveller[]
 }) {
   const t = useStrings()
   const locale = useLocale()
@@ -110,6 +115,9 @@ export function BookingDrawer({
     [w.city, current.whereToGoName],
     [t.booking.contact, current.supplierContact],
   ]
+  const c = t.booking.context
+  const description = stripHtml(current.serviceDescription)
+  const missing = missingDobs(travellers)
 
   return (
     <aside
@@ -134,7 +142,17 @@ export function BookingDrawer({
 
       <div>
         <h2 className="font-display text-xl leading-tight text-iwb-green">{current.taskTitle ?? current.name}</h2>
-        <p className="mt-1 text-sm text-iwb-charcoal/70">{current.tripName}</p>
+        <p className="mt-1 text-sm text-iwb-charcoal/70">
+          {current.tripName}
+          {current.tripId && (
+            <>
+              {' · '}
+              <a href={`/trips/${current.tripId}/bookings`} className="text-iwb-green underline underline-offset-2 hover:text-iwb-apricot">
+                {c.openTrip}
+              </a>
+            </>
+          )}
+        </p>
       </div>
 
       <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-sm">
@@ -148,6 +166,73 @@ export function BookingDrawer({
           ))}
       </dl>
       <p className="-mt-2 text-xs text-iwb-charcoal/50">{t.booking.dueDateOwnedBySalesforce}</p>
+
+      {(current.supplierEmail || current.supplierPhone) && (
+        <p className="-mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+          {current.supplierEmail && (
+            <a href={`mailto:${current.supplierEmail}`} className="text-iwb-green underline underline-offset-2 hover:text-iwb-apricot">
+              ✉ {current.supplierEmail}
+            </a>
+          )}
+          {current.supplierPhone && (
+            <a href={`tel:${current.supplierPhone.replace(/[^\d+]/g, '')}`} className="text-iwb-green underline underline-offset-2 hover:text-iwb-apricot">
+              ☎ {current.supplierPhone}
+            </a>
+          )}
+        </p>
+      )}
+
+      {(description || current.internalNotes) && (
+        <section aria-labelledby="line-text" className="space-y-2 text-sm">
+          <h3 id="line-text" className="text-xs font-semibold uppercase tracking-wider text-iwb-charcoal/70">{c.thisService}</h3>
+          {description && (
+            <div>
+              <span className="text-[11px] uppercase tracking-wider text-iwb-charcoal/60">{c.clientText}</span>
+              <p className="mt-0.5 whitespace-pre-line text-iwb-charcoal/90">{description}</p>
+            </div>
+          )}
+          {current.internalNotes && (
+            <div className="rounded-xl bg-iwb-canvas px-3 py-2">
+              <span className="text-[11px] uppercase tracking-wider text-iwb-charcoal/60">{c.builderNotes}</span>
+              <p className="mt-0.5 whitespace-pre-line">{current.internalNotes}</p>
+            </div>
+          )}
+        </section>
+      )}
+
+      <section aria-labelledby="travellers" className="text-sm">
+        <h3 id="travellers" className="text-xs font-semibold uppercase tracking-wider text-iwb-charcoal/70">
+          {c.travellers(travellers.length)}
+        </h3>
+        {travellers.length === 0 ? (
+          <p className="mt-1 rounded-xl bg-amber-50 px-3 py-2 text-amber-900">{c.noTravellers}</p>
+        ) : (
+          <>
+            {missing > 0 && <p className="mt-1 text-xs font-semibold text-red-700">{c.missingDobs(missing)}</p>}
+            <ul className="mt-1 divide-y divide-iwb-sand/60">
+              {travellers.map((person) => (
+                <li key={person.id} className="py-1.5">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span className="font-medium">{person.name}</span>
+                    {person.dob ? (
+                      <span className="text-xs text-iwb-charcoal/70">{formatDob(person.dob, locale)}</span>
+                    ) : (
+                      <span className="rounded bg-red-50 px-1.5 text-xs font-semibold text-red-700">{c.noDob}</span>
+                    )}
+                  </div>
+                  {(person.dietary || person.mobility) && (
+                    <div className="text-xs text-iwb-charcoal/70">
+                      {[person.dietary && `${c.dietary}: ${person.dietary}`, person.mobility && `${c.mobility}: ${person.mobility}`]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </section>
 
       {isTbdSupplier(current.supplierName) && (
         <div className="rounded-xl bg-amber-50 px-3 py-2.5 text-sm text-amber-900">

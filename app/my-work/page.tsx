@@ -6,6 +6,8 @@ import { loadConfig } from '@/lib/salesforce/config'
 import { rollUpTravelerFlags, type RaisedTravelerFlag } from '@/lib/traveler-flags'
 import { loadTravelerFlagConfig, loadTravelersForFlagsMany } from '@/lib/salesforce/traveler-flags'
 import { getStrings } from '@/lib/i18n/server'
+import { toDrawerTravellers } from '@/lib/drawer-travellers'
+import type { DrawerTraveller } from '@/lib/salesforce/booking-types'
 import { WorkList } from './work-list'
 
 export const dynamic = 'force-dynamic'
@@ -33,7 +35,12 @@ export default async function MyWorkPage() {
   const tripIds = [...new Set([...bookings, ...research].map((b) => b.tripId).filter(Boolean))] as string[]
   const people = await loadTravelersForFlagsMany(client, tripIds)
   const flagsByTrip: Record<string, RaisedTravelerFlag[]> = {}
-  for (const [tripId, p] of Object.entries(people)) flagsByTrip[tripId] = rollUpTravelerFlags(p.travelers, p.trip, flagConfig)
+  // The same travellers, as the drawer lists them (names, dates of birth, needs).
+  const travellersByTrip: Record<string, DrawerTraveller[]> = {}
+  for (const [tripId, p] of Object.entries(people)) {
+    flagsByTrip[tripId] = rollUpTravelerFlags(p.travelers, p.trip, flagConfig)
+    travellersByTrip[tripId] = toDrawerTravellers(p.travelers)
+  }
 
   // Pre-load the first drawers so opening one is instant; the rest load on click
   // (loadBookingDetail). Capped to stay under Cloudflare's 50 subrequests per request.
@@ -54,7 +61,7 @@ export default async function MyWorkPage() {
         </div>
       </header>
 
-      <WorkList overview bookings={bookings} details={details} amberDays={config.statusAmberDays} flagsByTrip={flagsByTrip} />
+      <WorkList overview bookings={bookings} details={details} amberDays={config.statusAmberDays} flagsByTrip={flagsByTrip} travellersByTrip={travellersByTrip} />
 
       {team && (
         <section className="mt-12">
@@ -102,7 +109,7 @@ export default async function MyWorkPage() {
         {research.length === 0 ? (
           <p className="mt-3 text-sm text-iwb-charcoal/70">{t.myWork.researchEmpty}</p>
         ) : (
-          <WorkList bookings={research} details={details} amberDays={config.statusAmberDays} flagsByTrip={flagsByTrip} />
+          <WorkList bookings={research} details={details} amberDays={config.statusAmberDays} flagsByTrip={flagsByTrip} travellersByTrip={travellersByTrip} />
         )}
       </section>
     </main>

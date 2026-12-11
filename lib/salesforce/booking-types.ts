@@ -57,6 +57,21 @@ export interface BookingDetail extends BookingSummary {
   pnr: string | null
   /** Sugati formula: read only. */
   supplierVoucher: string | null
+  /** The client-facing service description (customisation text), HTML from Sugati. */
+  serviceDescription: string | null
+  /** The trip builder's internal notes on the line (`sugati__SB_Notes__c`), staff only. */
+  internalNotes: string | null
+  supplierEmail: string | null
+  supplierPhone: string | null
+}
+
+/** A traveller as the booking drawer lists them. */
+export interface DrawerTraveller {
+  id: string
+  name: string
+  dob: string | null
+  dietary: string | null
+  mobility: string | null
 }
 
 /** The confirmation fields a booker can edit in the drawer. */
