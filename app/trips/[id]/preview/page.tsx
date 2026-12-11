@@ -77,6 +77,7 @@ export default async function PreviewPage({ params }: { params: Promise<{ id: st
             {day.date && <div className="mt-1 text-xs text-iwb-charcoal/70">{formatDate(day.date)}</div>}
           </div>
           <div className="space-y-3 border-l border-iwb-sand pl-5">
+            {day.title && <h2 className="font-display text-lg text-iwb-green">{day.title}</h2>}
             {day.items.map((item, index) => (
               <Item key={index} item={item} editHref={item.lineId ? `/trips/${id}/build?day=${day.day}&line=${item.lineId}` : null} />
             ))}

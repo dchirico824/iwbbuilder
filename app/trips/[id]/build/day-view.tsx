@@ -75,6 +75,7 @@ import {
   refreshLineText,
   similarLibraryItems,
   addLibraryItem,
+  saveDayTitle,
   type EditResult,
   type Slot,
 } from './actions'
@@ -407,7 +408,15 @@ export function DayView({ tripId, lines, departureDate, glutenFree, travelerFlag
             <span className="font-display text-xl leading-none">{selected}</span>
           </div>
           <div className="min-w-0 flex-1">
-            <h2 className="font-display text-xl text-iwb-green">{summary?.title || all.build.day(selected)}</h2>
+            <DayTitle
+              key={`${selected}:${summary?.customTitle ?? ''}`}
+              shown={summary?.title || all.build.day(selected)}
+              custom={summary?.customTitle ?? null}
+              busy={busy}
+              onSave={(title) =>
+                run(() => saveDayTitle(tripId, selected, title, summary?.date ?? null, summary?.whereToGoId ?? null))
+              }
+            />
             <p className="text-sm text-iwb-charcoal/80">
               {[summary?.date, summary?.cityName, t.rows(rows.length), t.sugatiLines(dayLines.length)].filter(Boolean).join(' · ')}
             </p>
@@ -2435,6 +2444,63 @@ function NewLibraryItem({
         </button>
       </div>
     </div>
+  )
+}
+
+
+/**
+ * The day's title, editable in place (meeting notes, Dec 11 2026). Without one of its own, a day
+ * shows its first City Info title or its city, marked as automatic.
+ */
+function DayTitle({ shown, custom, busy, onSave }: { shown: string; custom: string | null; busy: boolean; onSave: (title: string) => void }) {
+  const t = useStrings().dayView.dayTitle
+  const [editing, setEditing] = useState(false)
+  const [value, setValue] = useState(custom ?? '')
+  if (editing) {
+    return (
+      <form
+        className="flex flex-wrap items-center gap-2"
+        onSubmit={(event) => {
+          event.preventDefault()
+          setEditing(false)
+          if (value.trim() !== (custom ?? '')) onSave(value.trim())
+        }}
+      >
+        <input
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          maxLength={255}
+          autoFocus
+          placeholder={shown}
+          aria-label={t.label}
+          className="min-w-0 flex-1 rounded-full border border-iwb-sand px-4 py-1.5 font-display text-lg text-iwb-green"
+        />
+        <button type="submit" className="iwb-button !px-3 !py-1 text-xs" disabled={busy}>
+          {t.save}
+        </button>
+        <button type="button" className="text-xs text-iwb-charcoal/70 underline" onClick={() => setEditing(false)}>
+          {t.cancel}
+        </button>
+        <p className="w-full text-xs text-iwb-charcoal/60">{t.hint}</p>
+      </form>
+    )
+  }
+  return (
+    <h2 className="flex items-center gap-2 font-display text-xl text-iwb-green">
+      <span className="min-w-0 truncate">{shown}</span>
+      {!custom && <span className="shrink-0 rounded-full bg-iwb-sand px-2 py-0.5 font-sans text-[10px] uppercase tracking-wide text-iwb-charcoal/70">{t.auto}</span>}
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => {
+          setValue(custom ?? '')
+          setEditing(true)
+        }}
+        className="shrink-0 font-sans text-xs text-iwb-charcoal/70 underline underline-offset-2 disabled:opacity-40"
+      >
+        {custom ? t.edit : t.add}
+      </button>
+    </h2>
   )
 }
 

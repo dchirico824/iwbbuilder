@@ -668,3 +668,54 @@ export async function setLineTourContact(
     sugati__SB_Phone_No__c: change.contactPhone.trim().slice(0, 40) || null,
   })
 }
+/**
+ * A day's title (lib/day-view.ts, DAY_TITLE_RECORD_TYPE): the day's one "Day Summary" line, its
+ * Itinerary Title. Creates it first in the day (Order one below the day's lowest), updates it, or
+ * removes it when the title is cleared. Hidden from the itinerary's At a glance list, where the
+ * title would repeat. Never priced, and not a bookable record type (IWBBookingWork.BOOKABLE).
+ */
+export async function setDayTitle(
+  client: SalesforceClient,
+  tripId: string,
+  day: number,
+  title: string,
+  where: { recordTypeId: string; fromDate?: string | null; whereToGoId?: string | null },
+): Promise<string | null> {
+  if (!Number.isInteger(day) || day < 1 || day > 60) throw new Error('invalid day')
+  const text = title.replace(/\s+/g, ' ').trim().slice(0, 255)
+  const rows = await client.soql<{ Id: string; RecordTypeId: string; sugati__SB_Order__c: number | null }>(
+    `SELECT Id, RecordTypeId, sugati__SB_Order__c FROM ${SUPPLIER_BOOKING}
+     WHERE sugati__SB_Opportunity__c = ${soqlString(tripId)} AND sugati__SB_Day__c = ${day}`,
+  )
+  const own = rows.filter((row) => row.RecordTypeId.slice(0, 15) === where.recordTypeId.slice(0, 15))
+  const others = rows.filter((row) => !own.includes(row))
+  if (!text) {
+    if (own.length > 0) await client.deleteMany(own.map((row) => row.Id))
+    return null
+  }
+  if (own.length > 0) {
+    const [keep, ...extra] = own
+    await client.update(SUPPLIER_BOOKING, keep.Id, { sugati__SB_Itinerary_Title__c: text })
+    if (extra.length > 0) await client.deleteMany(extra.map((row) => row.Id))
+    return keep.Id
+  }
+  const orders = others.map((row) => row.sugati__SB_Order__c).filter((order): order is number => order !== null)
+  const order = (orders.length > 0 ? Math.min(...orders) : await nextOrder(client, tripId)) - 1
+  const fields = {
+    ...lineToFields(
+      {
+        tripId,
+        recordTypeId: where.recordTypeId,
+        day,
+        fromDate: where.fromDate ?? undefined,
+        toDate: where.fromDate ?? undefined,
+        whereToGoId: where.whereToGoId ?? undefined,
+        itineraryTitle: text,
+      },
+      order,
+    ),
+    sugati__SB_Hide_In_Itinerary_At_A_Glance__c: true,
+  }
+  assertNoPriceFields(fields)
+  return client.create(SUPPLIER_BOOKING, fields)
+}

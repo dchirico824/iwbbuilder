@@ -19,13 +19,14 @@ import {
   setLineRoomType,
   setLineTourContact,
   setLinesDescription,
+  setDayTitle,
   setPlaces,
   updateLineText,
 } from '@/lib/salesforce/build-save'
 import { libraryTextFor, withHotelTexts, type TextSource } from '@/lib/itinerary-text'
 import { loadLibraryTexts, planLibraryRefresh, saveLibraryText } from '@/lib/salesforce/itinerary-text'
 import { swappedInCities } from '@/lib/city-recommendations'
-import { PLACE_KINDS, PRICED_KINDS, RECORD_TYPE_FOR_KIND, type RowKind } from '@/lib/day-view'
+import { DAY_TITLE_RECORD_TYPE, PLACE_KINDS, PRICED_KINDS, RECORD_TYPE_FOR_KIND, type RowKind } from '@/lib/day-view'
 import {
   carrierSuggestions,
   countLines,
@@ -565,4 +566,18 @@ export async function addLibraryItem(kind: RowKind, input: NewItemInput, confirm
     console.error('new library item failed', error)
     return { ok: false, error: error instanceof Error ? error.message : 'failed' }
   }
+}
+
+/** A day's title (the day's Day Summary line); a blank title removes it. */
+export async function saveDayTitle(tripId: string, day: number, title: string, fromDate: string | null, whereToGoId: string | null) {
+  return attempt(tripId, async (client) => {
+    if (whereToGoId) ids([whereToGoId])
+    const date = fromDate && /^\d{4}-\d{2}-\d{2}$/.test(fromDate) ? fromDate : null
+    const id = await setDayTitle(client, tripId, Number(day), String(title ?? ''), {
+      recordTypeId: await recordTypeId(client, DAY_TITLE_RECORD_TYPE),
+      fromDate: date,
+      whereToGoId,
+    })
+    return id ?? undefined
+  })
 }

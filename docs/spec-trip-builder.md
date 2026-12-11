@@ -614,3 +614,18 @@ from the line panel's library list ("Not in the library? Add it"). Derek's conce
   and later trips get it.
 - After creating, a priced row includes it (or adds it as a client option); a place row ticks it and
   saves on Apply.
+
+## Day titles (Dec 11 2026)
+
+Sugati has no day object and no day-title field. A day's title is a line of the (existing, until now
+unused) Supplier Booking record type **Day Summary**: its Itinerary Title is the title. One per day.
+
+- Build: the day header shows the title with **Add day title** / **Edit title**; without one it shows
+  the automatic title (first City Info title, else the city) marked "Automatic". A blank title deletes
+  the line.
+- The line is created first in the day (Order one below the day's lowest), with the day's date and
+  city, Show in Itinerary on and **Hide In Itinerary At A Glance** on. It is not a row in Build, never
+  priced, and not in `IWBBookingWork.BOOKABLE`, so it never becomes a booking task.
+- The app's client preview shows it as the day's heading.
+- **To check by eye after deploy:** how Sugati Journey's day-by-day renders a Day Summary line (it is
+  listed as an item at the top of the day; whether Journey uses it as the day heading is not known).

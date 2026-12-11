@@ -105,6 +105,20 @@ export const RECORD_TYPE_FOR_KIND: Record<RowKind, string> = {
   note: 'Free Time',
 }
 
+/**
+ * Day titles (meeting notes, Dec 11 2026): one "Day Summary" line per day, its Itinerary Title the
+ * day's title ("Arrive in Rome", "Florence at your pace"). The record type exists in the org
+ * (unused until now); Sugati has no day object or day-title field. It is first in the day and is
+ * not a row of its own in Build.
+ */
+export const DAY_TITLE_RECORD_TYPE = 'Day Summary'
+export const isDayTitle = (line: { recordTypeName: string }) => line.recordTypeName === DAY_TITLE_RECORD_TYPE
+
+/** The day's own title line, if it has one with a title. */
+export function dayTitleLine<T extends { recordTypeName: string; title?: string | null }>(dayLines: readonly T[]): T | null {
+  return dayLines.find((line) => isDayTitle(line)) ?? null
+}
+
 export function kindOf(recordTypeName: string): RowKind {
   return KIND_BY_RECORD_TYPE[recordTypeName] ?? 'note'
 }
@@ -214,6 +228,7 @@ export function buildRows(dayLines: readonly DayLine[], context: DayContext): Ro
   const position = positionIn(dayDate)
 
   for (const line of [...dayLines].sort(position)) {
+    if (isDayTitle(line)) continue
     const kind = kindOf(line.recordTypeName)
     if (PRICED_KINDS.includes(kind)) {
       const key = line.choiceId ?? line.id
@@ -290,6 +305,9 @@ export interface DaySummary {
   day: number
   date: string | null
   title: string
+  /** The builder's own day title (the day's Day Summary line), or null. */
+  customTitle: string | null
+  titleLineId: string | null
   whereToGoId: string | null
   cityName: string | null
   lineCount: number
@@ -330,6 +348,7 @@ export function buildOutline(
     // city's arrival day, so it belongs to the city being arrived in).
     let city = null as (typeof segments)[number] | null
     for (const candidate of segments) if (candidate.startDay <= day) city = candidate
+    const own = dayTitleLine(dayLines)
     const info = [...dayLines].sort(byPosition).find((line) => line.recordTypeName === 'City Info' && line.title)
     const date = dayLines.find((line) => line.fromDate)?.fromDate ?? (departureDate ? addDays(departureDate, day - 1) : null)
     const summary: DaySummary = {
@@ -338,13 +357,16 @@ export function buildOutline(
       // Before the first stay there is no city: fall back to the day's first non-place line
       // (the international flight), not the recommendation pool parked there.
       title:
+        (own?.title?.trim() ? decodeEntities(own.title.trim()) : null) ??
         info?.title ??
         city?.whereToGoName ??
         [...dayLines].sort(byPosition).filter((line) => !PLACE_KINDS.includes(kindOf(line.recordTypeName))).map(lineLabel)[0] ??
         '',
       whereToGoId: city?.whereToGoId ?? null,
       cityName: city?.whereToGoName ?? null,
-      lineCount: dayLines.length,
+      customTitle: own?.title?.trim() ? decodeEntities(own.title.trim()) : null,
+      titleLineId: own?.id ?? null,
+      lineCount: dayLines.filter((line) => !isDayTitle(line)).length,
       needsAttention: buildRows(dayLines, context).some(rowNeedsAttention),
     }
     const last = groups[groups.length - 1]
