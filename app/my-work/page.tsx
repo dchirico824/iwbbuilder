@@ -11,6 +11,8 @@ import type { DrawerTraveller } from '@/lib/salesforce/booking-types'
 import { WorkList } from './work-list'
 import { MoveTripLines } from '@/components/reassign'
 import { TaskScope } from './task-scope'
+import { listOpenTasks } from '@/lib/salesforce/tasks'
+import { MyTaskList } from '@/components/tasks'
 
 export const dynamic = 'force-dynamic'
 
@@ -30,13 +32,15 @@ export default async function MyWorkPage({ searchParams }: { searchParams: Promi
     `SELECT Id, Name FROM User WHERE Username = ${soqlString(session.salesforceUsername)}`,
   )
 
-  const [bookings, research, config, flagConfig, team] = await Promise.all([
+  const [bookings, research, config, flagConfig, team, tasks] = await Promise.all([
     scope === 'all' ? listAllWork(client) : user ? listMyWork(client, user.Id) : Promise.resolve([]),
     listResearchQueue(client),
     loadConfig(client),
     loadTravelerFlagConfig(client),
     // Marianne and Sam (roles that can reassign) see the booking team's load.
     session.can.reassign ? loadTeamLoad(client) : Promise.resolve(null),
+    // Tasks people added (lib/tasks.ts): one query, plus one for the trips of line tasks.
+    scope === 'all' ? listOpenTasks(client, null) : user ? listOpenTasks(client, user.Id) : Promise.resolve([]),
   ])
 
   // The queue spans trips, so flags are rolled up once per trip and shared by its rows.
@@ -70,6 +74,8 @@ export default async function MyWorkPage({ searchParams }: { searchParams: Promi
         </div>
       </header>
       <TaskScope scope={scope} />
+
+      <MyTaskList key={`tasks-${scope}`} tasks={tasks} showOwner={scope === 'all'} />
 
       <WorkList
         key={scope}

@@ -7,6 +7,7 @@ import { useState } from 'react'
 import { useWorking } from '@/components/working'
 import { BookingFiles } from '@/components/booking-files'
 import { ReassignLine } from '@/components/reassign'
+import { RelatedTasks } from '@/components/tasks'
 import type { BookerOption } from '@/lib/team-load'
 
 import type { BookingDetail, BookingStage, DrawerTraveller } from '@/lib/salesforce/booking-types'
@@ -464,6 +465,15 @@ export function BookingDrawer({
       </section>
 
       <BookingFiles bookingId={current.id} />
+
+      <RelatedTasks
+        relatedIds={[current.id]}
+        choices={[
+          { id: current.id, label: t.tasks.relatedLine(current.taskTitle ?? current.name) },
+          ...(current.tripId ? [{ id: current.tripId, label: t.tasks.relatedTrip(current.tripName ?? '') }] : []),
+          { id: null, label: t.tasks.relatedNone },
+        ]}
+      />
 
       <div>
         <label htmlFor="note" className="text-xs font-semibold uppercase tracking-wider text-iwb-charcoal/70">
