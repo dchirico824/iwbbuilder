@@ -11,10 +11,8 @@ export const en = {
     name: 'IWB Team',
   },
   nav: {
-    myWork: 'My tasks',
-    trips: 'My trips',
-    allTrips: 'All trips',
-    allTasks: 'All tasks',
+    myWork: 'Tasks',
+    trips: 'Trips',
     signOut: 'Sign out',
     language: 'Language',
     languageNames: { en: 'English', it: 'Italiano' } as Record<'en' | 'it', string>,

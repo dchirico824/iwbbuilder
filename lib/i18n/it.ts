@@ -16,10 +16,8 @@ export const it: Strings = {
     name: 'IWB Team',
   },
   nav: {
-    myWork: 'Le mie attività',
-    trips: 'I miei viaggi',
-    allTrips: 'Tutti i viaggi',
-    allTasks: 'Tutte le attività',
+    myWork: 'Attività',
+    trips: 'Viaggi',
     signOut: 'Esci',
     language: 'Lingua',
     languageNames: { en: 'English', it: 'Italiano' },

@@ -34,19 +34,14 @@ async function TopNav() {
       <Link href="/" className="font-display text-base tracking-wide text-iwb-apricot">
         {t.app.name}
       </Link>
-      {/* Names say what is behind each (testers, Dec 10): trips you own, every team trip, and your
-          booking tasks, then everyone's (Dec 11). The logo goes to My trips. */}
+      {/* Trips and Tasks only (Peter, Dec 11: My/All in the banner repeated the switch on each
+          page). Each opens on "My" and the page's My | All switch shows everyone's. The logo goes
+          to Trips. */}
       <Link href="/" className="text-iwb-canvas/80 hover:text-white">
         {t.nav.trips}
       </Link>
-      <Link href={'/?scope=all' as never} className="text-iwb-canvas/80 hover:text-white">
-        {t.nav.allTrips}
-      </Link>
       <Link href={'/my-work' as never} className="text-iwb-canvas/80 hover:text-white">
         {t.nav.myWork}
-      </Link>
-      <Link href={'/my-work?scope=all' as never} className="text-iwb-canvas/80 hover:text-white">
-        {t.nav.allTasks}
       </Link>
       <span className="ml-auto">
         <LocaleSwitch />
