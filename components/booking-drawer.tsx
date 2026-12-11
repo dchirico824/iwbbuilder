@@ -5,6 +5,7 @@ import { TravelerFlagRow } from '@/components/traveler-flag-row'
 import { useState } from 'react'
 
 import { useWorking } from '@/components/working'
+import { BookingFiles } from '@/components/booking-files'
 
 import type { BookingDetail, BookingStage, DrawerTraveller } from '@/lib/salesforce/booking-types'
 import { formatDob, missingDobs } from '@/lib/drawer-travellers'
@@ -373,6 +374,8 @@ export function BookingDrawer({
           )}
         </div>
       </section>
+
+      <BookingFiles bookingId={current.id} />
 
       <div>
         <label htmlFor="note" className="text-xs font-semibold uppercase tracking-wider text-iwb-charcoal/70">

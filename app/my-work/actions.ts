@@ -16,6 +16,7 @@ import {
   type BookingStage,
   type ConfirmationEdit,
 } from '@/lib/salesforce/bookings'
+import { listBookingFiles, removeBookingFile, sameUser, type BookingFile } from '@/lib/salesforce/booking-files'
 
 class NoteFullError extends Error {}
 
@@ -92,4 +93,34 @@ export async function checkAllergies(bookingId: string): Promise<DrawerResult> {
     if (note === null) throw new NoteFullError()
     await setBookingNote(session.sf, bookingId, note)
   })
+}
+
+/** The booking's files, loaded when its drawer opens (not preloaded: subrequest budget). */
+export async function loadBookingFiles(bookingId: string): Promise<BookingFile[] | null> {
+  if (!SF_ID.test(bookingId)) return null
+  const session = await getSession()
+  try {
+    return mark(await listBookingFiles(session.sf, bookingId), session.salesforceUserId)
+  } catch (error) {
+    console.error('[my-work] files failed', error instanceof Error ? error.message : error)
+    return null
+  }
+}
+
+/** Remove a file the signed-in user uploaded. */
+export async function deleteBookingFile(bookingId: string, documentId: string): Promise<{ ok: boolean; files: BookingFile[] | null }> {
+  if (!SF_ID.test(bookingId) || !/^069[a-zA-Z0-9]{12}(?:[a-zA-Z0-9]{3})?$/.test(documentId)) return { ok: false, files: null }
+  const session = await getSession()
+  try {
+    await removeBookingFile(session.sf, bookingId, documentId, session.salesforceUserId)
+  } catch (error) {
+    console.error('[my-work] remove file failed', error instanceof Error ? error.message : error)
+    const files = await listBookingFiles(session.sf, bookingId).catch(() => null)
+    return { ok: false, files: files && mark(files, session.salesforceUserId) }
+  }
+  return { ok: true, files: mark(await listBookingFiles(session.sf, bookingId), session.salesforceUserId) }
+}
+
+function mark(files: BookingFile[], userId: string): BookingFile[] {
+  return files.map((file) => ({ ...file, mine: sameUser(file.createdById, userId) }))
 }

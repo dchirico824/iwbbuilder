@@ -360,6 +360,14 @@ After the task app prototype (`lib/my-work.ts`, tested; `app/my-work/work-list.t
   red, with a count), dietary and mobility needs. The travellers come from the query the page already runs
   for traveller flags, so the drawer adds no Salesforce call; rows past the preloaded drawers still load
   their detail on click (`loadBookingDetail`).
+- **Documents (Dec 11 2026):** supplier confirmations, tickets and vouchers are uploaded from the drawer as
+  Salesforce Files on the Supplier Booking (ContentVersion with `FirstPublishLocationId` = the booking), so they
+  also show on the booking's Files list in Salesforce. PDF and images only, up to 10 MB (the file passes through
+  the Worker in memory; refused with a clear message above that). Upload is a route
+  (`POST /api/booking-files/<booking>`) because server actions cap bodies at 1 MB. Downloads go through
+  `GET /api/booking-files/<booking>/<version>` as the signed-in user, only for a file on that booking; PDFs and
+  images open in the browser, anything else downloads. A booker can remove a file they added (it goes to the
+  recycle bin). The list loads when the drawer opens.
 ## Booking work at signing (built Dec 10 2026)
 
 Peter's Dec 8 book-by rules, plus capacity round robin (decision cards Dec 10: "Capacity round robin", "Approve, and block TBD").
