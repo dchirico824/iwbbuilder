@@ -5,7 +5,7 @@ import { listCities } from '@/lib/salesforce/library'
 import { listLiveTemplates } from '@/lib/salesforce/templates'
 import { getTripHeader } from '@/lib/salesforce/trip'
 import { loadEnquiry, type Enquiry } from '@/lib/salesforce/enquiry'
-import { strings } from '@/lib/i18n'
+import { getStrings } from '@/lib/i18n/server'
 import { StartPanel } from './start-panel'
 import { DayView } from './day-view'
 import { hasGlutenFree } from '@/lib/day-view'
@@ -75,8 +75,8 @@ export default async function BuildPage({
     />
   )
 }
-function EnquiryCard({ enquiry }: { enquiry: Enquiry }) {
-  const t = strings().build.start
+async function EnquiryCard({ enquiry }: { enquiry: Enquiry }) {
+  const t = (await getStrings()).build.start
   const facts: Array<[string, string | null]> = [
     [t.citiesRequested, enquiry.citiesRequested],
     [t.travelDates, enquiry.travelDates],

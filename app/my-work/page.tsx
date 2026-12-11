@@ -5,13 +5,13 @@ import { teamLoad } from '@/lib/team-load'
 import { loadConfig } from '@/lib/salesforce/config'
 import { rollUpTravelerFlags, type RaisedTravelerFlag } from '@/lib/traveler-flags'
 import { loadTravelerFlagConfig, loadTravelersForFlagsMany } from '@/lib/salesforce/traveler-flags'
-import { strings } from '@/lib/i18n'
+import { getStrings } from '@/lib/i18n/server'
 import { WorkList } from './work-list'
 
 export const dynamic = 'force-dynamic'
 
 export default async function MyWorkPage() {
-  const t = strings()
+  const t = (await getStrings())
   const session = await getSession()
   const client = session.sf
 

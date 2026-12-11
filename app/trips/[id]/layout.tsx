@@ -8,7 +8,7 @@ import { evaluateDeadlineAlerts } from '@/lib/deadline-alerts'
 import { rollUpTravelerFlags } from '@/lib/traveler-flags'
 import { loadTravelerFlagConfig, loadTravelersForFlags } from '@/lib/salesforce/traveler-flags'
 import { TravelerFlagRow } from '@/components/traveler-flag-row'
-import { strings } from '@/lib/i18n'
+import { getStrings } from '@/lib/i18n/server'
 import { loadWorkflow } from '@/lib/salesforce/workflow'
 import { WorkflowBar } from './workflow-bar'
 
@@ -29,7 +29,7 @@ export default async function TripLayout({
   children: React.ReactNode
   params: Promise<{ id: string }>
 }) {
-  const t = strings()
+  const t = (await getStrings())
   const session = await getSession()
   const { id } = await params
   const client = session.sf

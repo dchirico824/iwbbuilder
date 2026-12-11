@@ -9,7 +9,7 @@ import { WORK_FILTERS, componentIcon, isTbdSupplier, matchesFilter, stageNumber,
 import { flagsForLine, type RaisedTravelerFlag } from '@/lib/traveler-flags'
 import { TravelerFlagRow } from '@/components/traveler-flag-row'
 import { ComponentIconTile } from '@/components/component-icon'
-import { strings } from '@/lib/i18n'
+import { useStrings } from '@/lib/i18n/client'
 import { BookingDrawer } from '@/components/booking-drawer'
 import { useWorking } from '@/components/working'
 import { loadBookingDetail } from './actions'
@@ -35,7 +35,7 @@ export function WorkList({
   /** Show the filters and stat cards (the main queue, not the research list under it). */
   overview?: boolean
 }) {
-  const t = strings()
+  const t = useStrings()
   const w = t.work
   const [openId, setOpenId] = useState<string | null>(null)
   const [filter, setFilter] = useState<WorkFilter>('all')

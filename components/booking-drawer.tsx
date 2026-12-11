@@ -9,7 +9,7 @@ import { useWorking } from '@/components/working'
 import type { BookingDetail, BookingStage } from '@/lib/salesforce/booking-types'
 import { SIDE_STAGES, componentIcon, isTbdSupplier, stepper } from '@/lib/my-work'
 import { ComponentIconTile } from '@/components/component-icon'
-import { strings } from '@/lib/i18n'
+import { useStrings } from '@/lib/i18n/client'
 import { moveStage, saveNote } from '@/app/my-work/actions'
 
 /**
@@ -32,7 +32,7 @@ export function BookingDrawer({
   /** Traveller flags that matter for this line (already filtered by its type). */
   flags?: readonly RaisedTravelerFlag[]
 }) {
-  const t = strings()
+  const t = useStrings()
   const w = t.work
   const [current, setCurrent] = useState(booking)
   const [note, setNote] = useState(booking.note ?? '')

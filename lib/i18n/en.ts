@@ -15,6 +15,8 @@ export const en = {
     trips: 'My trips',
     allTrips: 'All trips',
     signOut: 'Sign out',
+    language: 'Language',
+    languageNames: { en: 'English', it: 'Italiano' } as Record<'en' | 'it', string>,
   },
   trips: {
     title: 'Trips',

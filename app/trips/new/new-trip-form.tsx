@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 
 import { useWorking } from '@/components/working'
-import { strings } from '@/lib/i18n'
+import { useStrings } from '@/lib/i18n/client'
 import { checkNewTrip, defaultTripName, type NewTripInput, type NewTripProblem } from '@/lib/new-trip'
 import type { ClientMatch } from '@/lib/salesforce/new-trip'
 import { createTripAction, findClients } from './actions'
@@ -12,7 +12,7 @@ import { createTripAction, findClients } from './actions'
 const input = 'mt-1 w-full rounded-full border border-iwb-sand px-4 py-1.5 text-sm'
 
 export function NewTripForm({ owners, me }: { owners: Array<{ id: string; name: string }>; me: string }) {
-  const t = strings().newTrip
+  const t = useStrings().newTrip
   const router = useRouter()
   const working = useWorking()
 

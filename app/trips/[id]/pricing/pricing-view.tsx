@@ -4,7 +4,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 
 import { lineLabel, type DayLine } from '@/lib/day-view'
-import { currentLocale, strings } from '@/lib/i18n'
+import { intlLocale } from '@/lib/i18n'
+import { useLocale, useStrings } from '@/lib/i18n/client'
 import {
   checkEntry,
   costFigures,
@@ -43,8 +44,10 @@ const asCurrency = (value: string | null, fallback: Currency): Currency =>
   (CURRENCIES as readonly string[]).includes(value ?? '') ? (value as Currency) : fallback
 
 export function PricingView({ tripId, trip, days, costs, info, rates, canEdit }: Props) {
-  const t = strings().pricing
-  const w = strings().workflow
+  const all = useStrings()
+  const locale = useLocale()
+  const t = all.pricing
+  const w = all.workflow
   const router = useRouter()
   const working = useWorking()
   const busy = working.busy
@@ -60,9 +63,9 @@ export function PricingView({ tripId, trip, days, costs, info, rates, canEdit }:
   }, [savedKey])
   const tripCurrency = asCurrency(trip.currency, 'USD')
   const money = useMemo(() => {
-    const format = new Intl.NumberFormat(currentLocale() === 'it' ? 'it-IT' : 'en-US', { style: 'currency', currency: trip.currency })
+    const format = new Intl.NumberFormat(intlLocale(locale), { style: 'currency', currency: trip.currency })
     return (value: number | null) => (value === null ? '—' : format.format(value))
-  }, [trip.currency])
+  }, [trip.currency, locale])
 
   const costsByLine = useMemo(() => {
     const map = new Map<string, LineCost[]>()
@@ -152,7 +155,7 @@ export function PricingView({ tripId, trip, days, costs, info, rates, canEdit }:
       working.toast(t.nothingToSave)
       return
     }
-    const result = await working.run(strings().working.savingPrices, () => savePricesAction(tripId, toSave, confirmed))
+    const result = await working.run(all.working.savingPrices, () => savePricesAction(tripId, toSave, confirmed))
     if (!result) return
     if (!result.ok && result.confirm) {
       if (window.confirm(t.confirmSigned(trip.stage ?? ''))) await save(true)

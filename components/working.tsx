@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 
-import { strings } from '@/lib/i18n'
+import { useStrings } from '@/lib/i18n/client'
 import { WorkingController, type WorkingState } from '@/lib/working'
 
 /**
@@ -42,6 +42,7 @@ export function useWorking(): WorkingApi {
 export function WorkingProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<WorkingState>({ busy: false, visible: false, label: null })
   const [toasts, setToasts] = useState<Toast[]>([])
+  const t = useStrings()
   const controller = useRef<WorkingController | null>(null)
   if (!controller.current) controller.current = new WorkingController(setState)
   const nextId = useRef(1)
@@ -96,7 +97,7 @@ export function WorkingProvider({ children }: { children: React.ReactNode }) {
                 {item.action.label}
               </button>
             )}
-            <button type="button" className="opacity-70 hover:opacity-100" onClick={() => dismiss(item.id)} aria-label={strings().working.dismiss}>
+            <button type="button" className="opacity-70 hover:opacity-100" onClick={() => dismiss(item.id)} aria-label={t.working.dismiss}>
               ×
             </button>
           </div>
@@ -108,6 +109,7 @@ export function WorkingProvider({ children }: { children: React.ReactNode }) {
 
 /** Below the top bar: the working area dims and blurs, with the brand spinner and what is happening. */
 function WorkingOverlay({ label }: { label: string | null }) {
+  const t = useStrings()
   return (
     <div
       className="fixed inset-x-0 bottom-0 top-11 z-40 flex items-center justify-center bg-[rgba(16,52,50,0.35)] backdrop-blur-[2px]"
@@ -116,7 +118,7 @@ function WorkingOverlay({ label }: { label: string | null }) {
     >
       <div className="flex flex-col items-center gap-3 rounded-3xl bg-iwb-canvas/95 px-8 py-6 shadow-xl">
         <Spinner />
-        <span className="font-button text-sm text-iwb-green">{label ?? strings().working.working}</span>
+        <span className="font-button text-sm text-iwb-green">{label ?? t.working.working}</span>
       </div>
     </div>
   )

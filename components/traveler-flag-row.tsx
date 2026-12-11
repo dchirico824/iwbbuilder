@@ -1,5 +1,7 @@
+'use client'
+
 import type { RaisedTravelerFlag } from '@/lib/traveler-flags'
-import { strings } from '@/lib/i18n'
+import { useStrings } from '@/lib/i18n/client'
 
 /**
  * The traveller-flag strip.
@@ -20,8 +22,8 @@ export function TravelerFlagRow({
   className?: string
   labels?: boolean
 }) {
+  const t = useStrings()
   if (flags.length === 0) return null
-  const t = strings()
 
   return (
     <span

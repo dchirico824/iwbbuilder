@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 
 import { useWorking } from '@/components/working'
-import { strings } from '@/lib/i18n'
+import { useStrings } from '@/lib/i18n/client'
 import { saveTravelerNeedsAction, saveTripFlagsAction } from './actions'
 
 export interface EditableFlag {
@@ -20,7 +20,7 @@ export interface EditableFlag {
  * Saved to the trip's Traveler Flags and Traveler Flag Notes fields.
  */
 export function TripFlagEditor({ tripId, flags, canEdit }: { tripId: string; flags: EditableFlag[]; canEdit: boolean }) {
-  const t = strings().travelerFlags
+  const t = useStrings().travelerFlags
   const router = useRouter()
   const working = useWorking()
   const [state, setState] = useState(() => Object.fromEntries(flags.map((f) => [f.key, { on: f.on, detail: f.detail }])))
@@ -105,7 +105,7 @@ export function TravelerNeedsEditor({
   mobility: string
   canEdit: boolean
 }) {
-  const t = strings().travelerFlags
+  const t = useStrings().travelerFlags
   const router = useRouter()
   const working = useWorking()
   const [values, setValues] = useState({ dietary, mobility })

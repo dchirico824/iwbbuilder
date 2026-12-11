@@ -32,7 +32,8 @@ import {
   type TransportChange,
   type TransportPlace,
 } from '@/lib/line-transport'
-import { currentLocale, strings } from '@/lib/i18n'
+import type { Locale } from '@/lib/i18n'
+import { useLocale, useStrings } from '@/lib/i18n/client'
 import { decodeEntities, stripHtml, toHtml } from '@/lib/html-text'
 import { mapPrecision, mapsUrl } from '@/lib/line-media'
 import { appendParagraph, tourContactText } from '@/lib/tour-contact'
@@ -108,7 +109,9 @@ type Panel = { anchor: string; day: number; kind: RowKind; recordTypeName?: stri
 const DEFAULT_ROOM_TYPE = 'Standard'
 
 export function DayView({ tripId, lines, departureDate, glutenFree, travelerFlags = [], salesforceUrl = '', initialDay, initialLine, cities, callNotes, canClear = false }: Props) {
-  const t = strings().dayView
+  const all = useStrings()
+  const locale = useLocale()
+  const t = all.dayView
   const router = useRouter()
   const context = { glutenFree }
   const outline = useMemo(() => buildOutline(lines, departureDate, context), [lines, departureDate, glutenFree]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -155,7 +158,7 @@ export function DayView({ tripId, lines, departureDate, glutenFree, travelerFlag
   /** Run an edit, refresh the page data, and show "Sugati lines before → after". */
   function run(action: () => Promise<EditResult>, after?: (result: EditResult & { ok: true }) => void) {
     const before = lines.length
-    void working.run(strings().working.saving, async () => {
+    void working.run(all.working.saving, async () => {
       try {
         const result = await action()
         if (result.ok) {
@@ -350,7 +353,7 @@ export function DayView({ tripId, lines, departureDate, glutenFree, travelerFlag
                       className={`h-2 w-2 shrink-0 rounded-full ${day.needsAttention ? 'bg-iwb-apricot' : 'bg-emerald-500'}`}
                     />
                     <span className="min-w-0 flex-1 truncate">
-                      {strings().build.day(day.day)} · {day.title}
+                      {all.build.day(day.day)} · {day.title}
                     </span>
                     <span className="shrink-0 text-xs opacity-70">{day.date?.slice(5)}</span>
                   </button>
@@ -370,11 +373,11 @@ export function DayView({ tripId, lines, departureDate, glutenFree, travelerFlag
       >
         <header className="flex items-start gap-4">
           <div className="flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-2xl bg-iwb-green text-iwb-canvas">
-            <span className="text-[10px] uppercase tracking-widest opacity-80">{strings().build.title}</span>
+            <span className="text-[10px] uppercase tracking-widest opacity-80">{all.build.title}</span>
             <span className="font-display text-xl leading-none">{selected}</span>
           </div>
           <div className="min-w-0 flex-1">
-            <h2 className="font-display text-xl text-iwb-green">{summary?.title || strings().build.day(selected)}</h2>
+            <h2 className="font-display text-xl text-iwb-green">{summary?.title || all.build.day(selected)}</h2>
             <p className="text-sm text-iwb-charcoal/80">
               {[summary?.date, summary?.cityName, t.rows(rows.length), t.sugatiLines(dayLines.length)].filter(Boolean).join(' · ')}
             </p>
@@ -451,8 +454,8 @@ export function DayView({ tripId, lines, departureDate, glutenFree, travelerFlag
                           ? row.label
                           : row.lines[0]?.whereToGoName ?? ''}
                     </span>
-                    {rowWhen(row, summary?.date ?? null) && (
-                      <span className="block text-xs font-semibold text-iwb-green/80">{rowWhen(row, summary?.date ?? null)}</span>
+                    {rowWhen(row, summary?.date ?? null, locale) && (
+                      <span className="block text-xs font-semibold text-iwb-green/80">{rowWhen(row, summary?.date ?? null, locale)}</span>
                     )}
                     {describeTransport(row.lines[0]?.transport ?? null, t.ref) && (
                       <span className="block truncate text-xs text-iwb-charcoal/80">{describeTransport(row.lines[0]?.transport ?? null, t.ref)}</span>
@@ -542,16 +545,15 @@ export function DayView({ tripId, lines, departureDate, glutenFree, travelerFlag
 }
 
 /** The row's from/to time under its title (its included or first line), e.g. "09:30 → 11:00". */
-function rowWhen(row: Row, dayDate: string | null): string {
+function rowWhen(row: Row, dayDate: string | null, locale: Locale): string {
   const line = row.included ?? row.lines[0]
   if (!line) return ''
-  const locale = currentLocale() === 'it' ? 'it-IT' : 'en-GB'
-  const short = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString(locale, { day: 'numeric', month: 'short', timeZone: 'UTC' })
+  const short = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString(locale === 'it' ? 'it-IT' : 'en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })
   return describeWhen({ fromDate: line.fromDate, fromTime: line.fromTime, toDate: line.toDate, toTime: line.toTime }, dayDate, short)
 }
 
 function StatusPill({ row }: { row: Row }) {
-  const t = strings().dayView.status
+  const t = useStrings().dayView.status
   const s = row.status
   const [text, tone] =
     s.kind === 'tbd'
@@ -594,7 +596,7 @@ function RoundButton({
 }
 
 function AddMenu({ disabled, onChoose }: { disabled: boolean; onChoose: (choice: string) => void }) {
-  const t = strings().dayView
+  const t = useStrings().dayView
   const [open, setOpen] = useState(false)
   const choices = Object.entries(t.add) as Array<[string, string]>
   return (
@@ -645,7 +647,8 @@ interface PanelProps {
 }
 
 function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree, travelerFlags, salesforceUrl, onReorder, callNotes, busy, run, onAnchor, onClose }: PanelProps) {
-  const t = strings().dayView
+  const all = useStrings()
+  const t = all.dayView
   const p = t.panel
   const kind = row?.kind ?? panel.kind
   const priced = PRICED_KINDS.includes(kind)
@@ -909,14 +912,14 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
           </section>
         )}
         {flagsForLine(travelerFlags, row?.recordTypeName ?? panel.recordTypeName).length > 0 && (
-          <section aria-label={strings().travelerFlags.label}>
-            <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-iwb-charcoal/70">{strings().travelerFlags.forThisLine}</h3>
+          <section aria-label={all.travelerFlags.label}>
+            <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-iwb-charcoal/70">{all.travelerFlags.forThisLine}</h3>
             <ul className="space-y-1">
               {flagsForLine(travelerFlags, row?.recordTypeName ?? panel.recordTypeName).map((flag) => (
                 <li key={flag.key} className="flex gap-2">
                   <span aria-hidden>{flag.config.icon}</span>
                   <span>
-                    <span className="font-semibold text-iwb-green">{strings().travelerFlags.names[flag.config.translationKey] ?? flag.config.label}</span>
+                    <span className="font-semibold text-iwb-green">{all.travelerFlags.names[flag.config.translationKey] ?? flag.config.label}</span>
                     <span className="text-iwb-charcoal/80"> · {flag.details.join(' · ')}</span>
                   </span>
                 </li>
@@ -1524,7 +1527,7 @@ function PlacePicker({
   onPick: (place: TransportPlace) => void
   onClear: (() => void) | null
 }) {
-  const p = strings().dayView.panel
+  const p = useStrings().dayView.panel
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<TransportPlace[]>([])
   useEffect(() => {
@@ -1594,7 +1597,7 @@ function PlacePicker({
 
 /** "IWB pick" badge: the place is on IWB's curated city list, at this position. */
 function IwbPick({ rank }: { rank: number }) {
-  const t = strings().dayView.picks
+  const t = useStrings().dayView.picks
   return (
     <span title={t.iwbPickHint(rank)} className="shrink-0 rounded-full bg-iwb-apricot/30 px-1.5 text-[10px] font-semibold text-iwb-green">
       {t.iwbPick}
@@ -1604,7 +1607,7 @@ function IwbPick({ rank }: { rank: number }) {
 
 /** Exact (the place's own Maps link or coordinates) or Approximate (a name search). */
 function MapPrecision({ url }: { url: string }) {
-  const t = strings().dayView.panel
+  const t = useStrings().dayView.panel
   const exact = mapPrecision(url) === 'exact'
   return (
     <span
@@ -1618,8 +1621,9 @@ function MapPrecision({ url }: { url: string }) {
 
 /** A small Google Maps link beside a place; "≈" when it is only a name search. */
 function MapPin({ href, name }: { href: string; name: string }) {
+  const t = useStrings().dayView
   const exact = mapPrecision(href) === 'exact'
-  const label = `${strings().dayView.picks.mapOf(name)} (${exact ? strings().dayView.panel.mapExact : strings().dayView.panel.mapApproximate})`
+  const label = `${t.picks.mapOf(name)} (${exact ? t.panel.mapExact : t.panel.mapApproximate})`
   return (
     <a
       href={href}
@@ -1710,7 +1714,7 @@ function CityPicks({
   /** Add the city's whole recommendation bundle (Salesforce: IWBCityRecommendations). */
   onAddBundle: (cityId: string) => void
 }) {
-  const t = strings().dayView
+  const t = useStrings().dayView
   const [cityId, setCityId] = useState(defaultCity ?? '')
   const [kind, setKind] = useState<RowKind>('lunch')
   const [query, setQuery] = useState('')
@@ -1859,7 +1863,7 @@ function SupplierRow({
   busy: boolean
   run: (action: () => Promise<EditResult>, after?: (result: EditResult & { ok: true }) => void) => void
 }) {
-  const t = strings().dayView.panel.supplier
+  const t = useStrings().dayView.panel.supplier
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [allCities, setAllCities] = useState(false)

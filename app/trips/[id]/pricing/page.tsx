@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation'
 
 import { getSession } from '@/lib/auth/session'
-import { strings } from '@/lib/i18n'
+import { getStrings } from '@/lib/i18n/server'
 import { pricingDays } from '@/lib/pricing'
 import { reached } from '@/lib/workflow'
 import { loadDayLines } from '@/lib/salesforce/day-lines'
@@ -26,7 +26,7 @@ export default async function PricingPage({ params }: { params: Promise<{ id: st
   if (!trip) notFound()
   const days = pricingDays(lines)
   if (days.length === 0) {
-    return <main className="mx-auto max-w-5xl p-6 text-sm text-iwb-charcoal/70">{strings().pricing.empty}</main>
+    return <main className="mx-auto max-w-5xl p-6 text-sm text-iwb-charcoal/70">{(await getStrings()).pricing.empty}</main>
   }
   const rates = await loadRates(client, trip.currency)
 
@@ -38,7 +38,7 @@ export default async function PricingPage({ params }: { params: Promise<{ id: st
     <>
       {beforeApproval && (
         <p className="mx-auto mt-6 max-w-6xl rounded-xl bg-iwb-apricot/20 px-4 py-2 text-sm text-iwb-green">
-          {strings().workflow.pricingBeforeApproval}
+          {(await getStrings()).workflow.pricingBeforeApproval}
         </p>
       )}
       <PricingView

@@ -5,7 +5,9 @@ import { useRouter } from 'next/navigation'
 
 import type { WorkspaceImage, WorkspaceTrip } from '@/lib/salesforce/workspace'
 import type { NextAction, WorkGroup } from '@/lib/workspace/priority'
-import { currentLocale, strings } from '@/lib/i18n'
+import { intlLocale } from '@/lib/i18n'
+import { useLocale, useStrings } from '@/lib/i18n/client'
+import type { Locale, Strings } from '@/lib/i18n'
 import { TravelerFlagRow } from '@/components/traveler-flag-row'
 
 /**
@@ -45,7 +47,9 @@ export function Workspace({
   /** Builders open a trip on Build, the booking team on Bookings (as the Trips list did). */
   openTab: 'build' | 'bookings'
 }) {
-  const t = strings().workspace
+  const all = useStrings()
+  const locale = useLocale()
+  const t = all.workspace
   const router = useRouter()
   const [view, setView] = useState<View>('focus')
   const [query, setQuery] = useState('')
@@ -97,7 +101,7 @@ export function Workspace({
       .filter((trip) => !owner || trip.ownerId === owner)
       .filter((trip) => !departFrom || (trip.departureDate !== null && trip.departureDate >= departFrom))
       .filter((trip) => !departTo || (trip.departureDate !== null && trip.departureDate <= departTo))
-      .filter((trip) => !q || [trip.name, trip.ownerName ?? '', ...trip.destinations, ...contextText(trip)].join(' ').toLowerCase().includes(q))
+      .filter((trip) => !q || [trip.name, trip.ownerName ?? '', ...trip.destinations, ...contextText(trip, all)].join(' ').toLowerCase().includes(q))
       .sort((a, b) => {
         switch (sort) {
           case 'departure':
@@ -165,7 +169,7 @@ export function Workspace({
               onClick={() => router.push('/trips/new')}
               className="ml-auto rounded-full bg-iwb-green px-4 py-1.5 font-button text-sm text-iwb-cream hover:opacity-90 focus-ring"
             >
-              {strings().newTrip.button}
+              {all.newTrip.button}
             </button>
           )}
         </div>
@@ -290,39 +294,36 @@ function PrimaryButton({ children, onClick, label, full = false }: { children: R
   )
 }
 
-function formatDeparture(date: string | null): string {
-  const t = strings().workspace
-  if (!date) return t.notConfirmed
-  const locale = currentLocale() === 'it' ? 'it-IT' : 'en-US'
-  return new Date(`${date.slice(0, 10)}T12:00:00Z`).toLocaleDateString(locale, { month: 'short', year: 'numeric', timeZone: 'UTC' })
+function formatDeparture(date: string | null, all: Strings, locale: Locale): string {
+  if (!date) return all.workspace.notConfirmed
+  return new Date(`${date.slice(0, 10)}T12:00:00Z`).toLocaleDateString(intlLocale(locale), { month: 'short', year: 'numeric', timeZone: 'UTC' })
 }
 
-function formatDay(date: string): string {
-  const locale = currentLocale() === 'it' ? 'it-IT' : 'en-US'
-  return new Date(`${date}T12:00:00Z`).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+function formatDay(date: string, locale: Locale): string {
+  return new Date(`${date}T12:00:00Z`).toLocaleDateString(intlLocale(locale), { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
 }
 
-function contextText(trip: WorkspaceTrip): string[] {
-  const t = strings().workspace
+function contextText(trip: WorkspaceTrip, all: Strings): string[] {
+  const t = all.workspace
   return trip.context.map((item) => (item.startsWith('pax:') ? t.party(Number(item.slice(4))) : item))
 }
 
-function destinationsText(trip: WorkspaceTrip): string {
-  return trip.destinations.length > 0 ? trip.destinations.join(', ') : strings().workspace.noDestinations
+function destinationsText(trip: WorkspaceTrip, all: Strings): string {
+  return trip.destinations.length > 0 ? trip.destinations.join(', ') : all.workspace.noDestinations
 }
 
 /** The suggested next action and its reason, in words, from the tested priority rules. */
-export function describeAction(action: NextAction): { title: string; reason: string } {
-  const a = strings().workspace.actions
+export function describeAction(action: NextAction, all: Strings, locale: Locale): { title: string; reason: string } {
+  const a = all.workspace.actions
   switch (action.key) {
     case 'alert':
       return { title: action.message, reason: a.alertReason(action.count) }
     case 'followUpItinerary':
-      return { title: a.followUpItinerary, reason: a.followUpReason('itinerary', action.days, formatDay(action.since)) }
+      return { title: a.followUpItinerary, reason: a.followUpReason('itinerary', action.days, formatDay(action.since, locale)) }
     case 'followUpPricing':
-      return { title: a.followUpPricing, reason: a.followUpReason('pricing', action.days, formatDay(action.since)) }
+      return { title: a.followUpPricing, reason: a.followUpReason('pricing', action.days, formatDay(action.since, locale)) }
     case 'departureReadiness':
-      return { title: a.departureReadiness, reason: a.departsIn(action.days, formatDay(action.date)) }
+      return { title: a.departureReadiness, reason: a.departsIn(action.days, formatDay(action.date, locale)) }
     case 'presentation':
       return { title: a.presentation, reason: a.presentationReason }
     case 'stageDefault':
@@ -331,14 +332,16 @@ export function describeAction(action: NextAction): { title: string; reason: str
         reason: !action.departure
           ? a.noDeparture
           : action.days !== null && action.days < 0
-            ? a.departed(formatDay(action.departure.slice(0, 10)))
-            : a.departs(formatDay(action.departure.slice(0, 10))),
+            ? a.departed(formatDay(action.departure.slice(0, 10), locale))
+            : a.departs(formatDay(action.departure.slice(0, 10), locale)),
       }
   }
 }
 
 function Progress({ trip, dots = false }: { trip: WorkspaceTrip; dots?: boolean }) {
-  const t = strings().workspace
+  const all = useStrings()
+  const locale = useLocale()
+  const t = all.workspace
   const signed = trip.stage === 6
   return (
     <div
@@ -395,7 +398,9 @@ function Photo({ image, className, children }: { image: WorkspaceImage; classNam
 }
 
 function StageLabel({ trip, className = '' }: { trip: WorkspaceTrip; className?: string }) {
-  const t = strings().workspace
+  const all = useStrings()
+  const locale = useLocale()
+  const t = all.workspace
   return <span className={`text-[11px] font-bold tracking-[0.15px] text-iwb-green ${className}`}>{trip.deferred ? t.deferred : t.stages[trip.stage]}</span>
 }
 
@@ -404,7 +409,9 @@ function StageLabel({ trip, className = '' }: { trip: WorkspaceTrip; className?:
 // ---------------------------------------------------------------------------------------
 
 function FocusView({ trips, fallback, onOpen }: { trips: WorkspaceTrip[]; fallback: boolean; onOpen: (id: string) => void }) {
-  const t = strings().workspace
+  const all = useStrings()
+  const locale = useLocale()
+  const t = all.workspace
   let n = 0
   return (
     <div className="grid grid-cols-[1.55fr_1fr] items-start gap-6 max-[800px]:grid-cols-1">
@@ -424,7 +431,7 @@ function FocusView({ trips, fallback, onOpen }: { trips: WorkspaceTrip[]; fallba
               <div className="bg-iwb-band px-[22px] py-3 text-[10px] font-bold uppercase tracking-[1.6px] text-iwb-green">{t.groups[group]}</div>
               {items.map((trip) => {
                 const index = n++
-                const { title, reason } = describeAction(trip.priority.action)
+                const { title, reason } = describeAction(trip.priority.action, all, locale)
                 return (
                   <div key={trip.id} className="grid grid-cols-[40px_1fr_auto] items-center gap-3 border-b border-iwb-sand px-[22px] py-[17px] last:border-b-0">
                     <div className={`grid h-[31px] w-[31px] place-items-center rounded-full font-button text-[15px] text-iwb-green ${index === 0 ? 'bg-iwb-apricot' : 'bg-iwb-sand'}`}>
@@ -433,7 +440,7 @@ function FocusView({ trips, fallback, onOpen }: { trips: WorkspaceTrip[]; fallba
                     <div className="min-w-0">
                       <strong className="text-[15px] font-bold text-iwb-green">{trip.name}</strong> <TravelerFlagRow flags={trip.travelerFlags} className="align-middle" />
                       <div className="text-xs leading-normal text-[#6c6860]">
-                        {trip.deferred ? t.deferred : t.stages[trip.stage]} · {formatDeparture(trip.departureDate)}
+                        {trip.deferred ? t.deferred : t.stages[trip.stage]} · {formatDeparture(trip.departureDate, all, locale)}
                       </div>
                       <p className="mt-1.5 text-[13px] leading-normal">{title}</p>
                       <div className="text-xs text-[#6c6860]">{reason}</div>
@@ -471,7 +478,7 @@ function FocusView({ trips, fallback, onOpen }: { trips: WorkspaceTrip[]; fallba
               <StageLabel trip={trip} className="mt-1 block" />
               <Progress trip={trip} />
             </div>
-            <div className="self-center text-right text-xs text-[#6c6860]">{formatDeparture(trip.departureDate)} &nbsp;›</div>
+            <div className="self-center text-right text-xs text-[#6c6860]">{formatDeparture(trip.departureDate, all, locale)} &nbsp;›</div>
           </button>
         ))}
       </aside>
@@ -487,7 +494,9 @@ const JOURNEY_COLUMNS =
   'grid grid-cols-[1.2fr_.65fr_1.55fr_1.1fr_92px] items-center gap-[17px] max-[1100px]:grid-cols-[1.2fr_.65fr_1.3fr_1fr_80px] max-[1100px]:gap-2.5 max-[800px]:grid-cols-2'
 
 function JourneyView({ trips, onOpen }: { trips: WorkspaceTrip[]; onOpen: (id: string) => void }) {
-  const t = strings().workspace
+  const all = useStrings()
+  const locale = useLocale()
+  const t = all.workspace
   return (
     <section className="overflow-hidden rounded-md border border-iwb-line bg-iwb-paper">
       <div className="flex flex-wrap gap-3 border-b border-iwb-sand px-[19px] py-[13px] text-[11px] text-iwb-green">
@@ -505,17 +514,17 @@ function JourneyView({ trips, onOpen }: { trips: WorkspaceTrip[]; onOpen: (id: s
         <span />
       </div>
       {trips.map((trip) => {
-        const { title, reason } = describeAction(trip.priority.action)
+        const { title, reason } = describeAction(trip.priority.action, all, locale)
         return (
           <div key={trip.id} className={`${JOURNEY_COLUMNS} border-b border-iwb-sand px-[19px] py-[17px] last:border-b-0 hover:bg-[#f4e8d9]`}>
             <div className="flex items-center gap-[11px] max-[800px]:col-span-2">
               <Photo image={trip.image} className="h-[49px] w-[54px] shrink-0 overflow-hidden rounded max-[1100px]:hidden" />
               <div className="min-w-0">
                 <div className="flex items-center gap-2 text-[15px] font-bold text-iwb-green">{trip.name}<TravelerFlagRow flags={trip.travelerFlags} /></div>
-                <div className="text-xs text-[#6c6860]">{destinationsText(trip)}</div>
+                <div className="text-xs text-[#6c6860]">{destinationsText(trip, all)}</div>
               </div>
             </div>
-            <div>{formatDeparture(trip.departureDate)}</div>
+            <div>{formatDeparture(trip.departureDate, all, locale)}</div>
             <div>
               <StageLabel trip={trip} />
               <Progress trip={trip} dots />
@@ -550,13 +559,15 @@ function PortfolioView({
   onOpen: (id: string) => void
   onDestination: (destination: string) => void
 }) {
-  const t = strings().workspace
+  const all = useStrings()
+  const locale = useLocale()
+  const t = all.workspace
   const destinations = [...new Set(allTrips.flatMap((trip) => trip.destinations))].sort((a, b) => a.localeCompare(b))
   return (
     <div className="grid grid-cols-[1fr_300px] items-start gap-6 max-[1100px]:grid-cols-[1fr_240px] max-[800px]:grid-cols-1">
       <section className="grid grid-cols-3 gap-[15px] max-[1100px]:grid-cols-2 max-[800px]:grid-cols-1">
         {trips.map((trip) => {
-          const { title, reason } = describeAction(trip.priority.action)
+          const { title, reason } = describeAction(trip.priority.action, all, locale)
           return (
             <article
               key={trip.id}
@@ -567,8 +578,8 @@ function PortfolioView({
               </Photo>
               <div className="flex flex-1 flex-col p-4">
                 <h3 className="flex items-center gap-2 font-button text-lg font-bold text-iwb-green">{trip.name}<TravelerFlagRow flags={trip.travelerFlags} /></h3>
-                <p className="my-1.5 text-xs leading-snug text-[#6c6860]">{destinationsText(trip)}</p>
-                <p className="my-1.5 leading-snug">{[formatDeparture(trip.departureDate), ...contextText(trip)].join(' · ')}</p>
+                <p className="my-1.5 text-xs leading-snug text-[#6c6860]">{destinationsText(trip, all)}</p>
+                <p className="my-1.5 leading-snug">{[formatDeparture(trip.departureDate, all, locale), ...contextText(trip, all)].join(' · ')}</p>
                 <Progress trip={trip} />
                 <div className="mt-2.5 flex-1 border-t border-iwb-sand pt-2.5">
                   <Eyebrow>{t.nextStep}</Eyebrow>
@@ -613,7 +624,9 @@ function PortfolioView({
 // ---------------------------------------------------------------------------------------
 
 function TripDialog({ trip, onClose, onOpenTrip }: { trip: WorkspaceTrip | null; onClose: () => void; onOpenTrip: (id: string) => void }) {
-  const t = strings().workspace
+  const all = useStrings()
+  const locale = useLocale()
+  const t = all.workspace
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const dialog = ref.current
@@ -622,7 +635,7 @@ function TripDialog({ trip, onClose, onOpenTrip }: { trip: WorkspaceTrip | null;
     if (!trip && dialog.open) dialog.close()
   }, [trip])
 
-  const action = trip ? describeAction(trip.priority.action) : null
+  const action = trip ? describeAction(trip.priority.action, all, locale) : null
   return (
     <dialog
       ref={ref}
@@ -641,9 +654,9 @@ function TripDialog({ trip, onClose, onOpenTrip }: { trip: WorkspaceTrip | null;
             {trip.name}
           </h2>
           <p className="my-3 leading-relaxed">
-            {destinationsText(trip)}
+            {destinationsText(trip, all)}
             <br />
-            {[formatDeparture(trip.departureDate), ...contextText(trip)].join(' · ')}
+            {[formatDeparture(trip.departureDate, all, locale), ...contextText(trip, all)].join(' · ')}
           </p>
           <StageLabel trip={trip} />
           <Progress trip={trip} />

@@ -20,6 +20,8 @@ export const it: Strings = {
     trips: 'I miei viaggi',
     allTrips: 'Tutti i viaggi',
     signOut: 'Esci',
+    language: 'Lingua',
+    languageNames: { en: 'English', it: 'Italiano' },
   },
   trips: {
     title: 'Viaggi',

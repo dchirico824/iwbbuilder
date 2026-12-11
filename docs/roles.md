@@ -12,6 +12,8 @@ Assign by **role, not person**. Roles live in a config (role → views, lanes, c
 
 Checklist ownership defaults: trip builder = Opportunity (Trip) owner; insurance → insurance role; final call ("deep dive") → final-call role.
 
+Language (Dec 11 2026): an **EN | IT** switch in the top bar, per person, kept in the `iwb_locale` cookie (every IWB user is en_US in Salesforce, so no Salesforce field is used). Until someone picks, the booking team start in Italian and every other role in English. Code: `lib/i18n/` (`getStrings()` on the server, `useStrings()` in client components).
+
 Access: the Salesforce permission set **IWB Team App Access** gates who can use the app (18 active staff as of Dec 7 2026).
 
 ## Phase 3 — merged trip page (built Dec 9 2026)

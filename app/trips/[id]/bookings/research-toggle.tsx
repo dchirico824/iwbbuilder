@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 
-import { strings } from '@/lib/i18n'
+import { useStrings } from '@/lib/i18n/client'
 import { useWorking } from '@/components/working'
 import { toggleResearch } from './actions'
 
@@ -16,7 +16,7 @@ export function ResearchToggle({
   lineId: string
   initial: boolean
 }) {
-  const t = strings()
+  const t = useStrings()
   const [on, setOn] = useState(initial)
   const working = useWorking()
   const pending = working.busy

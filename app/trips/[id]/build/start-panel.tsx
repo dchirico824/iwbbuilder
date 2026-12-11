@@ -13,7 +13,7 @@ import {
   type PlanCity,
 } from '@/lib/build-layout'
 import type { StartLine } from '@/lib/salesforce/templates'
-import { strings } from '@/lib/i18n'
+import { useStrings } from '@/lib/i18n/client'
 import { useWorking } from '@/components/working'
 import { buildDays, loadStartTemplate } from './actions'
 
@@ -29,7 +29,8 @@ interface Props {
  * with the same layout code the server uses to write, so the confirm shows the real number.
  */
 export function StartPanel({ tripId, departureDate, templates, cities }: Props) {
-  const t = strings().build.start
+  const all = useStrings()
+  const t = all.build.start
   const router = useRouter()
   const [templateId, setTemplateId] = useState('')
   const [lines, setLines] = useState<StartLine[] | null>(null)
@@ -78,7 +79,7 @@ export function StartPanel({ tripId, departureDate, templates, cities }: Props) 
 
   function create() {
     setError(null)
-    void working.run(strings().working.buildingDays, async () => {
+    void working.run(all.working.buildingDays, async () => {
       try {
         const result = await buildDays(tripId, templateId, plan)
         setConfirming(false)
@@ -111,7 +112,7 @@ export function StartPanel({ tripId, departureDate, templates, cities }: Props) 
         {templates.map((template) => (
           <option key={template.id} value={template.id}>
             {template.name}
-            {template.nights !== null ? ` · ${strings().trip.nights(template.nights)}` : ''}
+            {template.nights !== null ? ` · ${all.trip.nights(template.nights)}` : ''}
           </option>
         ))}
       </select>

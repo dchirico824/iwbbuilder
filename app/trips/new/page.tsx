@@ -2,7 +2,7 @@ import { redirect } from 'next/navigation'
 
 import { getSession } from '@/lib/auth/session'
 import { listTripOwners } from '@/lib/salesforce/new-trip'
-import { strings } from '@/lib/i18n'
+import { getStrings } from '@/lib/i18n/server'
 import { NewTripForm } from './new-trip-form'
 
 export const dynamic = 'force-dynamic'
@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic'
 export default async function NewTripPage() {
   const session = await getSession()
   if (!session.can.build) redirect('/')
-  const t = strings().newTrip
+  const t = (await getStrings()).newTrip
   const owners = await listTripOwners(session.sf, { id: session.salesforceUserId, name: session.name })
   return (
     <main className="mx-auto max-w-3xl px-6 py-8">

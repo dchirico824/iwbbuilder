@@ -1,7 +1,7 @@
 import { getSession } from '@/lib/auth/session'
 import { loadConfig } from '@/lib/salesforce/config'
 import { listChecklist } from '@/lib/salesforce/trip'
-import { strings } from '@/lib/i18n'
+import { getStrings } from '@/lib/i18n/server'
 import { ChecklistView } from './checklist-view'
 
 export const dynamic = 'force-dynamic'
@@ -12,7 +12,7 @@ export const dynamic = 'force-dynamic'
  * by due date; roles that may edit the checklist tick items done (docs/roles.md), others only see.
  */
 export default async function TripChecklistPage({ params }: { params: Promise<{ id: string }> }) {
-  const t = strings()
+  const t = (await getStrings())
   const session = await getSession()
   const { id } = await params
   const client = session.sf

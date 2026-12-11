@@ -3,7 +3,7 @@ import { getSession } from '@/lib/auth/session'
 import { loadPreviewLines } from '@/lib/salesforce/day-lines'
 import { getTripHeader, listTravellers } from '@/lib/salesforce/trip'
 import { buildPreview, buildRecommendations, safeHtml, type PreviewItem } from '@/lib/preview'
-import { strings } from '@/lib/i18n'
+import { getStrings } from '@/lib/i18n/server'
 
 export const dynamic = 'force-dynamic'
 
@@ -20,7 +20,8 @@ export const dynamic = 'force-dynamic'
  * shows what the client would see.
  */
 export default async function PreviewPage({ params }: { params: Promise<{ id: string }> }) {
-  const t = strings().preview
+  const all = await getStrings()
+  const t = all.preview
   const session = await getSession()
   const { id } = await params
   const [trip, travellers, lines] = await Promise.all([
@@ -42,7 +43,7 @@ export default async function PreviewPage({ params }: { params: Promise<{ id: st
             names.length > 0 ? names.join(', ') : trip?.pax ? t.travellers(trip.pax) : null,
             trip?.departureDate &&
               (trip.returnDate ? `${formatDate(trip.departureDate)} – ${formatDate(trip.returnDate)}` : formatDate(trip.departureDate)),
-            trip?.nights ? strings().trip.nights(trip.nights) : null,
+            trip?.nights ? all.trip.nights(trip.nights) : null,
           ]
             .filter(Boolean)
             .join(' · ')}
@@ -53,7 +54,7 @@ export default async function PreviewPage({ params }: { params: Promise<{ id: st
       {days.map((day) => (
         <section key={day.day} className="mt-8 grid grid-cols-[5.5rem_minmax(0,1fr)] gap-5">
           <div className="pt-1 text-right">
-            <div className="font-display text-sm text-iwb-apricot">{strings().build.day(day.day)}</div>
+            <div className="font-display text-sm text-iwb-apricot">{all.build.day(day.day)}</div>
             {day.date && <div className="mt-1 text-xs text-iwb-charcoal/70">{formatDate(day.date)}</div>}
           </div>
           <div className="space-y-3 border-l border-iwb-sand pl-5">
@@ -120,20 +121,20 @@ function formatDate(iso: string): string {
 }
 
 /** Staff-only shortcut from a Preview item to the same item in Build, its panel open. */
-function EditLink({ href }: { href: string | null }) {
+async function EditLink({ href }: { href: string | null }) {
   if (!href) return null
   return (
     <Link
       href={href as never}
       className="float-right ml-3 rounded-full border border-iwb-sand bg-white px-2.5 py-0.5 font-sans text-xs text-iwb-green hover:border-iwb-apricot"
     >
-      ✎ {strings().preview.editInBuild}
+      ✎ {(await getStrings()).preview.editInBuild}
     </Link>
   )
 }
 
-function Item({ item, editHref = null }: { item: PreviewItem; editHref?: string | null }) {
-  const t = strings().preview
+async function Item({ item, editHref = null }: { item: PreviewItem; editHref?: string | null }) {
+  const t = (await getStrings()).preview
   if (item.type === 'ideas') {
     return (
       <article className="rounded-2xl bg-iwb-canvas px-5 py-4">
@@ -191,7 +192,7 @@ function Item({ item, editHref = null }: { item: PreviewItem; editHref?: string 
           className="mt-3 inline-flex items-center gap-1 text-sm text-iwb-green underline underline-offset-2 hover:text-iwb-apricot"
         >
           <span aria-hidden>📍</span>
-          {strings().dayView.panel.openMap}
+          {(await getStrings()).dayView.panel.openMap}
         </a>
       )}
     </article>

@@ -4,7 +4,8 @@ import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 
-import { currentLocale, strings } from '@/lib/i18n'
+import { intlLocale } from '@/lib/i18n'
+import { useLocale, useStrings } from '@/lib/i18n/client'
 import { useWorking } from '@/components/working'
 import {
   canApproveItinerary,
@@ -30,7 +31,8 @@ type PanelMode = 'itinerary' | 'pricing'
  * Pricing sent → Contract signed → Booking, with the next step's button.
  */
 export function WorkflowBar({ workflow, senderName, canEdit }: { workflow: TripWorkflow; senderName: string; canEdit: boolean }) {
-  const t = strings().workflow
+  const all = useStrings()
+  const t = all.workflow
   const router = useRouter()
   const working = useWorking()
   const busy = working.busy
@@ -59,7 +61,7 @@ export function WorkflowBar({ workflow, senderName, canEdit }: { workflow: TripW
 
   function approve() {
     if (!window.confirm(t.confirmApproved)) return
-    void working.run(strings().working.updatingStage, async () => {
+    void working.run(all.working.updatingStage, async () => {
       const result = await approveItineraryAction(tripId)
       setMessage(result.ok ? { text: t.approved } : { text: result.error, error: true })
       if (result.ok) router.refresh()
@@ -155,15 +157,17 @@ function SendPanel({
   onClose: () => void
   onSent: () => void
 }) {
-  const t = strings().workflow
+  const all = useStrings()
+  const t = all.workflow
   const router = useRouter()
   const working = useWorking()
   const busy = working.busy
   const pricing = mode === 'pricing'
+  const locale = useLocale()
   const price =
     workflow.amount === null
       ? null
-      : new Intl.NumberFormat(currentLocale() === 'it' ? 'it-IT' : 'en-US', { style: 'currency', currency: workflow.currency }).format(workflow.amount)
+      : new Intl.NumberFormat(intlLocale(locale), { style: 'currency', currency: workflow.currency }).format(workflow.amount)
   const draft = pricing
     ? pricingEmail({
         clientFirstName: workflow.contact?.firstName ?? null,
@@ -187,7 +191,7 @@ function SendPanel({
     // Never automatic: the user confirms the exact recipient.
     const question = pricing ? t.confirmSendPricing(contact.name, contact.email ?? '') : t.confirmSend(contact.name, contact.email ?? '')
     if (!window.confirm(question)) return
-    void working.run(pricing ? strings().working.sendingPricing : strings().working.sendingItinerary, async () => {
+    void working.run(pricing ? all.working.sendingPricing : all.working.sendingItinerary, async () => {
       const email = { subject, body, recipientId: contact.id }
       const result = pricing ? await sendPricingAction(workflow.tripId, email) : await sendItineraryAction(workflow.tripId, email)
       if (result.sent) {

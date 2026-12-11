@@ -4,7 +4,7 @@ import { loadConfig } from '@/lib/salesforce/config'
 import { getFlaggableBookings, getTripHeader } from '@/lib/salesforce/trip'
 import { evaluateDeadlineAlerts } from '@/lib/deadline-alerts'
 import { STATUS_CLASS, statusColour } from '@/lib/status-colour'
-import { strings } from '@/lib/i18n'
+import { getStrings } from '@/lib/i18n/server'
 import { flagsForLine, rollUpTravelerFlags } from '@/lib/traveler-flags'
 import { loadTravelerFlagConfig, loadTravelersForFlags } from '@/lib/salesforce/traveler-flags'
 import { TravelerFlagRow } from '@/components/traveler-flag-row'
@@ -33,7 +33,7 @@ interface Row {
  * so a flag in the header can be traced to a row.
  */
 export default async function TripBookingsPage({ params }: { params: Promise<{ id: string }> }) {
-  const t = strings()
+  const t = (await getStrings())
   const session = await getSession()
   const { id } = await params
   const client = session.sf

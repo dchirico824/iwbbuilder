@@ -2,7 +2,7 @@ import { getSession } from '@/lib/auth/session'
 import { listTravellers } from '@/lib/salesforce/trip'
 import { loadTravelerFlagConfig, loadTravelersForFlags } from '@/lib/salesforce/traveler-flags'
 import { parseFlagNotes } from '@/lib/traveler-flags'
-import { strings } from '@/lib/i18n'
+import { getStrings } from '@/lib/i18n/server'
 import { TravelerNeedsEditor, TripFlagEditor, type EditableFlag } from './flag-editor'
 
 export const dynamic = 'force-dynamic'
@@ -16,7 +16,7 @@ export const dynamic = 'force-dynamic'
  * answers, the same Sugati fields the post-signing form writes.
  */
 export default async function TripTravelersPage({ params }: { params: Promise<{ id: string }> }) {
-  const t = strings()
+  const t = (await getStrings())
   const session = await getSession()
   const { id } = await params
   const canEdit = session.can.build || session.can.editChecklist

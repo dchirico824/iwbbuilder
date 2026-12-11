@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 
-import { strings } from '@/lib/i18n'
+import { useStrings } from '@/lib/i18n/client'
 import { useWorking } from '@/components/working'
 import { CHECKLIST_GROUPS, groupChecklist } from '@/lib/checklist'
 import type { ChecklistItem } from '@/lib/salesforce/trip'
@@ -24,7 +24,7 @@ export function ChecklistView({
   amberDays: number
   canEdit: boolean
 }) {
-  const t = strings()
+  const t = useStrings()
   const c = t.checklist
   const router = useRouter()
   const working = useWorking()

@@ -1,5 +1,5 @@
 import { authProvider, signIn } from '@/lib/auth/auth'
-import { strings } from '@/lib/i18n'
+import { getStrings } from '@/lib/i18n/server'
 
 /**
  * Sign-in page. Ported from the `phase-1` branch, rewritten against this app's i18n and
@@ -15,7 +15,7 @@ export default async function LoginPage({
 }: {
   searchParams: Promise<{ error?: string }>
 }) {
-  const t = strings()
+  const t = (await getStrings())
   const { error } = await searchParams
   const provider = authProvider()
 

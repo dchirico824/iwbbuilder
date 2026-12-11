@@ -156,7 +156,7 @@ The task app's first live screens, against the phase 2a rules.
 | Due-date and price write guards, shared with the Build tab | `lib/salesforce/guards.ts` |
 | Overdue / today / next 7 days / later bucketing | `lib/work-buckets.ts` |
 | Screen and drawer | `app/my-work/`, `components/booking-drawer.tsx` |
-| Strings (decision #5) | `lib/i18n/` |
+| Strings (decision #5) and the EN \| IT switch | `lib/i18n/` (bookers default to Italian; see `roles.md`) |
 
 **Salesforce owns the due date, enforced in code.** `setBookingStage` writes `Booking_Stage__c` and nothing else, then re-reads so the booker sees the date the Flow computed rather than an optimistic guess. `assertNoDueDateWrite` throws if any payload contains `Booking_Action_By__c`, so a future change cannot quietly start racing the Flow.
 

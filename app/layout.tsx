@@ -3,7 +3,9 @@ import { Cinzel, Lato, PT_Serif } from 'next/font/google'
 import Link from 'next/link'
 
 import { auth, signOut } from '@/lib/auth/auth'
-import { strings } from '@/lib/i18n'
+import { getLocale, getStrings } from '@/lib/i18n/server'
+import { LocaleProvider } from '@/lib/i18n/client'
+import { LocaleSwitch } from '@/components/locale-switch'
 import { WorkingProvider } from '@/components/working'
 
 import './globals.css'
@@ -25,7 +27,7 @@ export const metadata: Metadata = {
 async function TopNav() {
   const session = await auth()
   if (!session?.user) return null
-  const t = strings()
+  const t = (await getStrings())
 
   return (
     <nav className="flex items-center gap-6 bg-iwb-green px-8 py-3 text-sm text-iwb-canvas">
@@ -43,7 +45,10 @@ async function TopNav() {
       <Link href={'/my-work' as never} className="text-iwb-canvas/80 hover:text-white">
         {t.nav.myWork}
       </Link>
-      <span className="ml-auto text-iwb-canvas/70">{session.user.name ?? session.user.email}</span>
+      <span className="ml-auto">
+        <LocaleSwitch />
+      </span>
+      <span className="text-iwb-canvas/70">{session.user.name ?? session.user.email}</span>
       <form
         action={async () => {
           'use server'
@@ -61,12 +66,15 @@ async function TopNav() {
   )
 }
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const locale = await getLocale()
   return (
-    <html lang="en" className={`${cinzel.variable} ${lato.variable} ${ptSerif.variable}`}>
+    <html lang={locale} className={`${cinzel.variable} ${lato.variable} ${ptSerif.variable}`}>
       <body className="bg-iwb-canvas font-sans text-iwb-charcoal antialiased">
-        <TopNav />
-        <WorkingProvider>{children}</WorkingProvider>
+        <LocaleProvider locale={locale}>
+          <TopNav />
+          <WorkingProvider>{children}</WorkingProvider>
+        </LocaleProvider>
       </body>
     </html>
   )
