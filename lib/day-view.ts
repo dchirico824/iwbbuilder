@@ -59,6 +59,8 @@ export interface DayLine extends LayoutLine {
   pickupPoint?: string | null
   /** This trip's contact phone or WhatsApp (sugati__SB_Phone_No__c). */
   contactPhone?: string | null
+  /** This trip's guide for a tour (IWB_Guide_Name__c). */
+  guideName?: string | null
   /** From the place (Activity): its usual meeting point, guide / partner contact and phone. */
   placeMeetingPoint?: string | null
   placeGuideContact?: string | null

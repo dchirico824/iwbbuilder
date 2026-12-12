@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>IWB_Guide_Name__c</fullName>
+    <description>This trip's guide for a tour (Peter, Dec 12 2026), beside the meeting point (Pickup Point) and guide phone (Phone No). Set from the team app's booking drawer or Build's This tour box.</description>
+    <externalId>false</externalId>
+    <label>Guide Name</label>
+    <length>120</length>
+    <required>false</required>
+    <trackTrending>false</trackTrending>
+    <type>Text</type>
+    <unique>false</unique>
+</CustomField>

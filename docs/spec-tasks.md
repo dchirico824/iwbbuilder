@@ -170,6 +170,8 @@ Ad hoc tasks related to a Supplier or nothing (vetting, partner updates). Suppli
 
 **Pause labels and folded tasks (Dec 11 2026, Peter):** a paused line shows a coloured label with a pause icon (amber "On Hold" / "Waiting on …", purple "Modify", with "from <step>") in My tasks, the drawer header and the Bookings tab, instead of the faint "‖". Tasks under a line are folded by default behind "▸ N tasks" (red with "N overdue" when one is overdue); a click opens them, and "Expand all tasks / Collapse all tasks" sits by the chips. Both views. (On the Bookings tab tasks are listed below the table, not under each line.)
 
+**Supplier directory (Dec 12 2026, Peter):** a **Suppliers ↗** link in the top bar and under Build's "Change supplier" opens the Salesforce "All Suppliers" list view in a new tab.
+
 **Subtasks (Dec 11 2026; new field approved by Peter: "Under a line or another task"):** a task under a booking line is a Task with WhatId = the line (above). A task can also have its own subtasks, one level deep, Asana style. New field **`Activity.IWB_Parent_Task_Id__c`** (label "Parent Task", Text 18): a custom lookup on Activity cannot point to Task, so it holds the parent's Id as text. In the task panel: the subtask list with tick-to-complete and **+ Add subtask** (same related-to as the parent; for the parent's owner by default). My tasks shows "N subtasks" on a parent and "↳ parent title" on a subtask. Rules in Salesforce (Apex `IWBTaskRules`, trigger `IWBTaskRulesTrigger`, before insert/update): a parent cannot be completed while a subtask is open; a subtask cannot have subtasks and a parent cannot become a subtask; the parent must exist; the Id is stored as 18 characters. FLS in `IWB_Team_App_Access`.
 
 ## Open questions
@@ -402,8 +404,8 @@ After the task app prototype (`lib/my-work.ts`, tested; `app/my-work/work-list.t
 - **Tour details (Dec 11 2026):** on Tour and Excursion lines the drawer edits this trip's confirmed meeting
   point (`sugati__SB_Pickup_Point__c`) and guide WhatsApp / phone (`sugati__SB_Phone_No__c`), the same two line
   fields Build's "This tour" box writes, and shows the library's usual meeting point and guide contact
-  (`sugati__SB_What_to_do__r`) as a hint. There is no line field for the guide's name, so it goes in the note
-  (a new field would need Peter's OK).
+  (`sugati__SB_What_to_do__r`) as a hint. The guide's name is **`IWB_Guide_Name__c`** ("Guide Name", Text 120,
+  added Dec 12 2026 with Peter's OK), edited in the drawer and in Build's "This tour" box.
 - **Pauses, Resume and Modify (Dec 11 2026):** a paused line (Waiting on Client / Partner, On Hold, Modify)
   shows the main stage it paused from, read from `Booking_Stage__c` field history (the newest change whose old
   value is a main stage, so a chain of pauses is skipped), in My tasks ("from Confirm") and in the drawer, where

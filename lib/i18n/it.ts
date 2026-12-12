@@ -16,6 +16,7 @@ export const it: Strings = {
     name: 'IWB Team',
   },
   nav: {
+    suppliers: 'Fornitori',
     myWork: 'Attività',
     trips: 'Viaggi',
     signOut: 'Esci',
@@ -108,7 +109,8 @@ export const it: Strings = {
       meetingPoint: 'Punto di incontro confermato',
       phone: 'WhatsApp / telefono della guida',
       usual: 'Abituale (libreria)',
-      hint: 'Gli stessi campi del riquadro “Questo tour” in Build. Scrivi il nome della guida nella nota.',
+      guideName: 'Nome della guida',
+      hint: 'Gli stessi campi del riquadro “Questo tour” in Build.',
     },
     files: {
       title: 'Documenti',
@@ -252,6 +254,7 @@ export const it: Strings = {
         none: 'non ancora',
         open: 'Apri fornitore',
         change: 'Cambia fornitore',
+        directory: 'Tutti i fornitori in Salesforce',
         close: 'Chiudi',
         search: 'Cerca fornitori…',
         allCities: 'Tutte le città',
@@ -458,6 +461,7 @@ export const it: Strings = {
         none: 'non ancora',
         open: 'Apri fornitore',
         change: 'Cambia fornitore',
+        directory: 'Tutti i fornitori in Salesforce',
         close: 'Chiudi',
         search: 'Cerca fornitori…',
         allCities: 'Tutte le città',
