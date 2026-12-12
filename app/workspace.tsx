@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 
 import type { WorkspaceImage, WorkspaceTrip } from '@/lib/salesforce/workspace'
@@ -258,7 +259,7 @@ export function Workspace({
         ) : view === 'focus' ? (
           <FocusView trips={visible} fallback={fallback} onOpen={setOpenId} />
         ) : view === 'journey' ? (
-          <JourneyView trips={visible} onOpen={setOpenId} />
+          <JourneyView trips={visible} openTab={openTab} />
         ) : (
           <PortfolioView trips={visible} allTrips={trips} onOpen={setOpenId} onDestination={setQuery} />
         )}
@@ -520,9 +521,16 @@ function FocusView({ trips, fallback, onOpen }: { trips: WorkspaceTrip[]; fallba
 // ---------------------------------------------------------------------------------------
 
 const JOURNEY_COLUMNS =
-  'grid grid-cols-[1.2fr_.65fr_1.55fr_1.1fr_92px] items-center gap-[17px] max-[1100px]:grid-cols-[1.2fr_.65fr_1.3fr_1fr_80px] max-[1100px]:gap-2.5 max-[800px]:grid-cols-2'
+  'grid grid-cols-[1.2fr_.65fr_1.55fr_1.1fr] items-center gap-[17px] max-[1100px]:grid-cols-[1.2fr_.65fr_1.3fr_1fr] max-[1100px]:gap-2.5 max-[800px]:grid-cols-2'
 
-function JourneyView({ trips, onOpen }: { trips: WorkspaceTrip[]; onOpen: (id: string) => void }) {
+/**
+ * Each Journey row opens its trip (Dec 12, Peter): the trip name is a real link stretched over
+ * the whole row with ::after, so a click anywhere on the row, middle-click, Ctrl/Cmd-click and
+ * keyboard focus all work, and screen readers hear one link named after the trip. The traveller
+ * flags sit above the overlay (z-10 over z-1, which also covers the relatively positioned
+ * progress dots) so their tooltips still show on hover.
+ */
+function JourneyView({ trips, openTab }: { trips: WorkspaceTrip[]; openTab: 'build' | 'bookings' }) {
   const all = useStrings()
   const locale = useLocale()
   const t = all.workspace
@@ -540,16 +548,23 @@ function JourneyView({ trips, onOpen }: { trips: WorkspaceTrip[]; onOpen: (id: s
         <span>{t.columns.departure}</span>
         <span>{t.columns.progress}</span>
         <span>{t.columns.action}</span>
-        <span />
       </div>
       {trips.map((trip) => {
         const { title, reason } = describeAction(trip.priority.action, all, locale)
         return (
-          <div key={trip.id} className={`${JOURNEY_COLUMNS} border-b border-iwb-sand px-[19px] py-[17px] last:border-b-0 hover:bg-[#f4e8d9]`}>
+          <div key={trip.id} className={`${JOURNEY_COLUMNS} relative border-b border-iwb-sand px-[19px] py-[17px] last:border-b-0 hover:bg-[#f4e8d9]`}>
             <div className="flex items-center gap-[11px] max-[800px]:col-span-2">
               <Photo image={trip.image} className="h-[49px] w-[54px] shrink-0 overflow-hidden rounded max-[1100px]:hidden" />
               <div className="min-w-0">
-                <div className="flex items-center gap-2 text-[15px] font-bold text-iwb-green">{trip.name}<TravelerFlagRow flags={trip.travelerFlags} /></div>
+                <div className="flex items-center gap-2 text-[15px] font-bold text-iwb-green">
+                  <Link
+                    href={`/trips/${trip.id}/${openTab}`}
+                    className="after:absolute after:inset-0 after:z-[1] after:content-[''] hover:underline focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-iwb-apricot"
+                  >
+                    {trip.name}
+                  </Link>
+                  <TravelerFlagRow flags={trip.travelerFlags} className="relative z-10" />
+                </div>
                 <div className="text-xs text-[#6c6860]">{destinationsText(trip, all)}</div>
               </div>
             </div>
@@ -563,9 +578,6 @@ function JourneyView({ trips, onOpen }: { trips: WorkspaceTrip[]; onOpen: (id: s
               <strong className="text-iwb-green">{title}</strong>
               <div className="text-xs text-[#6c6860]">{reason}</div>
             </div>
-            <PrimaryButton onClick={() => onOpen(trip.id)} label={t.openNamed(trip.name)}>
-              {t.openTrip}
-            </PrimaryButton>
           </div>
         )
       })}
