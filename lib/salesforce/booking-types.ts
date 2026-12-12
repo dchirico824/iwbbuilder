@@ -79,6 +79,20 @@ export interface BookingDetail extends BookingSummary {
   roomType: string | null
   fromTime: string | null
   toTime: string | null
+  /** Booking details shown by type (lib/line-details.ts): existing Sugati fields. */
+  nights: number | null
+  roomDetails: string | null
+  rooms: number | null
+  travelClass: string | null
+  trainNumber: string | null
+  flightNumber: string | null
+  vehicle: string | null
+  /** Car services: drop-off point and driver (the pickup point is tourMeetingPoint's field). */
+  dropOffPoint: string | null
+  driverName: string | null
+  /** Sugati formulas: where a line goes from and to (hotel, station or city). */
+  fromPlace: string | null
+  toPlace: string | null
   tripPax: number | null
   tripReference: string | null
   /** sugati__SB_Booking_Status__c: Booked / On Hold / Cancelled / Reconfirmed. */
