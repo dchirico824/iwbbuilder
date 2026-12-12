@@ -674,3 +674,21 @@ unused) Supplier Booking record type **Day Summary**: its Itinerary Title is the
   its existing ones. Not offered for TBD lines. Lines already on other trips keep their photos.
 - Dates: the outline and the day header show the weekday ("Thu 11 Mar", "Thursday 11 March"), and
   so do the line dates in a row (Peter's Dec 11 review).
+
+## Draft from a call, and Fathom auto-draft (Dec 12 2026)
+
+Peter: "Ultimately it would make sense that the call automatically goes and builds the trip." Derek's earlier "Fathom / AI draft" idea.
+
+**Automatic (Fathom webhook).** A Fathom "new meeting content ready" webhook posts to `/api/fathom/webhook` (open in `middleware.ts`, checked by its signature with `FATHOM_WEBHOOK_SECRET`; a resent delivery id is ignored). `lib/fathom-draft.ts`:
+
+1. Ignore calls not recorded by an `@italywithbella.com` user, and calls with no outside invitee (internal meetings).
+2. The transcript comes in the webhook ("Include transcript" on); if not, it is fetched with `FATHOM_API_KEY`.
+3. The AI (Claude API, `ANTHROPIC_API_KEY`, `lib/ai/claude.ts`) reads it against the Salesforce Where to Go list and returns cities in order with nights, the date (only a specific agreed date becomes a departure date), travellers, interests, other places and a short summary (`lib/transcript-draft.ts`). Cities that are not in the list are dropped from the plan and shown as "Also mentioned".
+4. Acting as the recorder in Salesforce, it looks for open Opportunities whose Booking Contact email is one of the client invitees. It builds only when exactly one has no lines yet and there is a departure date (the trip's own, or the call's specific date, written only when the trip has none). The build is the same as "Start without a template" (`buildBlankTrip` in `lib/salesforce/call-draft.ts`). The call's notes are saved as a completed Task on the trip ("Drafted from call: …").
+5. Anything else (no trip, several, trip already has days, no date, no cities, recorder not a builder) goes to **Calls to review**: a list in Cloudflare KV (`fathom:review`, max 50, 30 days, the draft and link only, no transcript), shown on the Build tab of any empty trip. "Use this call" fills the form, "Not a trip call" removes it.
+
+**By hand.** Build tab, empty trip: "Draft from a call" → paste a transcript or notes → the AI fills Start without a template. Nothing is written until Build days; then the call's notes go on the trip as a Task.
+
+No new Salesforce fields. Cost: one Claude Opus 5.5 call per transcript, roughly 5–10 cents for an hour-long call.
+
+Open: voice notes (needs a speech-to-text step, e.g. Workers AI Whisper); whether Fathom's webhook covers every consultant's calls (Team plan "shared team recordings").

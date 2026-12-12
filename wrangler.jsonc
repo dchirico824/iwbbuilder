@@ -34,6 +34,7 @@
   // team.italywithbella.com once the zone is on Cloudflare (DNS is at NS1 today):
   // "routes": [{ "pattern": "team.italywithbella.com", "custom_domain": true }]
   // Secrets (wrangler secret put …): AUTH_SECRET, AUTH_SALESFORCE_ID, AUTH_SALESFORCE_SECRET,
-  // SF_CLIENT_ID, SF_JWT_PRIVATE_KEY. Google later: AUTH_GOOGLE_ID, AUTH_GOOGLE_SECRET.
+  // SF_CLIENT_ID, SF_JWT_PRIVATE_KEY, ANTHROPIC_API_KEY, FATHOM_API_KEY, FATHOM_WEBHOOK_SECRET
+  // (Draft from a call, Dec 12 2026). Google later: AUTH_GOOGLE_ID, AUTH_GOOGLE_SECRET.
   // See docs/setup.md.
 }

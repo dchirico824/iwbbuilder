@@ -1,0 +1,204 @@
+/**
+ * "Draft from a call" (Peter, Dec 12 2026): turn a consultation transcript or notes into the
+ * cities-and-nights plan that "Start without a template" already builds.
+ *
+ * Pure: the prompt, the output schema and the checks on what comes back. The AI call is in
+ * lib/ai/claude.ts. The AI only proposes; the cities must match the Salesforce Where to Go list
+ * and nights are clamped to what the Start panel allows, so a bad answer cannot build a bad trip.
+ */
+
+import type { PlanCity } from './build-layout'
+
+export interface DraftCity {
+  /** The city as the AI named it, from the list it was given. */
+  name: string
+  nights: number
+}
+
+/** What the AI returns (the JSON schema below). */
+export interface TranscriptDraft {
+  cities: DraftCity[]
+  /** YYYY-MM-DD only when a specific start date was said; otherwise null. */
+  departureDate: string | null
+  /** Dates as said, e.g. "late May 2027, about 12 nights". */
+  datesAsSaid: string | null
+  adults: number | null
+  children: number | null
+  interests: string[]
+  /** Places mentioned that are not on the city list (e.g. a winery, a region). */
+  otherPlaces: string[]
+  /** Two to five sentences for the trip builder: occasion, pace, hotels, must-dos, budget. */
+  summary: string
+}
+
+/** The draft laid onto the app's city list, ready for the Start panel or the automatic build. */
+export interface MatchedDraft {
+  plan: PlanCity[]
+  /** City names from the AI that are not in Salesforce (dropped from the plan). */
+  unmatched: string[]
+  departureDate: string | null
+  datesAsSaid: string | null
+  adults: number | null
+  children: number | null
+  interests: string[]
+  otherPlaces: string[]
+  summary: string
+}
+
+export const MAX_TRANSCRIPT_CHARS = 400_000
+
+export const DRAFT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['cities', 'departureDate', 'datesAsSaid', 'adults', 'children', 'interests', 'otherPlaces', 'summary'],
+  properties: {
+    cities: {
+      type: 'array',
+      description: 'The overnight stops in travel order, each with its number of nights.',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['name', 'nights'],
+        properties: {
+          name: { type: 'string', description: 'Exactly as written in the city list.' },
+          nights: { type: 'integer' },
+        },
+      },
+    },
+    departureDate: { anyOf: [{ type: 'string', description: 'YYYY-MM-DD, only if a specific first day was agreed.' }, { type: 'null' }] },
+    datesAsSaid: { anyOf: [{ type: 'string' }, { type: 'null' }] },
+    adults: { anyOf: [{ type: 'integer' }, { type: 'null' }] },
+    children: { anyOf: [{ type: 'integer' }, { type: 'null' }] },
+    interests: { type: 'array', items: { type: 'string' } },
+    otherPlaces: { type: 'array', items: { type: 'string' } },
+    summary: { type: 'string' },
+  },
+} as const
+
+/**
+ * The instructions plus the city list. Stable for a given list, so it is the cacheable part of
+ * the request; the transcript goes in the user message.
+ */
+export function draftSystemPrompt(cityNames: readonly string[]): string {
+  return [
+    'You help the trip builders at Italy With Bella, a travel company that plans private trips to Italy.',
+    'You read the transcript or notes of a consultation call with a client and draft the trip they discussed, as JSON.',
+    '',
+    'Rules:',
+    '- cities: the places the client will sleep, in travel order, with the nights in each. Use the name exactly as it appears in the city list below. If a place is a day trip from a base, do not list it as a city: put it in otherPlaces. If the client was undecided between options, use what the planner recommended or the last thing agreed.',
+    '- If nights were not said for a city, split the total trip length sensibly; if no length was said, use 3 nights for a main city and 2 for a smaller stop.',
+    '- If a place has no close match in the city list, leave it out of cities and put it in otherPlaces.',
+    '- departureDate: only when a specific first travel day (arrival in Italy or departure from home) was agreed, as YYYY-MM-DD. Otherwise null, and put what was said in datesAsSaid.',
+    '- adults and children: the travelling party if it was said, otherwise null.',
+    '- interests: short phrases (e.g. "cooking class", "wine tasting in Chianti", "slow pace").',
+    '- summary: 2 to 5 plain sentences for the trip builder: occasion, pace, hotel style, must-dos, budget, anything to watch for. No greeting.',
+    '- Only use what is in the transcript. Do not invent details.',
+    '',
+    'City list:',
+    cityNames.join('\n'),
+  ].join('\n')
+}
+
+export function draftUserMessage(transcript: string, context?: { title?: string | null; date?: string | null }): string {
+  const header = [context?.title ? `Call: ${context.title}` : null, context?.date ? `Call date: ${context.date}` : null]
+    .filter(Boolean)
+    .join('\n')
+  return `${header ? `${header}\n\n` : ''}<transcript>\n${transcript.slice(0, MAX_TRANSCRIPT_CHARS)}\n</transcript>`
+}
+
+/** Lower case, accents off, punctuation to spaces: "Cinque Terre", "cinque-terre" and "Cinqueterre" meet. */
+export function normalizeCityName(name: string): string {
+  return name
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+}
+
+/** The Salesforce city for a name: exact (normalized), then spacing-insensitive. No fuzzy guessing beyond that. */
+export function matchCity<T extends { id: string; name: string }>(name: string, cities: readonly T[]): T | null {
+  const wanted = normalizeCityName(name)
+  if (!wanted) return null
+  const exact = cities.find((city) => normalizeCityName(city.name) === wanted)
+  if (exact) return exact
+  const squash = (s: string) => normalizeCityName(s).replace(/ /g, '')
+  return cities.find((city) => squash(city.name) === squash(name)) ?? null
+}
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
+
+function validDate(value: unknown): string | null {
+  if (typeof value !== 'string' || !ISO_DATE.test(value)) return null
+  const date = new Date(`${value}T00:00:00Z`)
+  return Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value ? null : value
+}
+
+function count(value: unknown): number | null {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 50 ? value : null
+}
+
+function strings(value: unknown, max = 20): string[] {
+  return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string' && v.trim() !== '').map((v) => v.trim()).slice(0, max) : []
+}
+
+/**
+ * Check the AI's answer and lay it onto the city list. Nights are clamped to 1–30 (the Start
+ * panel's range) and at most 20 cities are kept (buildBlankDays' limit).
+ */
+export function matchDraft(raw: unknown, cities: ReadonlyArray<{ id: string; name: string }>): MatchedDraft {
+  const draft = (raw && typeof raw === 'object' ? raw : {}) as Partial<Record<keyof TranscriptDraft, unknown>>
+  const plan: PlanCity[] = []
+  const unmatched: string[] = []
+  for (const item of Array.isArray(draft.cities) ? draft.cities : []) {
+    const name = typeof item?.name === 'string' ? item.name.trim() : ''
+    if (!name) continue
+    const city = matchCity(name, cities)
+    if (!city) {
+      unmatched.push(name)
+      continue
+    }
+    const nights = Math.min(30, Math.max(1, Math.round(Number(item.nights)) || 1))
+    const previous = plan[plan.length - 1]
+    // "Rome 2, then Rome 1 more" back to back is one stay.
+    if (previous && previous.whereToGoId === city.id) previous.nights = Math.min(30, previous.nights + nights)
+    else plan.push({ segment: null, whereToGoId: city.id, whereToGoName: city.name, nights })
+  }
+  return {
+    plan: plan.slice(0, 20),
+    unmatched,
+    departureDate: validDate(draft.departureDate),
+    datesAsSaid: typeof draft.datesAsSaid === 'string' && draft.datesAsSaid.trim() ? draft.datesAsSaid.trim() : null,
+    adults: count(draft.adults),
+    children: count(draft.children),
+    interests: strings(draft.interests),
+    otherPlaces: [...strings(draft.otherPlaces), ...unmatched.filter((name) => !strings(draft.otherPlaces).includes(name))],
+    summary: typeof draft.summary === 'string' ? draft.summary.trim().slice(0, 4000) : '',
+  }
+}
+
+/** The plain-text note left on the trip, so the builder sees what the call said. */
+export function draftNote(draft: MatchedDraft, source: { title?: string | null; url?: string | null }): string {
+  const party =
+    draft.adults !== null || draft.children !== null
+      ? [draft.adults !== null ? `${draft.adults} adult${draft.adults === 1 ? '' : 's'}` : null, draft.children ? `${draft.children} child${draft.children === 1 ? '' : 'ren'}` : null]
+          .filter(Boolean)
+          .join(', ')
+      : null
+  return [
+    source.title ? `Call: ${source.title}` : null,
+    source.url ? `Recording: ${source.url}` : null,
+    '',
+    draft.summary || null,
+    '',
+    draft.plan.length ? `Cities: ${draft.plan.map((city) => `${city.whereToGoName} (${city.nights})`).join(', ')}` : null,
+    draft.datesAsSaid || draft.departureDate ? `Dates: ${draft.datesAsSaid ?? draft.departureDate}` : null,
+    party ? `Travellers: ${party}` : null,
+    draft.interests.length ? `Interests: ${draft.interests.join(', ')}` : null,
+    draft.otherPlaces.length ? `Also mentioned: ${draft.otherPlaces.join(', ')}` : null,
+  ]
+    .filter((line) => line !== null)
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}

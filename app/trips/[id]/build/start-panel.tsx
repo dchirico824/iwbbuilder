@@ -15,20 +15,24 @@ import {
 import type { StartLine } from '@/lib/salesforce/templates'
 import { useStrings } from '@/lib/i18n/client'
 import { useWorking } from '@/components/working'
-import { buildBlankDays, buildDays, loadStartTemplate } from './actions'
+import { buildBlankDays, buildDays, finishCallDraft, loadStartTemplate } from './actions'
+import type { MatchedDraft } from '@/lib/transcript-draft'
+import { CallDraftBox, CallFacts, type CallSource, type QueuedCallSummary } from './call-draft'
 
 interface Props {
   tripId: string
   departureDate: string | null
   templates: Array<{ id: string; name: string; nights: number | null }>
   cities: Array<{ id: string; name: string }>
+  /** Fathom calls the app drafted but could not build on its own. */
+  calls: QueuedCallSummary[]
 }
 
 /**
  * Step 1 of the Build tab: template → cities and nights → days. Everything is counted here
  * with the same layout code the server uses to write, so the confirm shows the real number.
  */
-export function StartPanel({ tripId, departureDate, templates, cities }: Props) {
+export function StartPanel({ tripId, departureDate, templates, cities, calls }: Props) {
   const all = useStrings()
   const t = all.build.start
   const router = useRouter()
@@ -40,6 +44,8 @@ export function StartPanel({ tripId, departureDate, templates, cities }: Props) 
   const [confirming, setConfirming] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [loading, startLoading] = useTransition()
+  // "Draft from a call" (Peter, Dec 12 2026): what the call said, kept to note on the trip after Build days.
+  const [callDraft, setCallDraft] = useState<{ draft: MatchedDraft; source: CallSource } | null>(null)
   const working = useWorking()
   const building = working.busy
 
@@ -50,7 +56,14 @@ export function StartPanel({ tripId, departureDate, templates, cities }: Props) 
   const days = totalDays(segments, plan)
   const tripLevel = lines ? lines.filter((line) => placeLine(line, segments).kind === 'pre').length : 0
 
+  function fromCall(draft: MatchedDraft, source: CallSource) {
+    startBlank()
+    setPlan(draft.plan)
+    setCallDraft({ draft, source })
+  }
+
   function startBlank() {
+    setCallDraft(null)
     setBlank(true)
     setTemplateId('')
     setLines(null)
@@ -65,6 +78,7 @@ export function StartPanel({ tripId, departureDate, templates, cities }: Props) 
   }
 
   function chooseTemplate(id: string) {
+    setCallDraft(null)
     setBlank(false)
     setTemplateId(id)
     setLines(null)
@@ -101,6 +115,7 @@ export function StartPanel({ tripId, departureDate, templates, cities }: Props) 
       try {
         const result = blank ? await buildBlankDays(tripId, plan) : await buildDays(tripId, templateId, plan)
         setConfirming(false)
+        if (result.ok && blank && callDraft) await finishCallDraft(tripId, callDraft.draft, callDraft.source)
         if (result.ok) router.refresh()
         else
           setError(
@@ -152,7 +167,10 @@ export function StartPanel({ tripId, departureDate, templates, cities }: Props) 
           {t.startBlank}
         </button>
       </div>
-      {blank && <p className="mt-2 text-xs text-iwb-charcoal/70">{t.blankHint}</p>}
+      {blank && !callDraft && <p className="mt-2 text-xs text-iwb-charcoal/70">{t.blankHint}</p>}
+
+      <CallDraftBox tripId={tripId} calls={calls} onDraft={fromCall} />
+      {blank && callDraft && <CallFacts tripId={tripId} draft={callDraft.draft} hasDeparture={Boolean(departureDate)} />}
 
       {loading && <p className="mt-4 text-sm text-iwb-charcoal/70">{t.loading}</p>}
 

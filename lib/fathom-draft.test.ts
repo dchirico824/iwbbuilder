@@ -1,0 +1,149 @@
+import { describe, expect, it } from 'vitest'
+
+import type { KVLike } from './env'
+import { listQueuedCalls } from './call-queue'
+import type { FathomMeeting } from './fathom'
+import { processFathomCall, type CallDeps } from './fathom-draft'
+import type { SalesforceClient } from './salesforce/client'
+import type { MatchedDraft } from './transcript-draft'
+
+const TRIP = '006000000000001AAA'
+const OTHER = '006000000000002AAA'
+const ROME = 'a0R000000000001AAA'
+
+function memoryKv(): KVLike {
+  const store = new Map<string, string>()
+  return { get: async (k) => store.get(k) ?? null, put: async (k, v) => void store.set(k, v) }
+}
+
+/** Answers the queries call-draft.ts makes; records writes. */
+function fakeSf(opts: { trips: Array<{ Id: string; departure: string | null; lines: number }> }) {
+  const writes: Array<{ op: string; sobject: string; fields: Record<string, unknown> }> = []
+  const client: SalesforceClient = {
+    async soql<T>(query: string): Promise<T[]> {
+      if (query.includes('FROM Opportunity\n') || query.includes('FROM Opportunity\r\n') || /FROM Opportunity\s+WHERE IsClosed/.test(query))
+        return opts.trips.map((t) => ({ Id: t.Id, Name: `TEST-${t.Id}`, sugati__O_Departure_Date__c: t.departure })) as T[]
+      if (/GROUP BY sugati__SB_Opportunity__c/.test(query))
+        return opts.trips.filter((t) => t.lines > 0).map((t) => ({ sugati__SB_Opportunity__c: t.Id, expr0: t.lines })) as T[]
+      if (/FROM Opportunity WHERE Id =/.test(query)) {
+        const trip = opts.trips.find((t) => query.includes(t.Id))
+        return (trip ? [{ Id: trip.Id, Name: 'TEST-x', sugati__O_Departure_Date__c: trip.departure }] : []) as T[]
+      }
+      if (/SELECT COUNT\(Id\) FROM sugati__Supplier_Booking__c/.test(query)) {
+        const trip = opts.trips.find((t) => query.includes(t.Id))
+        return [{ expr0: trip?.lines ?? 0 }] as T[]
+      }
+      if (/FROM RecordType/.test(query)) return [{ Id: '012000000000001AAA' }] as T[]
+      if (/FROM sugati__Supplier__c/.test(query)) return [{ Id: 'a0S000000000001AAA' }] as T[]
+      return [] as T[]
+    },
+    async create(sobject, fields) {
+      writes.push({ op: 'create', sobject, fields })
+      return `new-${writes.length}`
+    },
+    async update(sobject, _id, fields) {
+      writes.push({ op: 'update', sobject, fields })
+      const trip = opts.trips.find((t) => t.Id === _id)
+      if (trip && fields.sugati__O_Departure_Date__c) trip.departure = fields.sugati__O_Departure_Date__c as string
+    },
+    async createMany() {
+      return []
+    },
+    async deleteMany() {},
+    async updateMany() {},
+    async apex() {
+      writes.push({ op: 'apex', sobject: 'IWBCityRecommendations', fields: {} })
+      return {}
+    },
+  }
+  return { client, writes }
+}
+
+const draft = (over: Partial<MatchedDraft> = {}): MatchedDraft => ({
+  plan: [{ segment: null, whereToGoId: ROME, whereToGoName: 'Rome', nights: 3 }],
+  unmatched: [],
+  departureDate: null,
+  datesAsSaid: 'May',
+  adults: 2,
+  children: null,
+  interests: [],
+  otherPlaces: [],
+  summary: 'Anniversary trip.',
+  ...over,
+})
+
+const meeting: FathomMeeting = {
+  recording_id: 42,
+  title: 'Consult',
+  share_url: 'https://fathom.video/share/abc',
+  recording_start_time: '2026-12-12T15:00:00Z',
+  recorded_by: { name: 'Derek', email: 'dc@italywithbella.com' },
+  calendar_invitees: [
+    { name: 'Derek', email: 'dc@italywithbella.com', is_external: false },
+    { name: 'Ann', email: 'ann@example.com', is_external: true },
+  ],
+  transcript: [{ speaker: { display_name: 'Ann' }, text: 'Three nights in Rome please.' }],
+}
+
+function deps(sf: SalesforceClient, kv: KVLike, d: MatchedDraft = draft()): CallDeps {
+  return { companyDomain: 'italywithbella.com', kv, sfFor: () => sf, draft: async () => d }
+}
+
+describe('processFathomCall', () => {
+  it('builds the one empty open trip and notes the call on it', async () => {
+    const { client, writes } = fakeSf({ trips: [{ Id: TRIP, departure: '2027-05-10', lines: 0 }] })
+    const kv = memoryKv()
+    const outcome = await processFathomCall(meeting, deps(client, kv))
+    expect(outcome).toEqual({ status: 'built', tripId: TRIP, created: 1 })
+    expect(writes.filter((w) => w.sobject === 'sugati__Supplier_Booking__c')).toHaveLength(1)
+    const note = writes.find((w) => w.sobject === 'Task')
+    expect(note?.fields).toMatchObject({ WhatId: TRIP, Subject: 'Drafted from call: Consult', Status: 'Completed' })
+    expect(String(note?.fields.Description)).toContain('https://fathom.video/share/abc')
+    expect(await listQueuedCalls(kv)).toEqual([])
+  })
+
+  it('sets the departure from the call when the trip has none', async () => {
+    const { client, writes } = fakeSf({ trips: [{ Id: TRIP, departure: null, lines: 0 }] })
+    const outcome = await processFathomCall(meeting, deps(client, memoryKv(), draft({ departureDate: '2027-05-10' })))
+    expect(outcome.status).toBe('built')
+    expect(writes[0]).toMatchObject({ op: 'update', sobject: 'Opportunity', fields: { sugati__O_Departure_Date__c: '2027-05-10' } })
+  })
+
+  it('queues instead of guessing', async () => {
+    const cases: Array<[Array<{ Id: string; departure: string | null; lines: number }>, MatchedDraft, string]> = [
+      [[], draft(), 'noTrip'],
+      [[{ Id: TRIP, departure: '2027-05-10', lines: 0 }, { Id: OTHER, departure: null, lines: 0 }], draft(), 'severalTrips'],
+      [[{ Id: TRIP, departure: '2027-05-10', lines: 4 }], draft(), 'notEmpty'],
+      [[{ Id: TRIP, departure: null, lines: 0 }], draft(), 'noDeparture'],
+      [[{ Id: TRIP, departure: '2027-05-10', lines: 0 }], draft({ plan: [] }), 'noCities'],
+    ]
+    for (const [trips, d, reason] of cases) {
+      const { client, writes } = fakeSf({ trips })
+      const kv = memoryKv()
+      const outcome = await processFathomCall(meeting, deps(client, kv, d))
+      expect(outcome).toMatchObject({ status: 'queued', reason })
+      expect(writes).toEqual([])
+      const [queued] = await listQueuedCalls(kv)
+      expect(queued).toMatchObject({ recordingId: 42, reason, clientEmails: ['ann@example.com'], url: 'https://fathom.video/share/abc' })
+    }
+  })
+
+  it('ignores internal calls and calls recorded outside the team', async () => {
+    const { client } = fakeSf({ trips: [] })
+    const internal = { ...meeting, calendar_invitees: [{ name: 'Derek', email: 'dc@italywithbella.com', is_external: false }] }
+    expect((await processFathomCall(internal, deps(client, memoryKv()))).status).toBe('ignored')
+    const outside = { ...meeting, recorded_by: { email: 'someone@example.com' } }
+    expect((await processFathomCall(outside, deps(client, memoryKv()))).status).toBe('ignored')
+  })
+
+  it('fetches the transcript when the webhook came without it', async () => {
+    const { client } = fakeSf({ trips: [{ Id: TRIP, departure: '2027-05-10', lines: 0 }] })
+    let fetched = 0
+    const outcome = await processFathomCall(
+      { ...meeting, transcript: null },
+      { ...deps(client, memoryKv()), fetchTranscript: async () => (fetched++, [{ text: 'Rome' }]) },
+    )
+    expect(fetched).toBe(1)
+    expect(outcome.status).toBe('built')
+  })
+})
