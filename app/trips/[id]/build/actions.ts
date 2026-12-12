@@ -503,11 +503,15 @@ export async function saveRoomType(tripId: string, lineId: string, roomType: str
     await setLineRoomType(client, tripId, lineId, String(roomType), roomTypeId)
   })
 }
-/** Save a tour's meeting / pickup point and contact phone on this trip's line. */
-export async function saveTourContact(tripId: string, lineId: string, pickupPoint: string, contactPhone: string) {
+/** Save a tour's meeting / pickup point, contact phone and guide name on this trip's line. */
+export async function saveTourContact(tripId: string, lineId: string, pickupPoint: string, contactPhone: string, guideName?: string) {
   return attempt(tripId, async (client) => {
     ids([lineId])
-    await setLineTourContact(client, tripId, lineId, { pickupPoint: String(pickupPoint), contactPhone: String(contactPhone) })
+    await setLineTourContact(client, tripId, lineId, {
+      pickupPoint: String(pickupPoint),
+      contactPhone: String(contactPhone),
+      ...(guideName !== undefined ? { guideName: String(guideName) } : {}),
+    })
   })
 }
 export async function saveAtAGlance(tripId: string, lineId: string, text: string) {

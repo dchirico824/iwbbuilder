@@ -675,12 +675,13 @@ export async function setLineTourContact(
   client: SalesforceClient,
   tripId: string,
   lineId: string,
-  change: { pickupPoint: string; contactPhone: string },
+  change: { pickupPoint: string; contactPhone: string; guideName?: string },
 ): Promise<void> {
   await ownedLines(client, tripId, [lineId])
   await client.update(SUPPLIER_BOOKING, lineId, {
     sugati__SB_Pickup_Point__c: change.pickupPoint.trim().slice(0, 255) || null,
     sugati__SB_Phone_No__c: change.contactPhone.trim().slice(0, 40) || null,
+    ...(change.guideName !== undefined ? { IWB_Guide_Name__c: change.guideName.trim().slice(0, 120) || null } : {}),
   })
 }
 /**

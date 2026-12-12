@@ -47,6 +47,7 @@ import { PHOTO_ACCEPT, photoParent } from '@/lib/library-photo'
 import { EXTRA_CATEGORIES, NEW_ITEM_KINDS, PLACE_CATEGORY, checkNewItem, objectFor, type NewItemInput, type RankedSimilar } from '@/lib/new-library-item'
 import { distanceKm, formatDistance, mapEmbedUrl, mapPrecision, mapsUrl } from '@/lib/line-media'
 import { appendParagraph, tourContactText } from '@/lib/tour-contact'
+import { SUPPLIER_DIRECTORY_URL } from '@/lib/find-more'
 import { flagsForLine, type RaisedTravelerFlag } from '@/lib/traveler-flags'
 import { TravelerFlagRow } from '@/components/traveler-flag-row'
 import { useWorking } from '@/components/working'
@@ -850,10 +851,10 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
   // writes Meeting point / Guide / Suggested tip into the client text (lib/tour-contact.ts).
   const [pickupPoint, setPickupPoint] = useState(first?.pickupPoint ?? '')
   const [contactPhone, setContactPhone] = useState(first?.contactPhone ?? '')
-  const [guideName, setGuideName] = useState('')
+  const [guideName, setGuideName] = useState(first?.guideName ?? '')
   const [tip, setTip] = useState('')
   const tourContactChanged =
-    kind === 'tour' && Boolean(first) && (pickupPoint !== (first?.pickupPoint ?? '') || contactPhone !== (first?.contactPhone ?? ''))
+    kind === 'tour' && Boolean(first) && (pickupPoint !== (first?.pickupPoint ?? '') || contactPhone !== (first?.contactPhone ?? '') || guideName !== (first?.guideName ?? ''))
 
   const callText = callNotes.toLowerCase()
   const fromCall = (place: LibraryPlace) => callText.length > 0 && callText.includes(place.name.toLowerCase())
@@ -988,7 +989,7 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
     if (textChanged && textLine)
       extras.push(() => saveText(tripId, textLine.id, title, text ? toHtml(text) : '', toLibrary))
     if (glanceChanged && glanceLine) extras.push(() => saveAtAGlance(tripId, glanceLine.id, glance))
-    if (tourContactChanged && first) extras.push(() => saveTourContact(tripId, first.id, pickupPoint, contactPhone))
+    if (tourContactChanged && first) extras.push(() => saveTourContact(tripId, first.id, pickupPoint, contactPhone, guideName))
     if (roomTypeChanged && first) {
       const match = roomTypes.find((type) => type.name.toLowerCase() === roomType.trim().toLowerCase())
       extras.push(() => saveRoomType(tripId, first.id, roomType.trim() || DEFAULT_ROOM_TYPE, match?.id ?? null))
@@ -2259,6 +2260,9 @@ function SupplierRow({
             </ul>
           )}
           <p className="text-iwb-charcoal/60">{t.hint}</p>
+          <a href={SUPPLIER_DIRECTORY_URL} target="_blank" rel="noopener noreferrer" className="text-iwb-green underline underline-offset-2 hover:text-iwb-apricot">
+            {t.directory} ↗
+          </a>
         </div>
       )}
     </div>

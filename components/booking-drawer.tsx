@@ -65,7 +65,7 @@ export function BookingDrawer({
   const b = t.booking
   const [current, setCurrent] = useState(booking)
   const [note, setNote] = useState(booking.note ?? '')
-  const [tour, setTour] = useState({ meetingPoint: booking.tourMeetingPoint ?? '', contactPhone: booking.tourContactPhone ?? '' })
+  const [tour, setTour] = useState({ meetingPoint: booking.tourMeetingPoint ?? '', contactPhone: booking.tourContactPhone ?? '', guideName: booking.tourGuideName ?? '' })
   const [confirm, setConfirm] = useState({ reservationRef: booking.reservationRef ?? '', ticketNo: booking.ticketNo ?? '', pnr: booking.pnr ?? '' })
   const [error, setError] = useState<string | null>(null)
   /** A completion check that refused a stage move: shown in the drawer until the next save. */
@@ -161,7 +161,7 @@ export function BookingDrawer({
   }
 
   function commitTour() {
-    if (tour.meetingPoint.trim() === (current.tourMeetingPoint ?? '') && tour.contactPhone.trim() === (current.tourContactPhone ?? '')) return
+    if (tour.meetingPoint.trim() === (current.tourMeetingPoint ?? '') && tour.contactPhone.trim() === (current.tourContactPhone ?? '') && tour.guideName.trim() === (current.tourGuideName ?? '')) return
     save(t.working.saving, () => saveTourDetails(current.id, tour))
   }
 
@@ -646,6 +646,17 @@ export function BookingDrawer({
                 maxLength={255}
                 placeholder={current.libraryMeetingPoint ?? ''}
                 onChange={(event) => setTour({ ...tour, meetingPoint: event.target.value })}
+                onBlur={commitTour}
+                className="mt-0.5 w-full rounded-full border border-iwb-sand px-3 py-1.5 disabled:opacity-50"
+              />
+            </label>
+            <label className="col-span-2 sm:col-span-1">
+              <span className="text-[11px] uppercase tracking-wider text-iwb-charcoal/60">{b.tour.guideName}</span>
+              <input
+                value={tour.guideName}
+                disabled={pending}
+                maxLength={120}
+                onChange={(event) => setTour({ ...tour, guideName: event.target.value })}
                 onBlur={commitTour}
                 className="mt-0.5 w-full rounded-full border border-iwb-sand px-3 py-1.5 disabled:opacity-50"
               />

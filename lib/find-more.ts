@@ -10,6 +10,9 @@ import { missingDobs } from './drawer-travellers'
 /** The org's Lightning address (its My Domain is italy-with-bella.my.salesforce.com). */
 export const LIGHTNING = 'https://italy-with-bella.lightning.force.com'
 
+/** The full supplier list in Salesforce (list view "All Suppliers"), the team's supplier directory. */
+export const SUPPLIER_DIRECTORY_URL = `${LIGHTNING}/lightning/o/sugati__Supplier__c/list?filterName=00BP100000Li37lMAB`
+
 export function recordUrl(object: string, id: string): string {
   return `${LIGHTNING}/lightning/r/${object}/${id}/view`
 }

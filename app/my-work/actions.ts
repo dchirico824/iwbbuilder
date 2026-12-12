@@ -104,7 +104,7 @@ export async function modify(bookingId: string, whatChanged: string): Promise<Dr
 }
 
 /** A tour's meeting point and guide WhatsApp / phone for this trip. */
-export async function saveTourDetails(bookingId: string, change: { meetingPoint: string; contactPhone: string }): Promise<DrawerResult> {
+export async function saveTourDetails(bookingId: string, change: { meetingPoint: string; contactPhone: string; guideName: string }): Promise<DrawerResult> {
   return drawerSave(bookingId, (session) => setTourDetails(session.sf, bookingId, change))
 }
 

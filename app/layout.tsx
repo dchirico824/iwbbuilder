@@ -7,6 +7,7 @@ import { getLocale, getStrings } from '@/lib/i18n/server'
 import { LocaleProvider } from '@/lib/i18n/client'
 import { LocaleSwitch } from '@/components/locale-switch'
 import { WorkingProvider } from '@/components/working'
+import { SUPPLIER_DIRECTORY_URL } from '@/lib/find-more'
 
 import './globals.css'
 
@@ -43,6 +44,10 @@ async function TopNav() {
       <Link href={'/my-work' as never} className="text-iwb-canvas/80 hover:text-white">
         {t.nav.myWork}
       </Link>
+      {/* The supplier directory in Salesforce (Peter, Dec 12 2026), in a new tab. */}
+      <a href={SUPPLIER_DIRECTORY_URL} target="_blank" rel="noopener noreferrer" className="text-iwb-canvas/80 hover:text-white">
+        {t.nav.suppliers} ↗
+      </a>
       <span className="ml-auto">
         <LocaleSwitch />
       </span>

@@ -159,7 +159,7 @@ const DETAIL_FIELDS = `${SUMMARY_FIELDS}, Booking_Note__c, Supplier_Contact_Deta
             sugati__S_SB_Service_Description__c, sugati__SB_Notes__c,
             sugati__SB_Supplier__r.sugati__S_Email__c, sugati__SB_Supplier__r.sugati__S_Phone__c,
             sugati__SB_Supplier__r.sugati__S_Mobile__c,
-            sugati__SB_Pickup_Point__c, sugati__SB_Phone_No__c,
+            sugati__SB_Pickup_Point__c, sugati__SB_Phone_No__c, IWB_Guide_Name__c,
             sugati__SB_What_to_do__r.Meeting_Point__c, sugati__SB_What_to_do__r.Guide_Partner_Contact__c,
             sugati__SB_Room_Type__c, sugati__SB_From_Time__c, sugati__SB_To_Time__c,
             sugati__SB_Opportunity__r.sugati__O_Pax__c, sugati__SB_Opportunity__r.sugati__O_Reference_Number__c,
@@ -240,6 +240,7 @@ function toDetail(row: Record<string, unknown>, ruleFor: Map<string, string | nu
     supplierPhone: supplier?.sugati__S_Phone__c || supplier?.sugati__S_Mobile__c || null,
     tourMeetingPoint: (row.sugati__SB_Pickup_Point__c as string) ?? null,
     tourContactPhone: (row.sugati__SB_Phone_No__c as string) ?? null,
+    tourGuideName: (row.IWB_Guide_Name__c as string) ?? null,
     libraryMeetingPoint: place?.Meeting_Point__c ?? null,
     libraryGuideContact: place?.Guide_Partner_Contact__c ?? null,
     roomType: (row.sugati__SB_Room_Type__c as string) ?? null,
@@ -402,11 +403,16 @@ export async function setConfirmation(client: SalesforceClient, bookingId: strin
  * A tour's confirmed meeting point and guide WhatsApp / phone for this trip: the same two line
  * fields Build's "This tour" box writes (no new fields). Phone fields hold 40 characters.
  */
-export async function setTourDetails(client: SalesforceClient, bookingId: string, change: { meetingPoint: string; contactPhone: string }): Promise<void> {
-  if (change.meetingPoint.trim().length > 255 || change.contactPhone.trim().length > 40) throw new RangeError('too long')
+export async function setTourDetails(
+  client: SalesforceClient,
+  bookingId: string,
+  change: { meetingPoint: string; contactPhone: string; guideName: string },
+): Promise<void> {
+  if (change.meetingPoint.trim().length > 255 || change.contactPhone.trim().length > 40 || change.guideName.trim().length > 120) throw new RangeError('too long')
   await write(client, bookingId, {
     sugati__SB_Pickup_Point__c: change.meetingPoint.trim() || null,
     sugati__SB_Phone_No__c: change.contactPhone.trim() || null,
+    IWB_Guide_Name__c: change.guideName.trim() || null,
   })
 }
 

@@ -71,6 +71,7 @@ export interface BookingDetail extends BookingSummary {
   /** Tours: this trip's meeting point and guide contact, the fields Build's "This tour" box writes. */
   tourMeetingPoint: string | null
   tourContactPhone: string | null
+  tourGuideName: string | null
   /** Tours: the library's usual meeting point and guide contact (read only here). */
   libraryMeetingPoint: string | null
   libraryGuideContact: string | null
