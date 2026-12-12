@@ -9,10 +9,27 @@
 
 import type { PlanCity } from './build-layout'
 
+export type ArriveBy = 'train' | 'car' | 'ferry' | 'flight' | 'unknown'
+export const ARRIVE_BY: readonly ArriveBy[] = ['train', 'car', 'ferry', 'flight', 'unknown']
+
 export interface DraftCity {
   /** The city as the AI named it, from the list it was given. */
   name: string
   nights: number
+  /** A hotel named for this stay, if one was agreed. */
+  hotel: string | null
+  /** Tours and experiences named for this stay ("Vatican tour", "cooking class"). */
+  experiences: string[]
+  /** How they get here from the previous city (unknown for the first city). */
+  arriveBy: ArriveBy
+}
+
+/** Named items for one stay of the plan, matched to the library when the days are built. */
+export interface CityExtras {
+  whereToGoId: string
+  hotel: string | null
+  experiences: string[]
+  arriveBy: ArriveBy
 }
 
 /** What the AI returns (the JSON schema below). */
@@ -27,6 +44,8 @@ export interface TranscriptDraft {
   interests: string[]
   /** Places mentioned that are not on the city list (e.g. a winery, a region). */
   otherPlaces: string[]
+  /** International or domestic flights as said ("arrive Rome FCO 14 May from JFK"). */
+  flights: string[]
   /** Two to five sentences for the trip builder: occasion, pace, hotels, must-dos, budget. */
   summary: string
 }
@@ -42,6 +61,9 @@ export interface MatchedDraft {
   children: number | null
   interests: string[]
   otherPlaces: string[]
+  flights: string[]
+  /** Named hotels, experiences and travel mode per stay, in plan order (Dec 12 2026). */
+  extras: CityExtras[]
   summary: string
 }
 
@@ -50,7 +72,7 @@ export const MAX_TRANSCRIPT_CHARS = 400_000
 export const DRAFT_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['cities', 'departureDate', 'datesAsSaid', 'adults', 'children', 'interests', 'otherPlaces', 'summary'],
+  required: ['cities', 'departureDate', 'datesAsSaid', 'adults', 'children', 'interests', 'otherPlaces', 'flights', 'summary'],
   properties: {
     cities: {
       type: 'array',
@@ -58,10 +80,13 @@ export const DRAFT_SCHEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['name', 'nights'],
+        required: ['name', 'nights', 'hotel', 'experiences', 'arriveBy'],
         properties: {
           name: { type: 'string', description: 'Exactly as written in the city list.' },
           nights: { type: 'integer' },
+          hotel: { anyOf: [{ type: 'string', description: 'The hotel name as said, only if a specific hotel was agreed.' }, { type: 'null' }] },
+          experiences: { type: 'array', items: { type: 'string' }, description: 'Named tours and experiences during this stay.' },
+          arriveBy: { type: 'string', enum: [...ARRIVE_BY] },
         },
       },
     },
@@ -71,6 +96,7 @@ export const DRAFT_SCHEMA = {
     children: { anyOf: [{ type: 'integer' }, { type: 'null' }] },
     interests: { type: 'array', items: { type: 'string' } },
     otherPlaces: { type: 'array', items: { type: 'string' } },
+    flights: { type: 'array', items: { type: 'string' } },
     summary: { type: 'string' },
   },
 } as const
@@ -89,6 +115,10 @@ export function draftSystemPrompt(cityNames: readonly string[]): string {
     '- If nights were not said for a city, split the total trip length sensibly; if no length was said, use 3 nights for a main city and 2 for a smaller stop.',
     '- If a place has no close match in the city list, leave it out of cities and put it in otherPlaces.',
     '- departureDate: only when a specific first travel day (arrival in Italy or departure from home) was agreed, as YYYY-MM-DD. Otherwise null, and put what was said in datesAsSaid.',
+    '- hotel: only when a specific hotel was named for that stay (e.g. "Hotel de Russie"), as said. Otherwise null. A hotel style ("boutique", "5-star") is not a hotel name: put it in the summary.',
+    '- experiences: tours and experiences named for that stay, short and specific (e.g. "Vatican tour", "Colosseum underground tour", "pasta making class", "Chianti wine tasting"). Put a day trip to another place here, under the city it leaves from. Leave out vague wishes ("see the sights").',
+    '- arriveBy: how they travel to that city from the previous one: train, car (private driver or rental), ferry, flight, or unknown if not said. Use unknown for the first city.',
+    '- flights: flights as said, one per entry, with any airline, airport, date or time mentioned (e.g. "Arrive Rome FCO 14 May from Boston").',
     '- adults and children: the travelling party if it was said, otherwise null.',
     '- interests: short phrases (e.g. "cooking class", "wine tasting in Chianti", "slow pace").',
     '- summary: 2 to 5 plain sentences for the trip builder: occasion, pace, hotel style, must-dos, budget, anything to watch for. No greeting.',
@@ -149,6 +179,7 @@ function strings(value: unknown, max = 20): string[] {
 export function matchDraft(raw: unknown, cities: ReadonlyArray<{ id: string; name: string }>): MatchedDraft {
   const draft = (raw && typeof raw === 'object' ? raw : {}) as Partial<Record<keyof TranscriptDraft, unknown>>
   const plan: PlanCity[] = []
+  const extras: CityExtras[] = []
   const unmatched: string[] = []
   for (const item of Array.isArray(draft.cities) ? draft.cities : []) {
     const name = typeof item?.name === 'string' ? item.name.trim() : ''
@@ -159,13 +190,24 @@ export function matchDraft(raw: unknown, cities: ReadonlyArray<{ id: string; nam
       continue
     }
     const nights = Math.min(30, Math.max(1, Math.round(Number(item.nights)) || 1))
+    const hotel = typeof item.hotel === 'string' && item.hotel.trim() ? item.hotel.trim().slice(0, 120) : null
+    const experiences = strings(item.experiences, 10).map((name) => name.slice(0, 120))
+    const arriveBy: ArriveBy = ARRIVE_BY.includes(item.arriveBy) ? item.arriveBy : 'unknown'
     const previous = plan[plan.length - 1]
     // "Rome 2, then Rome 1 more" back to back is one stay.
-    if (previous && previous.whereToGoId === city.id) previous.nights = Math.min(30, previous.nights + nights)
-    else plan.push({ segment: null, whereToGoId: city.id, whereToGoName: city.name, nights })
+    if (previous && previous.whereToGoId === city.id) {
+      previous.nights = Math.min(30, previous.nights + nights)
+      const last = extras[extras.length - 1]
+      last.hotel ??= hotel
+      last.experiences = [...last.experiences, ...experiences].slice(0, 10)
+    } else {
+      plan.push({ segment: null, whereToGoId: city.id, whereToGoName: city.name, nights })
+      extras.push({ whereToGoId: city.id, hotel, experiences, arriveBy: plan.length === 1 ? 'unknown' : arriveBy })
+    }
   }
   return {
     plan: plan.slice(0, 20),
+    extras: extras.slice(0, 20),
     unmatched,
     departureDate: validDate(draft.departureDate),
     datesAsSaid: typeof draft.datesAsSaid === 'string' && draft.datesAsSaid.trim() ? draft.datesAsSaid.trim() : null,
@@ -173,6 +215,7 @@ export function matchDraft(raw: unknown, cities: ReadonlyArray<{ id: string; nam
     children: count(draft.children),
     interests: strings(draft.interests),
     otherPlaces: [...strings(draft.otherPlaces), ...unmatched.filter((name) => !strings(draft.otherPlaces).includes(name))],
+    flights: strings(draft.flights, 10),
     summary: typeof draft.summary === 'string' ? draft.summary.trim().slice(0, 4000) : '',
   }
 }
@@ -196,9 +239,21 @@ export function draftNote(draft: MatchedDraft, source: { title?: string | null; 
     party ? `Travellers: ${party}` : null,
     draft.interests.length ? `Interests: ${draft.interests.join(', ')}` : null,
     draft.otherPlaces.length ? `Also mentioned: ${draft.otherPlaces.join(', ')}` : null,
+    ...(draft.flights?.length ? ['', 'Flights:', ...draft.flights.map((flight) => `- ${flight}`)] : []),
+    ...namedItems(draft),
   ]
     .filter((line) => line !== null)
     .join('\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim()
+}
+
+/** "Rome: Hotel de Russie; Vatican tour" lines for the note. */
+function namedItems(draft: MatchedDraft): string[] {
+  const lines = (draft.extras ?? []).flatMap((extra) => {
+    const city = draft.plan.find((c) => c.whereToGoId === extra.whereToGoId)?.whereToGoName ?? ''
+    const named = [extra.hotel, ...extra.experiences].filter(Boolean)
+    return named.length ? [`- ${city}: ${named.join('; ')}`] : []
+  })
+  return lines.length ? ['', 'Named on the call:', ...lines] : []
 }

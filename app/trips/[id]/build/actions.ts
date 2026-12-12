@@ -51,7 +51,7 @@ import type { NewItemInput, RankedSimilar } from '@/lib/new-library-item'
 import { DuplicateItemError, createLibraryItem, findSimilar } from '@/lib/salesforce/new-library-item'
 import { addCityBundle, buildBlankTrip, logCallNote, setDepartureIfEmpty } from '@/lib/salesforce/call-draft'
 import { draftFromTranscript } from '@/lib/draft-transcript'
-import { draftNote, MAX_TRANSCRIPT_CHARS, type MatchedDraft } from '@/lib/transcript-draft'
+import { draftNote, MAX_TRANSCRIPT_CHARS, type CityExtras, type MatchedDraft } from '@/lib/transcript-draft'
 import { listQueuedCalls, removeQueuedCall, type QueuedCall } from '@/lib/call-queue'
 import { getEnv } from '@/lib/env'
 
@@ -123,10 +123,10 @@ export async function buildDays(tripId: string, templateId: string, plan: PlanCi
  * TBD hotel stay back to back from day 1, plus each city's Recommendations bundle. Needs the
  * trip's departure date (the stays' dates give Sugati their nights). Refuses a trip with lines.
  */
-export async function buildBlankDays(tripId: string, plan: PlanCity[]): Promise<BuildDaysResult> {
+export async function buildBlankDays(tripId: string, plan: PlanCity[], extras?: CityExtras[]): Promise<BuildDaysResult> {
   const session = await getSession()
   if (!session.can.build || !SF_ID.test(tripId)) return { ok: false, error: 'invalid' }
-  const result = await buildBlankTrip(session.sf, tripId, plan)
+  const result = await buildBlankTrip(session.sf, tripId, plan, extras)
   if (result.ok) revalidatePath(`/trips/${tripId}`, 'layout')
   return result
 }

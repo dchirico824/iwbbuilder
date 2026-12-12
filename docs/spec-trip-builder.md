@@ -689,6 +689,13 @@ Peter: "Ultimately it would make sense that the call automatically goes and buil
 
 **By hand.** Build tab, empty trip: "Draft from a call" → paste a transcript or notes → the AI fills Start without a template. Nothing is written until Build days; then the call's notes go on the trip as a Task.
 
+**Named hotels, tours and travel (Dec 12 2026, Peter: "check the library and if a match use it").** The AI also returns, per city, a hotel named for the stay, named tours and experiences, and how they arrive (train, car, ferry, flight). `lib/call-extras.ts` matches a name to the city's library only when every meaningful word of it is in the item's name ("Vatican tour" → "Private Vatican Tour"; IWB picks win a tie):
+- Hotel found → the stay uses it (title and library text) instead of Hotel – TBD. Not found → Hotel – TBD, with "Client named: …" in the Booking Note.
+- Tour found → an Excursion line with the library item and its supplier. Not found → Activity – TBD titled with the name, Needs Research on. Tours go on the stay's full days in order (a one-night stay: the arrival day).
+- Train / car / ferry → a Rail / Private Road Transfer (TBD) / Ferry line on the arrival day, Needs Research on, the leg in the Booking Note (Sugati renames a new Rail line "Train").
+- Flights: kept in the call notes. Build has no flight line type yet; Peter to choose which Sugati type to use.
+All lines are written in one insert. Checked on TEST- New trip from app (Dec 12 2026): Casa Mastroianni, Private Vatican Tour (Eva Polino), a TBD pasta class and a Rome → Florence train, then the lines were removed.
+
 No new Salesforce fields. Cost: one Claude Opus 5.5 call per transcript, roughly 5–10 cents for an hour-long call.
 
 Open: voice notes (needs a speech-to-text step, e.g. Workers AI Whisper); whether Fathom's webhook covers every consultant's calls (Team plan "shared team recordings").

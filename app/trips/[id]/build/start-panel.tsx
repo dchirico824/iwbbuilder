@@ -113,7 +113,9 @@ export function StartPanel({ tripId, departureDate, templates, cities, calls }: 
     setError(null)
     void working.run(all.working.buildingDays, async () => {
       try {
-        const result = blank ? await buildBlankDays(tripId, plan) : await buildDays(tripId, templateId, plan)
+        const result = blank
+          ? await buildBlankDays(tripId, plan, callDraft?.draft.extras)
+          : await buildDays(tripId, templateId, plan)
         setConfirming(false)
         if (result.ok && blank && callDraft) await finishCallDraft(tripId, callDraft.draft, callDraft.source)
         if (result.ok) router.refresh()

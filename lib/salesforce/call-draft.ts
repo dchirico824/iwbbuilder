@@ -8,10 +8,15 @@
  */
 
 import { blankStays, type PlanCity } from '../build-layout'
-import { RECORD_TYPE_FOR_KIND } from '../day-view'
-import { createLine } from './build-save'
+import { extrasForPlan, matchLibraryName, planExtraLines } from '../call-extras'
+import { RECORD_TYPE_FOR_KIND, type RowKind } from '../day-view'
+import { libraryTextFor, type TextSource } from '../itinerary-text'
+import { ARRIVE_BY, type CityExtras } from '../transcript-draft'
+import { lineToFields, type NewLine } from './build-save'
 import { soqlString, type SalesforceClient } from './client'
-import { recordTypeId, tbdSupplierId } from './day-lines'
+import { loadLibrary, tbdSupplierId, type LibraryPlace } from './day-lines'
+import { loadLibraryTexts } from './itinerary-text'
+import { nextOrder, SUPPLIER_BOOKING } from './stamping'
 import { getTripHeader } from './trip'
 
 const SF_ID = /^[a-zA-Z0-9]{15,18}$/
@@ -46,8 +51,19 @@ export async function addCityBundle(client: SalesforceClient, tripId: string, ci
   }
 }
 
-/** TBD hotel stays back to back from day 1, plus each city's Recommendations. Refuses a trip with lines. */
-export async function buildBlankTrip(client: SalesforceClient, tripId: string, plan: PlanCity[]): Promise<BlankBuildResult> {
+/**
+ * TBD hotel stays back to back from day 1, plus each city's Recommendations. Refuses a trip with
+ * lines. With `extras` from a call (Dec 12 2026): a named hotel found in the city's library
+ * replaces TBD, named tours go on the stay's days (the library item, or a TBD tour with the name),
+ * and train, transfer or ferry legs go on travel days. All lines go in one insert, so a long
+ * trip stays inside the Workers subrequest limit.
+ */
+export async function buildBlankTrip(
+  client: SalesforceClient,
+  tripId: string,
+  plan: PlanCity[],
+  extras?: readonly CityExtras[],
+): Promise<BlankBuildResult & { matched?: number; tbd?: number }> {
   if (!SF_ID.test(tripId) || !validPlan(plan)) return { ok: false, error: 'invalid' }
   const [trip, existing] = await Promise.all([getTripHeader(client, tripId), countTripLines(client, tripId)])
   if (!trip) return { ok: false, error: 'invalid' }
@@ -55,26 +71,125 @@ export async function buildBlankTrip(client: SalesforceClient, tripId: string, p
   if (existing > 0) return { ok: false, error: 'notEmpty' }
 
   try {
-    const [stayType, tbdHotel] = await Promise.all([recordTypeId(client, RECORD_TYPE_FOR_KIND.stay), tbdSupplierId(client, 'stay')])
-    let created = 0
-    for (const stay of blankStays(plan, trip.departureDate)) {
-      await createLine(client, {
+    const stays = blankStays(plan, trip.departureDate)
+    const clean = validExtras(extras)
+    const perStay = extrasForPlan(plan, clean)
+    const extraLines = planExtraLines(plan, stays, clean)
+    const kinds = new Set<RowKind>(['stay', ...extraLines.map((line) => line.kind)])
+    const [types, tbd] = await Promise.all([
+      recordTypeIds(client, [...kinds].map((kind) => RECORD_TYPE_FOR_KIND[kind])),
+      tbdSuppliers(client, [...kinds]),
+    ])
+
+    // The library, only for cities where something was named.
+    const hotelCities = new Set(perStay.flatMap((extra) => (extra?.hotel ? [extra.whereToGoId] : [])))
+    const tourCities = new Set(extraLines.filter((line) => line.lookUp).map((line) => line.whereToGoId))
+    const libraries = new Map<string, LibraryPlace[]>()
+    await Promise.all([
+      ...[...hotelCities].map(async (city) => libraries.set(`stay:${city}`, await loadLibrary(client, city, 'stay'))),
+      ...[...tourCities].map(async (city) => libraries.set(`tour:${city}`, await loadLibrary(client, city, 'tour'))),
+    ])
+
+    let matched = 0
+    let tbdCount = 0
+    const lines: NewLine[] = []
+    const sources: Array<{ line: NewLine; source: TextSource }> = []
+    stays.forEach((stay, index) => {
+      const spoken = perStay[index]?.hotel ?? null
+      const hotel = spoken ? matchLibraryName(spoken, libraries.get(`stay:${stay.whereToGoId}`) ?? []) : null
+      const line: NewLine = {
         tripId,
-        recordTypeId: stayType,
+        recordTypeId: types.get(RECORD_TYPE_FOR_KIND.stay)!,
         day: stay.day,
         fromDate: stay.fromDate ?? undefined,
         toDate: stay.toDate ?? undefined,
         whereToGoId: stay.whereToGoId,
-        ...(tbdHotel ? { supplierId: tbdHotel } : {}),
-      })
-      created++
+        ...(hotel ? { supplierId: hotel.id, itineraryTitle: hotel.name } : tbd.get('stay') ? { supplierId: tbd.get('stay')! } : {}),
+        // A hotel named on the call but not in the library: keep the name for the team.
+        ...(spoken && !hotel ? { bookingNote: `Client named: ${spoken}` } : {}),
+      }
+      if (spoken) hotel ? matched++ : tbdCount++
+      if (hotel) sources.push({ line, source: { recordTypeName: RECORD_TYPE_FOR_KIND.stay, supplierId: hotel.id, activityId: null } })
+      lines.push(line)
+    })
+    for (const extra of extraLines) {
+      const place = extra.lookUp ? matchLibraryName(extra.title, libraries.get(`tour:${extra.whereToGoId}`) ?? []) : null
+      const priced = extra.kind === 'tour' || extra.kind === 'car'
+      const line: NewLine = {
+        tripId,
+        recordTypeId: types.get(RECORD_TYPE_FOR_KIND[extra.kind])!,
+        day: extra.day,
+        fromDate: extra.date ?? undefined,
+        toDate: extra.date ?? undefined,
+        whereToGoId: extra.whereToGoId,
+        ...(place
+          ? { activityId: place.id, ...(place.supplierId ? { supplierId: place.supplierId } : {}), itineraryTitle: place.name }
+          : {
+              ...(priced && tbd.get(extra.kind) ? { supplierId: tbd.get(extra.kind)! } : {}),
+              needsResearch: priced || extra.kind === 'rail' ? true : undefined,
+              itineraryTitle: extra.title.charAt(0).toUpperCase() + extra.title.slice(1),
+              // Sugati renames a new Rail line "Train": keep the leg (or the tour as said) for the team.
+              bookingNote: extra.lookUp ? `Client asked for: ${extra.title}` : extra.title,
+            }),
+      }
+      if (extra.lookUp) place ? matched++ : tbdCount++
+      if (place) sources.push({ line, source: { recordTypeName: RECORD_TYPE_FOR_KIND.tour, supplierId: place.supplierId, activityId: place.id } })
+      lines.push(line)
     }
+
+    if (sources.length > 0) {
+      const texts = await loadLibraryTexts(client, sources.map((s) => s.source))
+      for (const { line, source } of sources) line.itineraryDescription = libraryTextFor(source, texts) ?? undefined
+    }
+
+    const base = await nextOrder(client, tripId)
+    await client.createMany(SUPPLIER_BOOKING, lines.map((line, index) => lineToFields(line, base + index)))
     for (const cityId of new Set(plan.map((city) => city.whereToGoId))) await addCityBundle(client, tripId, cityId)
-    return { ok: true, created }
+    return { ok: true, created: lines.length, matched, tbd: tbdCount }
   } catch (error) {
     console.error('buildBlankTrip failed', error)
     return { ok: false, error: 'failed', detail: error instanceof Error ? error.message : String(error) }
   }
+}
+
+/** Extras from the browser or KV: keep only well-formed entries. */
+export function validExtras(extras: unknown): CityExtras[] {
+  if (!Array.isArray(extras)) return []
+  return extras
+    .filter((extra) => extra && typeof extra === 'object' && SF_ID.test(extra.whereToGoId))
+    .slice(0, 20)
+    .map((extra) => ({
+      whereToGoId: extra.whereToGoId as string,
+      hotel: typeof extra.hotel === 'string' && extra.hotel.trim() ? extra.hotel.trim().slice(0, 120) : null,
+      experiences: Array.isArray(extra.experiences)
+        ? extra.experiences.filter((name: unknown): name is string => typeof name === 'string' && name.trim() !== '').map((name: string) => name.trim().slice(0, 120)).slice(0, 10)
+        : [],
+      arriveBy: ARRIVE_BY.includes(extra.arriveBy) ? extra.arriveBy : 'unknown',
+    }))
+}
+
+/** Several record type ids in one query, by name. */
+async function recordTypeIds(client: SalesforceClient, names: readonly string[]): Promise<Map<string, string>> {
+  const rows = await client.soql<{ Id: string; Name: string }>(
+    `SELECT Id, Name FROM RecordType WHERE SobjectType = 'sugati__Supplier_Booking__c' AND IsActive = true
+     AND Name IN (${names.map(soqlString).join(',')})`,
+  )
+  const ids = new Map(rows.map((row) => [row.Name, row.Id]))
+  for (const name of names) if (!ids.has(name)) throw new Error(`No Supplier Booking record type ${name}`)
+  return ids
+}
+
+/** The "– TBD" placeholder suppliers the kinds need, one query each (they are few). */
+async function tbdSuppliers(client: SalesforceClient, kinds: readonly RowKind[]): Promise<Map<RowKind, string>> {
+  const wanted = kinds.filter((kind) => kind === 'stay' || kind === 'tour' || kind === 'car')
+  const found = new Map<RowKind, string>()
+  await Promise.all(
+    wanted.map(async (kind) => {
+      const id = await tbdSupplierId(client, kind)
+      if (id) found.set(kind, id)
+    }),
+  )
+  return found
 }
 
 export interface CandidateTrip {

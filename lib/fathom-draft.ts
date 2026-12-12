@@ -81,7 +81,7 @@ export async function processFathomCall(meeting: FathomMeeting, deps: CallDeps):
     if (!draft.departureDate) return queue('noDeparture', [trip.id])
     await setDepartureIfEmpty(client, trip.id, draft.departureDate)
   }
-  const result = await buildBlankTrip(client, trip.id, draft.plan)
+  const result = await buildBlankTrip(client, trip.id, draft.plan, draft.extras)
   if (!result.ok) return queue(result.error === 'notEmpty' ? 'notEmpty' : 'buildFailed', [trip.id])
   try {
     await logCallNote(client, trip.id, `Drafted from call: ${title}`, draftNote(draft, { title, url }))

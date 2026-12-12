@@ -62,7 +62,7 @@ export interface NewLine {
   bookingNote?: string
 }
 
-function lineToFields(line: NewLine, order: number): Record<string, unknown> {
+export function lineToFields(line: NewLine, order: number): Record<string, unknown> {
   const fields: Record<string, unknown> = {
     RecordTypeId: line.recordTypeId,
     sugati__SB_Opportunity__c: line.tripId,

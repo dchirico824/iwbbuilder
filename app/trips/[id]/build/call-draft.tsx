@@ -157,6 +157,18 @@ export function CallFacts({
     [t.party, party || null],
     [t.interests, draft.interests.join(', ') || null],
     [t.otherPlaces, draft.otherPlaces.join(', ') || null],
+    [
+      t.named,
+      (draft.extras ?? [])
+        .map((extra) => {
+          const named = [extra.hotel, ...extra.experiences].filter(Boolean)
+          const city = draft.plan.find((c) => c.whereToGoId === extra.whereToGoId)?.whereToGoName
+          return named.length ? `${city}: ${named.join('; ')}` : null
+        })
+        .filter(Boolean)
+        .join('\n') || null,
+    ],
+    [t.flights, (draft.flights ?? []).join('\n') || null],
   ]
 
   return (
@@ -169,7 +181,7 @@ export function CallFacts({
           .map(([label, value]) => (
             <div key={label} className="contents">
               <dt className="text-iwb-charcoal/70">{label}</dt>
-              <dd>{value}</dd>
+              <dd className="whitespace-pre-line">{value}</dd>
             </div>
           ))}
       </dl>

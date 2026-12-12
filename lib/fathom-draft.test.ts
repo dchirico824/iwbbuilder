@@ -17,7 +17,11 @@ function memoryKv(): KVLike {
 }
 
 /** Answers the queries call-draft.ts makes; records writes. */
-function fakeSf(opts: { trips: Array<{ Id: string; departure: string | null; lines: number }> }) {
+function fakeSf(opts: {
+  trips: Array<{ Id: string; departure: string | null; lines: number }>
+  hotels?: Array<Record<string, unknown>>
+  tours?: Array<Record<string, unknown>>
+}) {
   const writes: Array<{ op: string; sobject: string; fields: Record<string, unknown> }> = []
   const client: SalesforceClient = {
     async soql<T>(query: string): Promise<T[]> {
@@ -33,8 +37,13 @@ function fakeSf(opts: { trips: Array<{ Id: string; departure: string | null; lin
         const trip = opts.trips.find((t) => query.includes(t.Id))
         return [{ expr0: trip?.lines ?? 0 }] as T[]
       }
-      if (/FROM RecordType/.test(query)) return [{ Id: '012000000000001AAA' }] as T[]
-      if (/FROM sugati__Supplier__c/.test(query)) return [{ Id: 'a0S000000000001AAA' }] as T[]
+      if (/FROM RecordType/.test(query)) {
+        const names = [...query.matchAll(/'([^']+)'/g)].map((m) => m[1]).filter((n) => n !== 'sugati__Supplier_Booking__c')
+        return names.map((Name, i) => ({ Id: `012000000000${String(i).padStart(3, '0')}AAA`, Name })) as T[]
+      }
+      if (/FROM sugati__Supplier__c WHERE Name =/.test(query)) return [{ Id: 'a0S000000000001AAA' }] as T[]
+      if (/FROM sugati__Supplier__c\s+WHERE sugati__S_Where_to_go__c/.test(query)) return (opts.hotels ?? []) as T[]
+      if (/FROM sugati__Activity__c\s+WHERE sugati__WH_Where_to_go__c/.test(query)) return (opts.tours ?? []) as T[]
       return [] as T[]
     },
     async create(sobject, fields) {
@@ -46,8 +55,9 @@ function fakeSf(opts: { trips: Array<{ Id: string; departure: string | null; lin
       const trip = opts.trips.find((t) => t.Id === _id)
       if (trip && fields.sugati__O_Departure_Date__c) trip.departure = fields.sugati__O_Departure_Date__c as string
     },
-    async createMany() {
-      return []
+    async createMany(sobject, records) {
+      for (const fields of records) writes.push({ op: 'create', sobject, fields })
+      return records.map((_, i) => `many-${i}`)
     },
     async deleteMany() {},
     async updateMany() {},
@@ -68,6 +78,8 @@ const draft = (over: Partial<MatchedDraft> = {}): MatchedDraft => ({
   children: null,
   interests: [],
   otherPlaces: [],
+  flights: [],
+  extras: [],
   summary: 'Anniversary trip.',
   ...over,
 })
@@ -145,5 +157,44 @@ describe('processFathomCall', () => {
     )
     expect(fetched).toBe(1)
     expect(outcome.status).toBe('built')
+  })
+})
+
+describe('named hotels, tours and travel from the call', () => {
+  const FLORENCE = 'a0R000000000002AAA'
+  const withExtras = draft({
+    plan: [
+      { segment: null, whereToGoId: ROME, whereToGoName: 'Rome', nights: 3 },
+      { segment: null, whereToGoId: FLORENCE, whereToGoName: 'Florence', nights: 2 },
+    ],
+    extras: [
+      { whereToGoId: ROME, hotel: 'Hotel de Russie', experiences: ['Vatican tour', 'Truffle hunt'], arriveBy: 'unknown' },
+      { whereToGoId: FLORENCE, hotel: 'Some Unknown Palazzo', experiences: [], arriveBy: 'train' },
+    ],
+  })
+
+  it('uses the library when it matches, TBD with the name when not, and adds the train', async () => {
+    const { client, writes } = fakeSf({
+      trips: [{ Id: TRIP, departure: '2027-05-10', lines: 0 }],
+      hotels: [
+        { Id: 'a0S00000000000HAAA', Name: 'Hotel de Russie' },
+        { Id: 'a0S00000000000IAAA', Name: 'Hotel Artemide' },
+      ],
+      tours: [{ Id: 'a0A00000000000VAAA', Name: 'Vatican Museums & Sistine Chapel Tour', sugati__WH_Supplier__c: 'a0S00000000000GAAA' }],
+    })
+    const outcome = await processFathomCall(meeting, deps(client, memoryKv(), withExtras))
+    expect(outcome).toMatchObject({ status: 'built', created: 5 })
+    const lines = writes.filter((w) => w.sobject === 'sugati__Supplier_Booking__c').map((w) => w.fields)
+    const rome = lines.find((f) => f.sugati__SB_Day__c === 1)
+    expect(rome).toMatchObject({ sugati__SB_Supplier__c: 'a0S00000000000HAAA', sugati__SB_Itinerary_Title__c: 'Hotel de Russie' })
+    const florence = lines.find((f) => f.sugati__SB_Day__c === 4 && f.sugati__SB_Where_to_go__c === FLORENCE && f.Booking_Note__c)
+    expect(florence).toMatchObject({ sugati__SB_Supplier__c: 'a0S000000000001AAA', Booking_Note__c: 'Client named: Some Unknown Palazzo' })
+    expect(lines.find((f) => f.sugati__SB_What_to_do__c === 'a0A00000000000VAAA')).toMatchObject({
+      sugati__SB_Day__c: 2,
+      sugati__SB_From_Date__c: '2027-05-11',
+      sugati__SB_Supplier__c: 'a0S00000000000GAAA',
+    })
+    expect(lines.find((f) => f.sugati__SB_Itinerary_Title__c === 'Truffle hunt')).toMatchObject({ sugati__SB_Day__c: 3, Needs_Research__c: true })
+    expect(lines.find((f) => f.sugati__SB_Itinerary_Title__c === 'Train from Rome to Florence')).toMatchObject({ sugati__SB_Day__c: 4, Needs_Research__c: true })
   })
 })
