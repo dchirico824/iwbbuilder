@@ -9,8 +9,9 @@ import { STATUS_CLASS, statusColour } from '@/lib/status-colour'
 import { WORK_FILTERS, pauseTone, componentIcon, ownerOptions, isTbdSupplier, matchesFilter, stageNumber, workStats, type WorkFilter } from '@/lib/my-work'
 import { combineWork, combinedStats, groupMatches, taskMatches, type LineGroup } from '@/lib/combined-work'
 import { byTrip, type TripHead } from '@/lib/by-trip'
+import { lineMatches, searchWords, searchWork } from '@/lib/task-search'
 import type { AppTask } from '@/lib/tasks'
-import { AddTaskButton, TaskItem } from '@/components/tasks'
+import { AddTaskButton, TaskItem, type RelatedChoice } from '@/components/tasks'
 import { PauseLabel } from '@/components/pause-label'
 import { bucketFor } from '@/lib/work-buckets'
 import { flagsForLine, type RaisedTravelerFlag } from '@/lib/traveler-flags'
@@ -74,6 +75,7 @@ export function WorkList({
   const [openId, setOpenId] = useState<string | null>(null)
   const [filter, setFilter] = useState<WorkFilter>('all')
   const [trip, setTrip] = useState<string>('')
+  const [query, setQuery] = useState('')
   const [owner, setOwner] = useState<string>(initialOwner)
   const [loaded, setLoaded] = useState<Record<string, BookingDetail>>({})
   /**
@@ -127,12 +129,24 @@ export function WorkList({
     for (const task of tasksByOwner) if (task.tripId) byId.set(task.tripId, task.tripName ?? task.tripId)
     return [...byId].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name))
   }, [byOwner, tasksByOwner, contextLines])
+  // "+ Add task" can be for a trip in this list (team notes, Dec 12 2026: the button had no trip
+  // option). With a trip filtered, that trip comes first, so it is the default.
+  const tripChoices: RelatedChoice[] = trips.map((option) => ({ id: option.id, label: t.tasks.relatedTrip(option.name) }))
+  const none: RelatedChoice = { id: null, label: t.tasks.relatedNone }
+  const addTaskChoices: RelatedChoice[] = trip
+    ? [...tripChoices.filter((c) => c.id === trip), none, ...tripChoices.filter((c) => c.id !== trip)]
+    : [none, ...tripChoices]
   const inTrip = trip ? byOwner.filter((booking) => booking.tripId === trip) : byOwner
-  const visible = inTrip.filter((booking) => matchesFilter(booking, filter, now))
+  const words = searchWords(query)
+  const visible = inTrip.filter((booking) => matchesFilter(booking, filter, now) && lineMatches(booking, words, { heads: tripHeads, categoryLabels: w.categories as Record<string, string> }))
   // One list: lines with their tasks nested, bucketed by the earliest due of the line and its tasks.
-  const work = combineWork(inTrip, trip ? tasksByOwner.filter((task) => task.tripId === trip) : tasksByOwner, trip ? contextLines.filter((l) => l.tripId === trip) : contextLines)
-  const lineGroups = work.groups.filter((group) => groupMatches(group, filter, now))
-  const otherTasks = work.other.filter((task) => taskMatches(task, filter, now))
+  const allWork = combineWork(inTrip, trip ? tasksByOwner.filter((task) => task.tripId === trip) : tasksByOwner, trip ? contextLines.filter((l) => l.tripId === trip) : contextLines)
+  // The search box narrows what's listed (stats keep counting the whole queue).
+  const searchCtx = { heads: tripHeads, categoryLabels: w.categories as Record<string, string> }
+  const searched = searchWork(allWork, query, searchCtx)
+  const work = allWork
+  const lineGroups = searched.groups.filter((group) => groupMatches(group, filter, now))
+  const otherTasks = searched.other.filter((task) => taskMatches(task, filter, now))
   const groups = withTasks
     ? groupByBucket(lineGroups).map(({ bucket, items }) => ({ bucket, items: items.map((g) => g.line), nested: items }))
     : groupByBucket(visible).map(({ bucket, items }) => ({ bucket, items, nested: null }))
@@ -255,6 +269,14 @@ export function WorkList({
         {overview && (
           <>
             <div className="flex flex-wrap items-center gap-1.5">
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={w.searchPlaceholder}
+                aria-label={w.searchPlaceholder}
+                className="mr-2 min-h-9 w-full max-w-[280px] rounded-full border border-iwb-sand bg-white px-3 text-sm"
+              />
               {showOwner && (
                 <label className="mr-2 flex items-center gap-2 text-sm text-iwb-charcoal/80">
                   <span>{w.ownerLabel}</span>
@@ -292,7 +314,7 @@ export function WorkList({
                   </select>
                 </label>
               )}
-              {withTasks && <AddTaskButton related={[{ id: null, label: t.tasks.relatedNone }]} className="order-last ml-auto" />}
+              {withTasks && <AddTaskButton related={addTaskChoices} className="order-last ml-auto" />}
               {withTasks && (
                 <button type="button" onClick={() => setAll(!allOpen)} className="order-last min-h-9 rounded-full border border-iwb-sand bg-white px-3 text-sm hover:border-iwb-apricot">
                   {allOpen ? w.collapseAll : w.expandAll}
@@ -348,7 +370,17 @@ export function WorkList({
                         .join(' · ')}
                     </p>
                   </div>
-                  <span className="rounded-full bg-iwb-sand px-2.5 py-0.5 text-xs font-semibold text-iwb-green">{w.openCount(tg.open)}</span>
+                  <span className="flex items-center gap-2">
+                    {/* A task for this trip, or one of its lines (team notes, Dec 12 2026). */}
+                    <AddTaskButton
+                      related={[
+                        { id: tg.tripId, label: t.tasks.relatedTrip(tg.head.name) },
+                        ...tg.categories.flatMap((c) => c.groups).map((g) => ({ id: g.line.id, label: t.tasks.relatedLine(g.line.taskTitle ?? g.line.name) })),
+                        none,
+                      ]}
+                    />
+                    <span className="rounded-full bg-iwb-sand px-2.5 py-0.5 text-xs font-semibold text-iwb-green">{w.openCount(tg.open)}</span>
+                  </span>
                 </header>
                 {tg.tripTasks.length > 0 && (
                   <ul className="border-b border-iwb-sand">

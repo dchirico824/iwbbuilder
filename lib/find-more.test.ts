@@ -11,8 +11,8 @@ describe('where to find more', () => {
   it('links to Salesforce records', () => {
     expect(recordUrl('sugati__Supplier__c', 'a23X')).toBe('https://italy-with-bella.lightning.force.com/lightning/r/sugati__Supplier__c/a23X/view')
   })
-  it('opens the All Suppliers list view', () => {
-    expect(SUPPLIER_DIRECTORY_URL).toBe('https://italy-with-bella.lightning.force.com/lightning/o/sugati__Supplier__c/list?filterName=00BP100000Li37lMAB')
+  it('opens the Supplier Directory tab', () => {
+    expect(SUPPLIER_DIRECTORY_URL).toBe('https://italy-with-bella.lightning.force.com/lightning/n/Supplier_Directory')
   })
   it('lists the blanks that matter', () => {
     expect(missingFor(detail({}), [person('1980-01-01')])).toEqual([])

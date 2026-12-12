@@ -18,6 +18,7 @@ import {
   setBookingDueDate,
   cancelTripLines,
   setTourDetails,
+  setCarDetails,
   startModify,
   type BookingDetail,
   type BookingStage,
@@ -106,6 +107,14 @@ export async function modify(bookingId: string, whatChanged: string): Promise<Dr
 /** A tour's meeting point and guide WhatsApp / phone for this trip. */
 export async function saveTourDetails(bookingId: string, change: { meetingPoint: string; contactPhone: string; guideName: string }): Promise<DrawerResult> {
   return drawerSave(bookingId, (session) => setTourDetails(session.sf, bookingId, change))
+}
+
+/** A car service's pickup and drop-off points and driver for this trip. */
+export async function saveCarDetails(
+  bookingId: string,
+  change: { pickupPoint: string; dropOffPoint: string; driverName: string; contactPhone: string },
+): Promise<DrawerResult> {
+  return drawerSave(bookingId, (session) => setCarDetails(session.sf, bookingId, change))
 }
 
 /**

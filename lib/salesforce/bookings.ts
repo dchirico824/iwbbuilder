@@ -16,6 +16,7 @@ import { assertNoDueDateWrite, assertNoPriceFields } from './guards'
 import type { BookingDetail, BookingStage, BookingSummary, ConfirmationEdit } from './booking-types'
 import { OPEN_BOOKING_STAGES, bookerOptions, type BookerOption, type BookerRow, type OpenTripLoad } from '../team-load'
 import { RESUME_FALLBACK, isPause, pausedFrom } from '../my-work'
+import { pickTime } from '../line-details'
 
 export const SUPPLIER_BOOKING = 'sugati__Supplier_Booking__c'
 
@@ -162,6 +163,10 @@ const DETAIL_FIELDS = `${SUMMARY_FIELDS}, Booking_Note__c, Supplier_Contact_Deta
             sugati__SB_Pickup_Point__c, sugati__SB_Phone_No__c, IWB_Guide_Name__c,
             sugati__SB_What_to_do__r.Meeting_Point__c, sugati__SB_What_to_do__r.Guide_Partner_Contact__c,
             sugati__SB_Room_Type__c, sugati__SB_From_Time__c, sugati__SB_To_Time__c,
+            sugati__S_SB_From_Time__c, sugati__S_SB_To_Time__c, sugati__SB_Night__c,
+            sugati__SB_Room_Details__c, sugati__SB_No_of_Rooms__c, sugati__SB_Class__c, sugati__SB_Train__c,
+            sugati__SB_Flight_No__c, sugati__SB_Vehicle__c, sugati__SB_Drop_off_Point__c, sugati__SB_Name_Of_Driver__c,
+            sugati__S_SB_From_Place_Location__c, sugati__S_SB_To_Place_Location__c,
             sugati__SB_Opportunity__r.sugati__O_Pax__c, sugati__SB_Opportunity__r.sugati__O_Reference_Number__c,
             sugati__SB_Booking_Status__c, sugati__SB_Cancellation_Amt__c,
             IWB_Deposit_Paid_On__c, IWB_Balance_Paid_On__c,
@@ -244,8 +249,20 @@ function toDetail(row: Record<string, unknown>, ruleFor: Map<string, string | nu
     libraryMeetingPoint: place?.Meeting_Point__c ?? null,
     libraryGuideContact: place?.Guide_Partner_Contact__c ?? null,
     roomType: (row.sugati__SB_Room_Type__c as string) ?? null,
-    fromTime: (row.sugati__SB_From_Time__c as string) ?? null,
-    toTime: (row.sugati__SB_To_Time__c as string) ?? null,
+    // Build writes the Time fields; older lines may only have Sugati's text ones (lib/line-details.ts).
+    fromTime: pickTime(row.sugati__S_SB_From_Time__c, row.sugati__SB_From_Time__c),
+    toTime: pickTime(row.sugati__S_SB_To_Time__c, row.sugati__SB_To_Time__c),
+    nights: (row.sugati__SB_Night__c as number) ?? null,
+    roomDetails: (row.sugati__SB_Room_Details__c as string) ?? null,
+    rooms: (row.sugati__SB_No_of_Rooms__c as number) ?? null,
+    travelClass: (row.sugati__SB_Class__c as string) ?? null,
+    trainNumber: (row.sugati__SB_Train__c as string) ?? null,
+    flightNumber: (row.sugati__SB_Flight_No__c as string) ?? null,
+    vehicle: (row.sugati__SB_Vehicle__c as string) ?? null,
+    dropOffPoint: (row.sugati__SB_Drop_off_Point__c as string) ?? null,
+    driverName: (row.sugati__SB_Name_Of_Driver__c as string) ?? null,
+    fromPlace: (row.sugati__S_SB_From_Place_Location__c as string) ?? null,
+    toPlace: (row.sugati__S_SB_To_Place_Location__c as string) ?? null,
     tripPax: ((row['sugati__SB_Opportunity__r'] as Record<string, unknown> | null)?.sugati__O_Pax__c as number) ?? null,
     tripReference: ((row['sugati__SB_Opportunity__r'] as Record<string, unknown> | null)?.sugati__O_Reference_Number__c as string) ?? null,
     bookingStatus: (row.sugati__SB_Booking_Status__c as string) ?? null,
@@ -413,6 +430,31 @@ export async function setTourDetails(
     sugati__SB_Pickup_Point__c: change.meetingPoint.trim() || null,
     sugati__SB_Phone_No__c: change.contactPhone.trim() || null,
     IWB_Guide_Name__c: change.guideName.trim() || null,
+  })
+}
+
+/**
+ * A car service's pickup / meeting point, drop-off point, driver name and phone for this trip
+ * (team notes, Dec 12 2026: "no meeting point details" on private transfers). Existing Sugati
+ * fields: the pickup point and phone are the same ones a tour's meeting point uses.
+ */
+export async function setCarDetails(
+  client: SalesforceClient,
+  bookingId: string,
+  change: { pickupPoint: string; dropOffPoint: string; driverName: string; contactPhone: string },
+): Promise<void> {
+  if (
+    change.pickupPoint.trim().length > 255 ||
+    change.dropOffPoint.trim().length > 255 ||
+    change.driverName.trim().length > 255 ||
+    change.contactPhone.trim().length > 40
+  )
+    throw new RangeError('too long')
+  await write(client, bookingId, {
+    sugati__SB_Pickup_Point__c: change.pickupPoint.trim() || null,
+    sugati__SB_Drop_off_Point__c: change.dropOffPoint.trim() || null,
+    sugati__SB_Name_Of_Driver__c: change.driverName.trim() || null,
+    sugati__SB_Phone_No__c: change.contactPhone.trim() || null,
   })
 }
 

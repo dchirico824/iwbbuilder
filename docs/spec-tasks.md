@@ -480,3 +480,13 @@ Date = anchor + Offset Days, never earlier than today. S = the trip's Booking Da
 | 3 | Car services "7 days after invoice": invoice sent or invoice paid (= signing)? | Derek |
 | 4 | Ferry book-by rule | Italian team |
 | 5 | Real lane list (still placeholders; every city's `IWB_Region__c` is blank) — round robin is used meanwhile | IWB / Marianne |
+## Team notes (Dec 12 2026)
+
+From the team's feedback on the task app. No new fields: all existing Sugati fields.
+
+- **Booking details by type** in the drawer (`lib/line-details.ts`): hotel check-in/out, nights, room type and details, rooms; train and flight times, from/to (Sugati's From/To Place Location formulas), class, train or flight number; car pickup time, route, vehicle; restaurant date, time, party size. Restaurant drawers hide the Supplier fact (the restaurant is the place).
+- **Times**: Build writes `sugati__S_SB_From_Time__c` / `To_Time__c` (Time); the drawer used to read only the 5-character text fields `sugati__SB_From_Time__c`. It now prefers the Time field and falls back to the text one.
+- **Car service box** (Private Road Transfer, Transfer, boat, car hire, driver): pickup / meeting point (`sugati__SB_Pickup_Point__c`, the same field a tour's meeting point uses), drop-off point (`sugati__SB_Drop_off_Point__c`), driver name (`sugati__SB_Name_Of_Driver__c`), driver phone (`sugati__SB_Phone_No__c`). "Where to find more" flags a car service with no pickup point.
+- **Add task** on Tasks offers the trips in the list (a filtered trip first); By trip has an Add task per trip that offers the trip or one of its lines.
+- **Search** on Tasks (`lib/task-search.ts`): every word typed must match the client, trip, title, supplier, type or category label, stage, assignee, or a task's notes; accents ignored. A line stays with all its tasks when it or one of its tasks matches.
+- **Suppliers link** opens Peter's Supplier Directory tab (`/lightning/n/Supplier_Directory`).
