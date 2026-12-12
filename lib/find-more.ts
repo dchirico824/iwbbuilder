@@ -6,12 +6,13 @@
 
 import type { BookingDetail, DrawerTraveller } from './salesforce/booking-types'
 import { missingDobs } from './drawer-travellers'
+import { isCarService } from './line-details'
 
 /** The org's Lightning address (its My Domain is italy-with-bella.my.salesforce.com). */
 export const LIGHTNING = 'https://italy-with-bella.lightning.force.com'
 
-/** The full supplier list in Salesforce (list view "All Suppliers"), the team's supplier directory. */
-export const SUPPLIER_DIRECTORY_URL = `${LIGHTNING}/lightning/o/sugati__Supplier__c/list?filterName=00BP100000Li37lMAB`
+/** Peter's "Supplier Directory" tab in Salesforce (custom tab Supplier_Directory), the team's supplier directory. */
+export const SUPPLIER_DIRECTORY_URL = `${LIGHTNING}/lightning/n/Supplier_Directory`
 
 export function recordUrl(object: string, id: string): string {
   return `${LIGHTNING}/lightning/r/${object}/${id}/view`
@@ -28,5 +29,7 @@ export function missingFor(detail: BookingDetail, travellers: readonly DrawerTra
   if (detail.recordType === 'Accommodation' && !detail.reservationRef && AFTER_CONFIRM.has(detail.stage ?? '')) out.push('reservationRef')
   if (travellers.length === 0 || missingDobs(travellers) > 0) out.push('birthDates')
   if (['Tour', 'Excursion'].includes(detail.recordType ?? '') && !detail.tourMeetingPoint && !detail.libraryMeetingPoint) out.push('meetingPoint')
+  // Car services need to know where the driver meets the clients (team notes, Dec 12 2026).
+  if (isCarService(detail.componentType || detail.recordType) && !detail.tourMeetingPoint) out.push('meetingPoint')
   return out
 }

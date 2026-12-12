@@ -13,6 +13,7 @@ import { RelatedTasks } from '@/components/tasks'
 import type { BookerOption } from '@/lib/team-load'
 import type { TripHead } from '@/lib/by-trip'
 import { missingFor, recordUrl } from '@/lib/find-more'
+import { isCarService, lineDetails, showsSupplier } from '@/lib/line-details'
 import { digitalItineraryUrl } from '@/lib/workflow'
 import { dueChangedByHand, type StepDates } from '@/lib/salesforce/step-dates'
 
@@ -25,7 +26,7 @@ import { useLocale, useStrings } from '@/lib/i18n/client'
 import { intlLocale } from '@/lib/i18n'
 import { partnerEmail } from '@/lib/partner-email'
 import { allergiesChecked, isRestaurant, showsTickets, voucherUrl, websiteFrom } from '@/lib/booking-confirm'
-import { cancelLine, changeDueDate, checkAllergies, emailedPartner, loadStepDatesAction, markConfirmed, markSupplierPaid, modify, moveStage, resume, saveConfirmation, saveNote, saveTourDetails, type DrawerResult } from '@/app/my-work/actions'
+import { cancelLine, changeDueDate, checkAllergies, emailedPartner, loadStepDatesAction, markConfirmed, markSupplierPaid, modify, moveStage, resume, saveConfirmation, saveNote, saveTourDetails, saveCarDetails, type DrawerResult } from '@/app/my-work/actions'
 
 /**
  * The booking drawer: where a booker moves a line through its stages. A side panel beside
@@ -65,6 +66,12 @@ export function BookingDrawer({
   const b = t.booking
   const [current, setCurrent] = useState(booking)
   const [note, setNote] = useState(booking.note ?? '')
+  const [car, setCar] = useState({
+    pickupPoint: booking.tourMeetingPoint ?? '',
+    dropOffPoint: booking.dropOffPoint ?? '',
+    driverName: booking.driverName ?? '',
+    contactPhone: booking.tourContactPhone ?? '',
+  })
   const [tour, setTour] = useState({ meetingPoint: booking.tourMeetingPoint ?? '', contactPhone: booking.tourContactPhone ?? '', guideName: booking.tourGuideName ?? '' })
   const [confirm, setConfirm] = useState({ reservationRef: booking.reservationRef ?? '', ticketNo: booking.ticketNo ?? '', pnr: booking.pnr ?? '' })
   const [error, setError] = useState<string | null>(null)
@@ -165,6 +172,16 @@ export function BookingDrawer({
     save(t.working.saving, () => saveTourDetails(current.id, tour))
   }
 
+  function commitCar() {
+    const unchanged =
+      car.pickupPoint.trim() === (current.tourMeetingPoint ?? '') &&
+      car.dropOffPoint.trim() === (current.dropOffPoint ?? '') &&
+      car.driverName.trim() === (current.driverName ?? '') &&
+      car.contactPhone.trim() === (current.tourContactPhone ?? '')
+    if (unchanged) return
+    save(t.working.saving, () => saveCarDetails(current.id, car))
+  }
+
   function commitConfirmation() {
     const unchanged =
       confirm.reservationRef.trim() === (current.reservationRef ?? '') &&
@@ -180,10 +197,13 @@ export function BookingDrawer({
     ? new Date(current.reservationConfirmed).toLocaleString(intlLocale(locale), { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
     : null
 
+  // The line's booking details by type (dates, times, room, route, class), from existing Sugati fields.
+  const details = lineDetails({ ...current, componentType: current.componentType || current.recordType, pickupPoint: current.tourMeetingPoint })
   const facts: Array<[string, string | null]> = [
     [t.booking.stage, current.stage],
-    [t.booking.supplier, current.supplierName],
-    [t.booking.serviceDate, current.serviceDate],
+    // Restaurants: the restaurant is the place itself, no separate supplier (team notes, Dec 12 2026).
+    [t.booking.supplier, showsSupplier(current.componentType || current.recordType) ? current.supplierName : null],
+    ...(details.length ? details.map(([key, value]): [string, string] => [b.details[key] ?? key, value]) : [[t.booking.serviceDate, current.serviceDate] as [string, string | null]]),
     [w.city, current.whereToGoName],
     // The raw "Phone = …, Email = …" text only when there are no email / phone links below.
     [t.booking.contact, current.supplierEmail || current.supplierPhone ? null : current.supplierContact],
@@ -680,6 +700,36 @@ export function BookingDrawer({
             </p>
           )}
           <p className="mt-1 text-xs text-iwb-charcoal/50">{b.tour.hint}</p>
+        </section>
+      )}
+
+      {isCarService(current.componentType || current.recordType) && (
+        <section aria-labelledby="car-details" className="text-sm">
+          <h3 id="car-details" className="text-xs font-semibold uppercase tracking-wider text-iwb-charcoal/70">{b.car.title}</h3>
+          <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2">
+            {(
+              [
+                ['pickupPoint', b.car.pickupPoint, 255, 'col-span-2'],
+                ['dropOffPoint', b.car.dropOffPoint, 255, 'col-span-2'],
+                ['driverName', b.car.driverName, 255, 'col-span-2 sm:col-span-1'],
+                ['contactPhone', b.car.phone, 40, 'col-span-2 sm:col-span-1'],
+              ] as const
+            ).map(([key, label, max, span]) => (
+              <label key={key} className={span}>
+                <span className="text-[11px] uppercase tracking-wider text-iwb-charcoal/60">{label}</span>
+                <input
+                  value={car[key]}
+                  disabled={pending}
+                  maxLength={max}
+                  inputMode={key === 'contactPhone' ? 'tel' : undefined}
+                  onChange={(event) => setCar({ ...car, [key]: event.target.value })}
+                  onBlur={commitCar}
+                  className="mt-0.5 w-full rounded-full border border-iwb-sand px-3 py-1.5 disabled:opacity-50"
+                />
+              </label>
+            ))}
+          </div>
+          <p className="mt-1 text-xs text-iwb-charcoal/50">{b.car.hint}</p>
         </section>
       )}
 
