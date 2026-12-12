@@ -2,23 +2,30 @@
 import type { RaisedTravelerFlag } from '@/lib/traveler-flags'
 import { TravelerFlagRow } from '@/components/traveler-flag-row'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 
 import { useWorking } from '@/components/working'
 import { BookingFiles } from '@/components/booking-files'
+import { PauseLabel } from '@/components/pause-label'
 import { ReassignLine } from '@/components/reassign'
 import { RelatedTasks } from '@/components/tasks'
 import type { BookerOption } from '@/lib/team-load'
+import type { TripHead } from '@/lib/by-trip'
+import { missingFor, recordUrl } from '@/lib/find-more'
+import { digitalItineraryUrl } from '@/lib/workflow'
+import { dueChangedByHand, type StepDates } from '@/lib/salesforce/step-dates'
 
 import type { BookingDetail, BookingStage, DrawerTraveller } from '@/lib/salesforce/booking-types'
 import { TOUR_TYPES, formatDob, missingDobs } from '@/lib/drawer-travellers'
 import { stripHtml } from '@/lib/html-text'
-import { RESUME_FALLBACK, SIDE_STAGES, componentIcon, isPause, isTbdSupplier, stepper } from '@/lib/my-work'
+import { RESUME_FALLBACK, SIDE_STAGES, componentIcon, isPause, isTbdSupplier, showsPayments, stepper } from '@/lib/my-work'
 import { ComponentIconTile } from '@/components/component-icon'
 import { useLocale, useStrings } from '@/lib/i18n/client'
 import { intlLocale } from '@/lib/i18n'
+import { partnerEmail } from '@/lib/partner-email'
 import { allergiesChecked, isRestaurant, showsTickets, voucherUrl, websiteFrom } from '@/lib/booking-confirm'
-import { checkAllergies, markConfirmed, modify, moveStage, resume, saveConfirmation, saveNote, saveTourDetails, type DrawerResult } from '@/app/my-work/actions'
+import { cancelLine, changeDueDate, checkAllergies, emailedPartner, loadStepDatesAction, markConfirmed, markSupplierPaid, modify, moveStage, resume, saveConfirmation, saveNote, saveTourDetails, type DrawerResult } from '@/app/my-work/actions'
 
 /**
  * The booking drawer: where a booker moves a line through its stages. A side panel beside
@@ -39,6 +46,7 @@ export function BookingDrawer({
   flags = [],
   travellers = [],
   reassignOptions,
+  tripHead,
 }: {
   booking: BookingDetail
   onClose: () => void
@@ -48,6 +56,8 @@ export function BookingDrawer({
   travellers?: readonly DrawerTraveller[]
   /** Roles that can reassign (liaison, owners) get an "Assigned to" picker. */
   reassignOptions?: readonly BookerOption[]
+  /** Client and travel dates, shown at the top. */
+  tripHead?: TripHead
 }) {
   const t = useStrings()
   const locale = useLocale()
@@ -61,6 +71,38 @@ export function BookingDrawer({
   /** A completion check that refused a stage move: shown in the drawer until the next save. */
   const [blocked, setBlocked] = useState<string | null>(null)
   /** Moving to Modify asks what changed first (it goes in the note and the owner's Task). */
+  /** Every step's date, from Salesforce's own rule (loaded when the drawer opens, and after saves). */
+  const [stepDates, setStepDates] = useState<StepDates | null>(null)
+  const datesKey = `${current.id}|${current.stage}|${current.dueDate}`
+  useEffect(() => {
+    let live = true
+    loadStepDatesAction(current.id)
+      .then((dates) => live && setStepDates(dates))
+      .catch(() => undefined)
+    return () => {
+      live = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [datesKey])
+  const dateFor = (stage: string) => stepDates?.steps.find((s) => s.stage === stage)
+  /** Large centred panel instead of the side panel; remembered per browser. */
+  const [expanded, setExpandedState] = useState(false)
+  useEffect(() => {
+    if (window.localStorage.getItem('iwb.drawerExpanded') === '1') setExpandedState(true)
+  }, [])
+  const setExpanded = (next: boolean) => {
+    setExpandedState(next)
+    window.localStorage.setItem('iwb.drawerExpanded', next ? '1' : '0')
+  }
+  useEffect(() => {
+    if (!expanded) return
+    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && setExpanded(false)
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [expanded])
+  const [cancelling, setCancelling] = useState(false)
+  const [cancel, setCancel] = useState({ amount: '', reason: '' })
   const [modifying, setModifying] = useState(false)
   const [whatChanged, setWhatChanged] = useState('')
   const working = useWorking()
@@ -140,13 +182,6 @@ export function BookingDrawer({
 
   const facts: Array<[string, string | null]> = [
     [t.booking.stage, current.stage],
-    // At Book the date is the Book by date; the rule it came from shows beside it (read-only).
-    [
-      current.stage === 'Book' ? t.booking.bookBy : t.booking.dueDate,
-      pending
-        ? t.booking.saving
-        : (current.dueDate ?? t.booking.noDueDate) + (current.stage === 'Book' && current.bookByRule ? ` · ${current.bookByRule}` : ''),
-    ],
     [t.booking.supplier, current.supplierName],
     [t.booking.serviceDate, current.serviceDate],
     [w.city, current.whereToGoName],
@@ -157,18 +192,31 @@ export function BookingDrawer({
   const description = stripHtml(current.serviceDescription)
   const missing = missingDobs(travellers)
 
-  return (
+  const panel = (
     <aside
       aria-label={current.taskTitle ?? current.name}
-      className="flex w-full min-w-0 flex-[1_1_380px] flex-col gap-4 rounded-3xl border border-iwb-sand bg-white p-5 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:max-h-[calc(100dvh-2rem)] lg:max-w-[520px] lg:overflow-y-auto lg:overscroll-contain"
+      className={
+        expanded
+          ? 'flex max-h-[calc(100dvh-4rem)] w-full max-w-[900px] flex-col gap-4 overflow-y-auto overscroll-contain rounded-3xl border border-iwb-sand bg-white p-6 shadow-xl'
+          : 'flex w-full min-w-0 flex-[1_1_380px] flex-col gap-4 rounded-3xl border border-iwb-sand bg-white p-5 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:max-h-[calc(100dvh-2rem)] lg:max-w-[520px] lg:overflow-y-auto lg:overscroll-contain'
+      }
     >
       {/* Pinned while the drawer body scrolls under it. */}
       <div className="flex items-center justify-between gap-2 lg:sticky lg:-top-5 lg:z-10 lg:-mx-5 lg:-mt-5 lg:bg-white lg:px-5 lg:pb-2 lg:pt-5">
         <span className="flex items-center gap-2">
           <ComponentIconTile kind={componentIcon(current.componentType)} label={current.componentType} large />
           <span className="rounded bg-iwb-sand px-1.5 text-[11px] font-semibold text-iwb-green">{current.componentType}</span>
+          <PauseLabel stage={current.stage} from={current.pausedFrom} fromText={w.fromStage} />
           <TravelerFlagRow flags={flags} labels />
         </span>
+        <span className="flex items-center gap-1">
+        <button
+          type="button"
+          onClick={() => setExpanded(!expanded)}
+          className="hidden h-11 items-center rounded-lg px-2 text-sm text-iwb-green hover:bg-iwb-canvas lg:flex"
+        >
+          {expanded ? `⇤ ${w.backToSide}` : `⤢ ${w.expand}`}
+        </button>
         <button
           type="button"
           onClick={onClose}
@@ -177,10 +225,18 @@ export function BookingDrawer({
         >
           ×
         </button>
+        </span>
       </div>
 
       <div>
-        <h2 className="font-display text-xl leading-tight text-iwb-green">{current.taskTitle ?? current.name}</h2>
+        {tripHead?.clientName && (
+          <p className="text-sm font-semibold uppercase tracking-wider text-iwb-apricot">
+            {tripHead.clientName}
+            {tripHead.departureDate && <span className="ml-2 font-normal normal-case tracking-normal text-iwb-charcoal/70">{w.travelDates(tripHead.departureDate, tripHead.returnDate)}</span>}
+          </p>
+        )}
+        <h2 className="font-display text-xl font-bold leading-tight text-iwb-green">{current.taskTitle ?? current.name}</h2>
+        {current.assigneeName && <p className="text-sm text-iwb-charcoal/80">{t.tasks.forWhom(current.assigneeName)}</p>}
         <p className="mt-1 text-sm text-iwb-charcoal/70">
           {current.tripName}
           {current.tripId && (
@@ -188,6 +244,16 @@ export function BookingDrawer({
               {' · '}
               <a href={`/trips/${current.tripId}/bookings`} className="text-iwb-green underline underline-offset-2 hover:text-iwb-apricot">
                 {c.openTrip}
+              </a>
+              {' · '}
+              {/* Side-by-side review: the client's itinerary in a new tab (Peter, Dec 11 2026). */}
+              <a
+                href={`/trips/${current.tripId}/preview`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-iwb-green underline underline-offset-2 hover:text-iwb-apricot"
+              >
+                {c.previewTrip} ↗
               </a>
             </>
           )}
@@ -204,7 +270,26 @@ export function BookingDrawer({
             </div>
           ))}
       </dl>
-      <p className="-mt-2 text-xs text-iwb-charcoal/50">{t.booking.dueDateOwnedBySalesforce}</p>
+      {/* The current step's due date: editable (Peter, Dec 11 2026); the flow sets it again at the next stage. */}
+      <div className="-mt-1 text-sm">
+        <label className="flex flex-wrap items-center gap-2">
+          <span className="text-[11px] uppercase tracking-wider text-iwb-charcoal/60">
+            {current.stage === 'Book' ? t.booking.bookBy : t.booking.dueDate}
+          </span>
+          <input
+            type="date"
+            value={current.dueDate ?? ''}
+            disabled={pending}
+            onChange={(event) => event.target.value && save(t.working.saving, () => changeDueDate(current.id, event.target.value))}
+            className="rounded-full border border-iwb-sand px-3 py-1 text-sm disabled:opacity-50"
+          />
+          {current.stage === 'Book' && current.bookByRule && <span className="text-xs text-iwb-charcoal/60">{current.bookByRule}</span>}
+        </label>
+        {stepDates && dueChangedByHand(stepDates) && (
+          <p className="mt-1 text-xs text-amber-800">{t.booking.dueByHand(stepDates.ruleDue!)}</p>
+        )}
+        <p className="mt-0.5 text-xs text-iwb-charcoal/50">{t.booking.dueDateEditable}</p>
+      </div>
 
       {reassignOptions && (
         <label className="-mt-1 flex flex-wrap items-center gap-2 text-sm">
@@ -220,6 +305,37 @@ export function BookingDrawer({
 
       {(current.supplierEmail || current.supplierPhone) && (
         <p className="-mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+          {current.supplierEmail && (
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => {
+                const lead = travellers[0]
+                const mail = partnerEmail(
+                  {
+                    supplierEmail: current.supplierEmail!,
+                    service: current.taskTitle ?? current.name,
+                    clientSurname: lead ? (lead.name.trim().split(/\s+/).pop() ?? null) : null,
+                    fromDate: current.serviceDate,
+                    toDate: current.toDate,
+                    fromTime: current.fromTime,
+                    toTime: current.toTime,
+                    travellers: travellers.length || current.tripPax || null,
+                    roomType: current.roomType,
+                    notes: description || null,
+                    reference: current.tripReference,
+                    senderName: '',
+                  },
+                  locale,
+                )
+                window.location.href = mail.href
+                save(t.working.saving, () => emailedPartner(current.id, current.taskTitle ?? current.name))
+              }}
+              className="rounded-full bg-iwb-green px-3 py-1 font-button text-xs text-iwb-cream hover:opacity-90 disabled:opacity-50"
+            >
+              ✉ {b.emailPartner}
+            </button>
+          )}
           {current.supplierEmail && (
             <a href={`mailto:${current.supplierEmail}`} className="text-iwb-green underline underline-offset-2 hover:text-iwb-apricot">
               ✉ {current.supplierEmail}
@@ -326,6 +442,14 @@ export function BookingDrawer({
                   }`}
                 />
                 {step.stage}
+                {dateFor(step.stage)?.date && (
+                  <span
+                    className={`text-xs font-normal ${dateFor(step.stage)!.kind === 'expected' ? 'text-iwb-charcoal/50' : 'text-iwb-charcoal/70'}`}
+                    title={t.booking.stepDateKinds[dateFor(step.stage)!.kind]}
+                  >
+                    · {t.booking.stepDateKinds[dateFor(step.stage)!.kind]} {dateFor(step.stage)!.date}
+                  </span>
+                )}
               </button>
             </li>
           ))}
@@ -454,6 +578,36 @@ export function BookingDrawer({
             />
             <span>{confirmedWhen ? b.confirmedAt(confirmedWhen) : b.confirmed}</span>
           </label>
+          {showsPayments(current.stage, current.pausedFrom ?? null) &&
+            (['deposit', 'balance'] as const).map((which) => {
+              const on = which === 'deposit' ? current.depositPaidOn : current.balancePaidOn
+              return (
+                <div key={which} className="col-span-2 flex min-h-9 flex-wrap items-center gap-2">
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(on)}
+                      disabled={pending}
+                      onChange={(event) =>
+                        save(t.working.saving, () => markSupplierPaid(current.id, which, event.target.checked ? new Date().toISOString().slice(0, 10) : null))
+                      }
+                      className="h-4 w-4 accent-iwb-green"
+                    />
+                    <span>{which === 'deposit' ? b.paid.deposit : b.paid.balance}</span>
+                  </label>
+                  {on && (
+                    <input
+                      type="date"
+                      value={on}
+                      disabled={pending}
+                      aria-label={b.paid.on}
+                      onChange={(event) => event.target.value && save(t.working.saving, () => markSupplierPaid(current.id, which, event.target.value))}
+                      className="rounded-full border border-iwb-sand px-2 py-0.5 text-xs disabled:opacity-50"
+                    />
+                  )}
+                </div>
+              )
+            })}
           {restaurant && (
             <label className="col-span-2 flex min-h-9 items-center gap-2">
               <input
@@ -518,6 +672,92 @@ export function BookingDrawer({
         </section>
       )}
 
+      {current.bookingStatus === 'Cancelled' ? (
+        <div role="status" className="rounded-xl border border-red-300 bg-red-50 px-3 py-2.5 text-sm text-red-900">
+          <b className="block">{b.cancel.cancelled}</b>
+          {current.cancellationAmount !== null && b.cancel.amountWas(current.cancellationAmount.toFixed(2))}
+        </div>
+      ) : cancelling ? (
+        <section aria-label={b.cancel.title} className="rounded-xl border border-red-300 bg-red-50 p-3 text-sm">
+          <h3 className="font-semibold text-red-900">{b.cancel.title}</h3>
+          <label className="mt-2 block">
+            <span className="text-[11px] uppercase tracking-wider text-red-900/70">{b.cancel.amount}</span>
+            <input
+              value={cancel.amount}
+              inputMode="decimal"
+              disabled={pending}
+              onChange={(event) => setCancel({ ...cancel, amount: event.target.value })}
+              placeholder="0"
+              className="mt-0.5 w-full rounded-full border border-iwb-sand bg-white px-3 py-1.5"
+            />
+          </label>
+          <label className="mt-2 block">
+            <span className="text-[11px] uppercase tracking-wider text-red-900/70">{b.cancel.reason}</span>
+            <input
+              value={cancel.reason}
+              maxLength={150}
+              disabled={pending}
+              onChange={(event) => setCancel({ ...cancel, reason: event.target.value })}
+              className="mt-0.5 w-full rounded-full border border-iwb-sand bg-white px-3 py-1.5"
+            />
+          </label>
+          <p className="mt-1 text-xs text-red-900/80">{b.cancel.hint}</p>
+          <div className="mt-2 flex gap-2">
+            <button
+              type="button"
+              disabled={pending || !cancel.reason.trim()}
+              onClick={() => {
+                if (!window.confirm(b.cancel.confirm)) return
+                save(t.working.saving, () =>
+                  cancelLine(current.id, cancel.amount, cancel.reason).then((result) => {
+                    if (result.ok) setCancelling(false)
+                    return result
+                  }),
+                )
+              }}
+              className="rounded-full bg-red-700 px-4 py-1.5 font-button text-sm text-white hover:opacity-90 disabled:opacity-50"
+            >
+              {b.cancel.do}
+            </button>
+            <button type="button" onClick={() => setCancelling(false)} className="rounded-full px-3 py-1.5 text-sm text-red-900/80 hover:bg-white">
+              {w.cancel}
+            </button>
+          </div>
+        </section>
+      ) : null}
+
+      <section aria-labelledby="find-more" className="rounded-xl border border-iwb-sand bg-iwb-canvas/50 p-3 text-sm">
+        <h3 id="find-more" className="text-xs font-semibold uppercase tracking-wider text-iwb-charcoal/70">{c.findMore}</h3>
+        <ul className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1">
+          {current.supplierId && (
+            <li><a href={recordUrl('sugati__Supplier__c', current.supplierId)} target="_blank" rel="noopener noreferrer" className="text-iwb-green underline underline-offset-2 hover:text-iwb-apricot">{c.supplierInSalesforce} ↗</a></li>
+          )}
+          {(current.supplierWebsite || websiteFrom(current.supplierContact)) && (
+            <li><a href={/^https?:\/\//i.test(current.supplierWebsite ?? '') ? current.supplierWebsite! : (websiteFrom(current.supplierContact) ?? `https://${current.supplierWebsite}`)} target="_blank" rel="noopener noreferrer" className="text-iwb-green underline underline-offset-2 hover:text-iwb-apricot">{t.booking.website} ↗</a></li>
+          )}
+          {current.libraryId && (
+            <li><a href={recordUrl('sugati__Activity__c', current.libraryId)} target="_blank" rel="noopener noreferrer" className="text-iwb-green underline underline-offset-2 hover:text-iwb-apricot">{c.library(current.libraryName ?? '')} ↗</a></li>
+          )}
+          <li><a href={recordUrl('sugati__Supplier_Booking__c', current.id)} target="_blank" rel="noopener noreferrer" className="text-iwb-green underline underline-offset-2 hover:text-iwb-apricot">{c.lineInSalesforce} ↗</a></li>
+          {current.tripId && (
+            <>
+              <li><a href={`/trips/${current.tripId}/preview`} target="_blank" rel="noopener noreferrer" className="text-iwb-green underline underline-offset-2 hover:text-iwb-apricot">{c.previewTrip} ↗</a></li>
+              <li><a href={digitalItineraryUrl(current.tripId, null)} target="_blank" rel="noopener noreferrer" className="text-iwb-green underline underline-offset-2 hover:text-iwb-apricot">{c.digitalItinerary} ↗</a></li>
+            </>
+          )}
+        </ul>
+        {missingFor(current, travellers).length > 0 && (
+          <div className="mt-2 text-amber-900">
+            <b className="text-xs uppercase tracking-wider">{c.missing}</b>
+            <ul className="ml-4 list-disc">
+              {missingFor(current, travellers).map((key) => (
+                <li key={key}>{c.missingItems[key]}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </section>
+
       <BookingFiles bookingId={current.id} />
 
       <RelatedTasks
@@ -555,6 +795,29 @@ export function BookingDrawer({
       )}
 
       {error && <p className="text-sm text-red-700">{error}</p>}
+      {current.bookingStatus !== 'Cancelled' && !cancelling && (
+        <button type="button" disabled={pending} onClick={() => setCancelling(true)} className="self-start text-sm text-red-700 underline underline-offset-2 hover:text-red-900 disabled:opacity-50">
+          {b.cancel.open}
+        </button>
+      )}
     </aside>
   )
+
+  // Expanded (Peter, Dec 11 2026): the same drawer as a large centred panel over a dimmed page,
+  // portalled to <body> so nothing in the list can paint over it. Esc or the backdrop goes back.
+  if (expanded && typeof document !== 'undefined') {
+    return createPortal(
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={current.taskTitle ?? current.name}
+        className="fixed inset-0 z-50 flex items-start justify-center bg-black/30 p-4 pt-8"
+        onClick={(event) => event.target === event.currentTarget && setExpanded(false)}
+      >
+        {panel}
+      </div>,
+      document.body,
+    )
+  }
+  return panel
 }

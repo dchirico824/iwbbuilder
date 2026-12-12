@@ -1,6 +1,19 @@
 import { describe, expect, it } from 'vitest'
 
-import { markSummary, sameSummary, summaryHtml, summaryState, tripOverview, unmarked, type SummaryLine } from './trip-summary'
+import {
+  hotelNeighbourhood,
+  markSummary,
+  sameShape,
+  sameSummary,
+  SUMMARY_INTRO,
+  summaryHtml,
+  summaryState,
+  templateFormatHtml,
+  tripOverview,
+  tripShape,
+  unmarked,
+  type SummaryLine,
+} from './trip-summary'
 
 let seq = 0
 const line = (day: number, recordTypeName: string, over: Partial<SummaryLine> = {}): SummaryLine => ({
@@ -124,5 +137,59 @@ describe('hand-edit detection', () => {
     expect(unmarked(markSummary(ours))).toBe(ours)
     expect(sameSummary(markSummary(ours), ours)).toBe(true)
     expect(sameSummary(generic, ours)).toBe(false)
+  })
+})
+
+describe('template format (Peter, Dec 11 2026)', () => {
+  const areas = { Rome: ['Trastevere', 'Centro Storico', 'Monti'], Florence: ['Duomo', 'Santa Croce', 'Santa Maria Novella'], Venice: ['Santa Croce', 'Dorsoduro'] }
+
+  it('writes the intro, "Best of …", one block per stay with up to three highlights, and Throughout', () => {
+    const lines = testTrip()
+    const overview = tripOverview(lines, '2027-04-20')!
+    const where: Record<string, string> = { Rome: 'Trastevere', Florence: 'Duomo', Venice: 'Santa Croce' }
+    const html = templateFormatHtml(overview, lines, { neighbourhood: (stay) => where[stay.city] ?? null })
+    expect(html.startsWith(SUMMARY_INTRO)).toBe(true)
+    expect(html.slice(SUMMARY_INTRO.length)).toBe(
+      '<p><br></p><p><b>Best of Rome, Florence and Venice</b></p><p>Rome &middot; Florence &middot; Venice &middot; 11 days</p>' +
+        '<p><br></p><p><b>Rome &middot; 3 nights in Trastevere</b></p><ul><li>Private Rome Guided Driving Tour</li><li>Social Dinner in Trastevere with Michela</li><li>Private Vatican Tour</li></ul>' +
+        "<p><br></p><p><b>Florence &middot; 3 nights by the Duomo</b></p><ul><li>Private Florence Walking Tour + The David</li><li>Mugello 'Live As An Italian' Cooking Class</li><li>A free day to explore Florence at your own pace</li></ul>" +
+        "<p><br></p><p><b>Venice &middot; 3 nights in Santa Croce</b></p><ul><li>Doge's Palace Tour</li><li>A free day to explore Venice at your own pace</li><li>Private water taxi: hotel → Marco Polo Airport</li></ul>" +
+        '<p><br></p><p><b>Throughout</b></p><ul><li>Hand-picked hotels, private transfers and first-night dinner reservations in every city</li><li>Our favourite lunch, aperitivo and walk-in dinner spots, day by day</li><li>Your Italy With Bella consultant on call in the app for the whole trip</li></ul>',
+    )
+  })
+
+  it('says "at <hotel>" when the neighbourhood is unknown, and lists dinner reservations after tours', () => {
+    seq = 0
+    const lines = [
+      line(1, 'Accommodation', { whereToGoName: 'Rome', nights: 2, title: 'Hotel Artemide (2 nights)' }),
+      line(1, 'Dinner Reservation', { title: 'Dinner Reservation — Evo Hosteria' }),
+      line(2, 'Excursion', { title: 'Colosseum Underground' }),
+      line(2, 'Lunch Options', { title: 'Lunch in Monti' }),
+    ]
+    const html = templateFormatHtml(tripOverview(lines, null)!, lines, { neighbourhood: () => null })
+    expect(html).toContain('<p><b>Rome &middot; 2 nights at Hotel Artemide</b></p><ul><li>Colosseum Underground</li><li>Dinner at Evo Hosteria</li></ul>')
+    expect(html).not.toContain('Lunch in Monti')
+  })
+
+  it('finds the neighbourhood in the address first, then the hotel text', () => {
+    expect(hotelNeighbourhood({ address: "Campo San Giacomo dell'Orio, Santa Croce 1624", description: null }, areas.Venice)).toBe('Santa Croce')
+    expect(hotelNeighbourhood({ address: 'Via Garibaldi, 27', description: '<p>Set within a former Baroque convent in Trastevere…</p>' }, areas.Rome)).toBe('Trastevere')
+    expect(hotelNeighbourhood({ address: 'Via dei Servi, 38/A', description: 'Just a few meters from the Duomo on Via dei Servi' }, areas.Florence)).toBe('Duomo')
+    expect(hotelNeighbourhood({ address: 'Via Roma 1', description: 'A lovely hotel.' }, areas.Rome)).toBeNull()
+  })
+
+  it('recognises a trip that is its template unchanged (same stays, nights and tours)', () => {
+    const shape = tripShape([
+      line(2, 'Accommodation', { whereToGoName: 'Rome', nights: 3 }),
+      line(3, 'Excursion', { activityId: 'a02TOUR00000001AAA' }),
+      line(3, 'Lunch Options', { activityId: 'a02LUNCH0000001AAA' }),
+    ])
+    const same = tripShape([
+      line(1, 'Accommodation', { whereToGoName: 'Rome', nights: 3 }),
+      line(4, 'Tour', { activityId: 'a02TOUR00000001' }),
+    ])
+    expect(sameShape(shape, same)).toBe(true)
+    expect(sameShape(shape, tripShape([line(1, 'Accommodation', { whereToGoName: 'Rome', nights: 4 }), line(4, 'Tour', { activityId: 'a02TOUR00000001' })]))).toBe(false)
+    expect(sameShape(shape, tripShape([line(1, 'Accommodation', { whereToGoName: 'Rome', nights: 3 })]))).toBe(false)
   })
 })

@@ -151,11 +151,11 @@ export function NewTripForm({ owners, me }: { owners: Array<{ id: string; name: 
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block text-sm">
             <span className="text-xs text-iwb-charcoal/70">{t.departure}</span>
-            <input type="date" value={departureDate} onChange={(e) => setDeparture(e.target.value)} className={input} />
+            <input type="date" required value={departureDate} onChange={(e) => setDeparture(e.target.value)} className={input} />
           </label>
           <label className="block text-sm">
             <span className="text-xs text-iwb-charcoal/70">{t.return}</span>
-            <input type="date" value={returnDate} min={departureDate || undefined} onChange={(e) => setReturn(e.target.value)} className={input} />
+            <input type="date" required value={returnDate} min={departureDate || undefined} onChange={(e) => setReturn(e.target.value)} className={input} />
           </label>
         </div>
         <p className="-mt-2 text-xs text-iwb-charcoal/60">{t.datesHint}</p>

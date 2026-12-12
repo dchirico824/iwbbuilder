@@ -230,3 +230,13 @@ describe('trips with missing dates', () => {
     expect(evaluateDeadlineAlerts(bare, [booking({ assigneeId: null })], rules, NOW)).toEqual([])
   })
 })
+
+describe('paid comes from the payment dates', () => {
+  it('a line counts as paid once Balance Paid On has a date', async () => {
+    const { toFlaggableBooking } = await import('./salesforce/trip')
+    const base = { Id: 'a1r1', Booking_Stage__c: 'Confirm', sugati__SB_Component_Name__c: 'Accommodation', sugati__SB_Supplier_Payment_Due_Date__c: '2026-12-20' }
+    expect(toFlaggableBooking(base).paymentPaid).toBe(false)
+    expect(toFlaggableBooking({ ...base, IWB_Deposit_Paid_On__c: '2026-12-01' })).toMatchObject({ paymentPaid: false, depositPaid: true })
+    expect(toFlaggableBooking({ ...base, IWB_Balance_Paid_On__c: '2026-12-10' }).paymentPaid).toBe(true)
+  })
+})

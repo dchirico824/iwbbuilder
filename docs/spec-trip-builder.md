@@ -439,6 +439,14 @@ Newark (EWR) · United Airlines UA19". Code: `lib/line-transport.ts` (tested), `
   ("Malpensa (MXP)" and "Milan Malpensa (MXP)"); the picker lists both, with the IATA code.
 - Also: Apply no longer re-saves a line's client title/text unless it was edited (re-saving turned its HTML
   into plain paragraphs), so editing transport or notes can't change the client's text.
+### From/To warning (Dec 11 2026)
+
+Trains, transfers and ferries (`FROM_TO_TYPES`; not flights, often client-booked, nor car hire)
+warn when an end is missing: an amber "No From" / "No To" / "No From or To" chip on the day row, the
+day counts as needing attention, and the panel repeats it (live, as stations are picked) above the
+Apply button. From counts as set with a hotel or a station / airport; the city Sugati shows on its
+own does not. To counts as set with a hotel, station / airport or city. A warning, never a block.
+
 ## Derek's review items (Dec 10 2026)
 
 - **My Work trip filter:** a Trip picker beside the status chips; the stat cards follow it. Drawers past the first 35 rows load on click (`loadBookingDetail`), so long queues stay within Cloudflare's subrequest limit.
@@ -475,6 +483,15 @@ Peter lifted the hold on this (Lead auto-convert stays parked). "+ New trip" on 
   - The ATOL workflow rule is inactive.
   - `External_Tour_Booking_With_No_Payment_Expiry_Timer` is managed and meant for tour bookings; no effect was seen.
 
+### Dates required, and Build without a template (Peter, Dec 11 2026)
+
+- New trip: departure and return dates are **required** (they were optional). Build lays days out
+  from the departure date.
+- Build's start step: besides picking a template, **Start without a template**. The builder adds
+  cities in order with nights; "Build days" creates one TBD hotel stay (Accommodation, supplier
+  "Hotel – TBD") per city with its dates, back to back from day 1, plus each city's Recommendations
+  bundle. Everything else is added on the days. Needs the trip's departure date.
+
 ## Client itinerary output (Dec 11 2026)
 
 From the Dec 10 meeting: trips built in the app looked thin in Sugati's client itinerary. Tested on
@@ -489,18 +506,30 @@ carried older text without them. The itinerary uses the line's own text for stay
 (`Day_By_Day_Accom_Description_Source__c` = Current on the trip's settings).
 
 - New lines: a stay or tour put on a day ("Include", "+ Client option") gets its place's library
-  text; template hotels get it in the Start step (other template lines keep the template's
-  trip-specific wording); switching a hotel's supplier takes the new hotel's text unless the text
+  text; template hotels, tours and city lines (City Info, Free Time, Notes with a library place)
+  get it in the Start step (Peter, Dec 11 2026: template "Welcome to" lines carried an old aperitivo
+  paragraph; trains, transfers and meal slots keep the template's trip-specific wording); switching a hotel's supplier takes the new hotel's text unless the text
   was edited; each newly ticked place gets its own text.
 - **Refresh text from library**: trip-wide (Build tab, under "+ Add line") for **stays and tours
   only** — the library texts for trains, transfers and the lunch / aperitivo slots are generic
   ("Trenitalia…") while the template's are about this trip, so refreshing them would make the
-  itinerary worse. Per line from the details card, any type.
+  itinerary worse. Per line from the details card, any type; the card stays open and shows the new
+  text.
 - **Never over hand-edited text**: `SB_Itinerary_Description__c` has field history. A change more
   than a minute after the line was created (Sugati fills text in the insert's own save) counts as an
   edit — in the app, in the planner, or by an earlier refresh. The trip-wide refresh skips those and
   says how many it kept; the details card asks first. If the history cannot be read, every line with
   text counts as edited.
+- **This trip and the library** (Peter, Dec 11 2026): when a builder edits a line's client text,
+  the panel asks where it goes: **This trip only** (default) or **This trip and the library**. The
+  library choice writes the same HTML to the place's own Itinerary Text (`libraryKey`: a stay's
+  supplier, otherwise the transfer option, activity, then supplier; never a fallback, so a tour's
+  edit never rewrites its operator's text). It updates the row Build reads (`pickRows`: Approved,
+  no language before English, newest), or creates an Approved row on Holiday Type "Generic" when the
+  place has none. Not offered for TBD lines or rows of several places. The edit box is plain text,
+  so a library text with links or bold headings loses them: the panel warns before saving.
+  Apply asks a second time before a library save, naming the place (Peter's Dec 11 review: a
+  change for all future trips needs its own confirmation); Cancel saves nothing.
 
 ### Grouped recommendation picks
 
@@ -576,3 +605,72 @@ swapped in at the Start step lost its template city's rows without getting its o
 - The Build tab leaves them out of the day view and shows only a count. On Day 1 they used to form one
   "place" row of ~200 places that a single Remove deleted: that is how trip `006P100000gIMpvIAG` lost
   its 199 (removed together at 21:54 UTC on Dec 10, six minutes after the Start step).
+
+## New library item from Build (Dec 11 2026, `lib/new-library-item.ts`)
+
+Peter approved after the Dec 11 walkthrough: a builder can add a place the library does not have,
+from the line panel's library list ("Not in the library? Add it"). Derek's concern is duplicates:
+
+- While the name is typed, every city is searched for similar names (two longest meaningful words,
+  then word overlap ≥ 50%, same city first). Each match has **Use this**, which puts the existing
+  record on the row exactly like a library pick.
+- The server refuses an exact name (ignoring case, accents, punctuation) in the same city unless the
+  builder presses **Add anyway** after seeing it.
+- What gets created (existing fields only): stay → Supplier, record type **Lodging**; transfer →
+  Supplier, **Transfer**; tour → Activity with its Supplier (pick one from any city, or a new Supplier
+  of record type **Activity**); lunch / aperitivo / gelato / dinner → Activity with no supplier, tagged
+  with the slot's category in both `sugati__S_WH_Excursion_Categories__c` and `Labels_Tags__c` (plus
+  any extra categories ticked, e.g. City Info). New suppliers get `sugati__S_Supplier_Currency__c` EUR.
+- Supplier kinds capture phone, email, website, address (`sugati__S_Street__c`) and stars; places and
+  tours capture neighborhood, address, phone, website and, for tours, the usual meeting point.
+- Client text, if given, becomes the item's library text (Approved Generic Itinerary Text), so the line
+  and later trips get it.
+- After creating, a priced row includes it (or adds it as a client option); a place row ticks it and
+  saves on Apply.
+
+## Day titles (Dec 11 2026)
+
+Sugati has no day object and no day-title field. A day's title is a line of the (existing, until now
+unused) Supplier Booking record type **Day Summary**: its Itinerary Title is the title. One per day.
+
+- Build: the day header shows the title with **Add day title** / **Edit title**; without one it shows
+  the automatic title (first City Info title, else the city) marked "Automatic". A blank title deletes
+  the line.
+- The line is created first in the day (Order one below the day's lowest), with the day's date and
+  city, Show in Itinerary on and **Hide In Itinerary At A Glance** on. It is not a row in Build, never
+  priced, and not in `IWBBookingWork.BOOKABLE`, so it never becomes a booking task.
+- The app's client preview shows it as the day's heading.
+- **To check by eye after deploy:** how Sugati Journey's day-by-day renders a Day Summary line (it is
+  listed as an item at the top of the day; whether Journey uses it as the day heading is not known).
+  Checked Dec 11: Journey's day cards show "Day N" and the day's service record-type names only, so
+  the title is not on the card. Where it shows inside the day (READ MORE) is still to be seen.
+- Hotel and tour options (Peter's Dec 11 review): each option in a row's **Choices** list has
+  **Open**, which shows that option's details in the panel (photo, map, library details, client
+  text, room type, supplier) and edits it; a banner says which option is shown, with **Back to
+  option 1**.
+- Slots with several picks (lunch, aperitivo, gelato, walk-in dinner; Peter's Dec 11 review): the
+  panel shows the title and client text of the pick the itinerary shows (lowest Order,
+  `clientTextLine`) and says which pick that is. Edits, Refresh and "This trip and the library" act
+  on that line.
+- City info and attractions from the library (Peter's Dec 11 review: Campo de' Fiori is in the
+  library but could not be added). **+ Add line → City info or attraction** opens the panel on the
+  city's library places with Excursion Category City Info, Attraction or Shopping; **Include**
+  creates a **City Info** line with the place and its library text. On an existing City Info line
+  **Use this** swaps the place (and text). City picks has a **Sights & city info** chip for the same
+  list (up to 800 places; Rome has about 400). **Not in the library? Add it** creates an Attraction.
+  City Info lines show as their own row kind (CITY); Free Time and Notes stay notes.
+- At a glance (Peter's Dec 11 review: "where can we see and edit itinerary at a glance"): the panel
+  shows the line's `SB_Itinerary_At_A_Glance__c` as one editable line (for a multi-pick slot, the
+  pick the itinerary shows). Our Apex IWBItineraryGlance writes it automatically and stops managing
+  a line once someone writes their own text; clearing it hands it back (the Apex fills it on that
+  save).
+- **Add photo** (Peter's Dec 11 review). Library photos in the org are Salesforce Files on the
+  library record (a hotel's Supplier, a place's or tour's What to do) with a public
+  ContentDistribution named "Itinerary Image <ContentDocumentId>"; each trip line has copies as
+  Supplier Booking Images (Image Parent Id = the library record), which Build and Journey show.
+  The panel's **+ Add photo** (JPG/PNG/WEBP, 10 MB) asks first ("Future trips with X get it too"),
+  then, as the user (`/api/library-photo/[lineId]`): creates the File on the library record, its
+  ContentDistribution with the library's settings, and a Supplier Booking Image on this line after
+  its existing ones. Not offered for TBD lines. Lines already on other trips keep their photos.
+- Dates: the outline and the day header show the weekday ("Thu 11 Mar", "Thursday 11 March"), and
+  so do the line dates in a row (Peter's Dec 11 review).

@@ -222,6 +222,9 @@ const PLACE_TAG: Partial<Record<RowKind, string>> = {
   dinner: 'Dinner',
 }
 
+/** City guides and attractions (Excursion Categories) for City Info lines. */
+const SIGHT_CATEGORIES = ['City Info', 'Attraction', 'Shopping']
+
 const splitTags = (value: string | null) =>
   (value ?? '')
     .split(/[,;]/)
@@ -319,10 +322,12 @@ async function loadLibraryRaw(client: SalesforceClient, whereToGoId: string, kin
   const places =
     kind === 'tour'
       ? await listExperiences(client, whereToGoId)
-      : await listRecommendations(client, whereToGoId, { tag: PLACE_TAG[kind] })
+      : kind === 'sight'
+        ? await listRecommendations(client, whereToGoId, { categories: SIGHT_CATEGORIES })
+        : await listRecommendations(client, whereToGoId, { tag: PLACE_TAG[kind] })
   return places
     .filter((p) => notTbd(p.name))
-    .slice(0, 300)
+    .slice(0, kind === 'sight' ? 800 : 300)
     .map((p) => ({
       id: p.id,
       name: p.name,

@@ -27,6 +27,13 @@ export interface SummaryLine {
   supplierName: string | null
   /** Journey shows these under Recommendations, not on a day. */
   hideDayByDay?: boolean
+  /** Position within the day (Sugati's Order). */
+  order?: number | null
+  /** The line's activity (What to do), to tell a template's tours from a changed trip's. */
+  activityId?: string | null
+  /** A stay's hotel supplier and client text, to say which neighbourhood it is in. */
+  supplierId?: string | null
+  description?: string | null
 }
 
 export interface SummaryStay {
@@ -148,6 +155,143 @@ export function summaryHtml(overview: TripOverview): string {
   }
   if (overview.lastDay.day !== overview.firstDay.day) parts.push(dayLine(`Day ${overview.lastDay.day}`, overview.lastDay))
   return parts.join('')
+}
+
+// ---------------------------------------------------------------------------------------
+// The template format (Peter, Dec 11 2026): the summary IWB wrote by hand on the Rome Florence
+// Venice template (006P100000d5xVe). The same intro, "Best of A, B and C", one block per stay
+// ("Rome · 3 nights in Trastevere" and up to three highlights), and the "Throughout" block.
+// ---------------------------------------------------------------------------------------
+
+/** The template's own opening, word for word: it is IWB's introduction, not about one trip. */
+export const SUMMARY_INTRO =
+  '<p><b>Real Italy, Expert Travel</b></p><p>Consider this itinerary a first sketch, drawn by people who know Italy street by street. It is ready to be shaped around you: your dates, your pace, your interests and your budget. We plan Italy and only Italy, and every hotel, guide, driver and table in these pages belongs to someone we know by name and have worked with for years. What you receive is the real Italy, curated, without the hustle and bustle of group tours.</p>'
+
+export const SUMMARY_THROUGHOUT = [
+  'Hand-picked hotels, private transfers and first-night dinner reservations in every city',
+  'Our favourite lunch, aperitivo and walk-in dinner spots, day by day',
+  'Your Italy With Bella consultant on call in the app for the whole trip',
+]
+
+const SPACER = '<p><br></p>'
+const RESERVATIONS = new Set(['Dinner Reservation', 'Lunch Reservation'])
+/** Neighbourhoods that read as a landmark: "by the Duomo", not "in Duomo". */
+const LANDMARKS = new Set(['Duomo', 'Pantheon', 'Spanish Steps', 'Colosseo', 'Trevi', 'Rialto'])
+
+/** What the summary needs to know about a stay's hotel to say where it is. */
+export interface HotelPlace {
+  /** The hotel supplier's street address. */
+  address: string | null
+  /** The hotel's client text (its library text names the area: "a former convent in Trastevere"). */
+  description: string | null
+}
+
+/**
+ * Where a hotel is, as one of the city's known neighbourhoods (Activity Neighborhood__c values):
+ * the first one its address names, else the first its description names. Longest names first, so
+ * "Santa Maria Novella" wins over "Santa Maria".
+ */
+export function hotelNeighbourhood(hotel: HotelPlace, neighbourhoods: readonly string[]): string | null {
+  const names = [...new Set(neighbourhoods.map((name) => name.trim()).filter((name) => name.length > 2))].sort((a, b) => b.length - a.length)
+  const find = (text: string | null) => {
+    const plain = decodeEntities((text ?? '').replace(/<[^>]+>/g, ' '))
+    let best: { name: string; at: number } | null = null
+    for (const name of names) {
+      const at = plain.search(new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i'))
+      if (at >= 0 && (!best || at < best.at)) best = { name, at }
+    }
+    return best?.name ?? null
+  }
+  return find(hotel.address) ?? find(hotel.description)
+}
+
+/** "Private Rome Guided Driving Tour (shared)" → "Private Rome Guided Driving Tour". */
+const highlight = (text: string) => clean(text).replace(/\s*\((shared|private)\)\s*/gi, ' ').replace(/\s+/g, ' ').trim()
+
+/**
+ * Up to three highlights for a stay, from its included, client-visible days in order: tours and
+ * experiences first, then reservations, then a free day, then the transfer that leaves the trip's
+ * last stay. Never options 2+, recommendations, notes, or lunch / aperitivo slots.
+ */
+/** The included Accommodation line a stay was read from. */
+export function stayLine(stay: SummaryStay, lines: readonly SummaryLine[]): SummaryLine | null {
+  return includedDayLines(lines).find((line) => kindOf(line.recordTypeName) === 'stay' && line.day === stay.startDay && line.whereToGoName === stay.city) ?? null
+}
+
+export function stayHighlights(stay: SummaryStay, lines: readonly SummaryLine[], isLast: boolean, lastDay: number): string[] {
+  const end = stay.nights !== null ? stay.startDay + stay.nights : lastDay + 1
+  const inStay = includedDayLines(lines)
+    .filter((line) => line.day >= stay.startDay && line.day < end)
+    .sort((a, b) => a.day - b.day || (a.order ?? 0) - (b.order ?? 0) || compareIds(a.id, b.id))
+  const tours = inStay.filter((line) => kindOf(line.recordTypeName) === 'tour').map(label).map(highlight)
+  const meals = inStay
+    .filter((line) => RESERVATIONS.has(line.recordTypeName))
+    .map((line) => {
+      const place = line.activityName || clean(line.title ?? '').replace(/^(dinner|lunch)\s+reservation\s*[—–:-]\s*/i, '')
+      return place ? `${line.recordTypeName.startsWith('Lunch') ? 'Lunch' : 'Dinner'} at ${place}` : ''
+    })
+  const busyDays = new Set(inStay.filter((line) => kindOf(line.recordTypeName) === 'tour').map((line) => line.day))
+  const free: string[] = []
+  for (let day = stay.startDay + 1; day < end; day++) if (!busyDays.has(day)) {
+    free.push(`A free day to explore ${stay.city} at your own pace`)
+    break
+  }
+  const departure: string[] = []
+  if (isLast) {
+    const leaving = includedDayLines(lines)
+      .filter((line) => line.day === lastDay && ['car', 'rail', 'travel'].includes(kindOf(line.recordTypeName)) && line.title?.trim())
+      .map(label)
+    if (leaving[0]) departure.push(leaving[0])
+  }
+  return [...new Set([...tours, ...meals, ...free, ...departure].filter(Boolean))].slice(0, 3)
+}
+
+/** The summary in the template's format. `neighbourhoods` and `hotels` come from Salesforce. */
+export function templateFormatHtml(
+  overview: TripOverview,
+  lines: readonly SummaryLine[],
+  where: { neighbourhood: (stay: SummaryStay) => string | null },
+): string {
+  const cities = overview.stays.map((stay) => stay.city)
+  const unique = [...new Set(cities)]
+  const parts = [
+    SUMMARY_INTRO,
+    SPACER,
+    `<p><b>Best of ${escape(list(unique))}</b></p><p>${[...unique, `${overview.totalDays} days`].map(escape).join(' &middot; ')}</p>`,
+  ]
+  overview.stays.forEach((stay, index) => {
+    const nights = stay.nights ? `${stay.nights} night${stay.nights === 1 ? '' : 's'}` : ''
+    const area = where.neighbourhood(stay)
+    const place = area ? (LANDMARKS.has(area) ? `by the ${area}` : `in ${area}`) : stay.hotel ? `at ${stay.hotel}` : ''
+    const heading = [stay.city, [nights, place].filter(Boolean).join(' ')].filter(Boolean).map(escape).join(' &middot; ')
+    const bullets = stayHighlights(stay, lines, index === overview.stays.length - 1, overview.lastDay.day)
+    parts.push(SPACER, `<p><b>${heading}</b></p>`)
+    if (bullets.length > 0) parts.push(`<ul>${bullets.map((b) => `<li>${escape(b)}</li>`).join('')}</ul>`)
+  })
+  parts.push(SPACER, '<p><b>Throughout</b></p>', `<ul>${SUMMARY_THROUGHOUT.map((b) => `<li>${escape(b)}</li>`).join('')}</ul>`)
+  return parts.join('')
+}
+
+/**
+ * A template's own summary can be used word for word when the trip is that template unchanged:
+ * the same stays (city and nights, in order) and the same included tours and experiences.
+ */
+export interface TripShape {
+  stays: Array<{ city: string; nights: number | null }>
+  tours: string[]
+}
+
+export function tripShape(lines: readonly SummaryLine[]): TripShape | null {
+  const overview = tripOverview(lines, null)
+  if (!overview) return null
+  const tours = includedDayLines(lines)
+    .filter((line) => kindOf(line.recordTypeName) === 'tour' && line.activityId)
+    .map((line) => line.activityId!.slice(0, 15))
+  return { stays: overview.stays.map((stay) => ({ city: stay.city, nights: stay.nights })), tours: [...new Set(tours)].sort() }
+}
+
+export function sameShape(a: TripShape | null, b: TripShape | null): boolean {
+  return Boolean(a && b && a.stays.length > 0 && JSON.stringify(a) === JSON.stringify(b))
 }
 
 // ---------------------------------------------------------------------------------------

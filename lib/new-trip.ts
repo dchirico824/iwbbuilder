@@ -39,7 +39,11 @@ export type NewTripProblem =
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 const SF_ID = /^[a-zA-Z0-9]{15}(?:[a-zA-Z0-9]{3})?$/
 
-/** The first thing wrong with the form, or null. Dates may be left blank (not decided yet). */
+/**
+ * The first thing wrong with the form, or null. Departure and return are required (Peter, Dec 11
+ * 2026): Build lays the days out from the departure date, and a trip without dates gets days but
+ * no dates or nights.
+ */
 export function checkNewTrip(input: NewTripInput): NewTripProblem | null {
   if (!input.contactId && !input.newClient) return 'client'
   if (input.contactId && !SF_ID.test(input.contactId)) return 'client'
@@ -48,8 +52,8 @@ export function checkNewTrip(input: NewTripInput): NewTripProblem | null {
     if (input.newClient.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.newClient.email.trim())) return 'email'
   }
   if (!input.name.trim() || input.name.trim().length > 120) return 'name'
-  if ((input.departureDate && !DATE.test(input.departureDate)) || (input.returnDate && !DATE.test(input.returnDate))) return 'dates'
-  if (input.departureDate && input.returnDate && input.returnDate < input.departureDate) return 'returnBeforeDeparture'
+  if (!DATE.test(input.departureDate ?? '') || !DATE.test(input.returnDate ?? '')) return 'dates'
+  if (input.returnDate < input.departureDate) return 'returnBeforeDeparture'
   if (!Number.isInteger(input.adults) || input.adults < 1 || input.adults > 50) return 'adults'
   if (!Number.isInteger(input.children) || input.children < 0 || input.children > 50) return 'adults'
   if (!SF_ID.test(input.ownerId)) return 'owner'

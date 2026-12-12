@@ -55,6 +55,12 @@ Verified on a throwaway trip with `scripts/verify-phase2a.mjs`: 11/11 stage rule
 
 **Known duplication:** the record-type lead-day ladder (Accommodation 90, Rail 60, Dinner 14…) now exists in both `IWB_New_Booking_Row_Starts_at_Research` and `IWB_Booking_Stage_Due_Date`. The create-time flow is live on real data, so it was left alone rather than refactored to share a formula. Consolidation candidate — if the ladder changes, change both.
 
+### Decision (Peter, Dec 11 2026): due dates are seen and editable
+
+"The due dates should be seen and editable." The flow still sets `Booking_Action_By__c` on every stage change, but the booker can now change the **current step's** date in the drawer; it lasts until the next stage change, when the flow sets the next step's date as before (a typed date does not carry over, so the next step never inherits a wrong date). The app writes the field in exactly one place, `setBookingDueDate()`; every other write still goes through `assertNoDueDateWrite`. The drawer marks a date that differs from the rule's ("Changed by hand (the rule says …)").
+
+**Every step's date** shows beside the booking path: steps reached show the day they were reached (field history), the current step its due date, later steps the date the rule would give if the booking moved there today. Those come from Apex `IWBDueDates` (an invocable action, one call when a drawer opens), which runs the **real flow** inside a savepoint and rolls back, so the dates are never a copy of the formulas. It walks later steps first and then back to the current one, through On Hold, so the "leaving Book" completion checks don't refuse the preview; a hotel with no reservation ref gets a placeholder ref inside the savepoint only. Cost: about 14 queries per step walked (the booking automation), so at most ~6 steps per call, under the 100-query limit. A step whose rule gives no date of its own (e.g. Pay Deposit when the supplier has no payment terms) shows none.
+
 ### Decision (Peter, Dec 8 2026): the sweep runs as specified
 
 Every booking whose service date has passed goes to Booking Complete, **including ones still in Research**. A Research-stage booking whose date passed was never booked, so this records a completion that did not happen — accepted, because all current data is test data. Measured Dec 8 2026 the first run hits **77 bookings**, all in Research, mostly on test trips. They can be changed or ignored.
@@ -129,6 +135,9 @@ Drawer fields (existing Sugati fields, Dec 11 2026): Reservation ref (all lines)
 
 Email the partner from the booking (Sugati template, pre-filled dates) → logged + sets Waiting on Partner automatically. Booking conversations go to **Slack** (already set up on Supplier Booking). Time in Waiting on Partner = partner response metric.
 
+
+**Built Dec 11 2026 (Email partner):** the drawer's **Email partner** button opens the booker's own mail (mailto:, nothing is sent from Salesforce: partner and client email from Salesforce stays restricted to +livetest for now) with the subject "Booking request – <client surname> – <service> – <date>" and a body in Italian or English per the EN | IT switch: service, dates, times, number of travellers, room type, the client text, and the IWB reference (`sugati__O_Reference_Number__c`). It then logs a completed Email Task ("Emailed partner: …") on the line and moves the line to **Waiting on Partner**; field history keeps the stage it came from, so Resume works. Built in `lib/partner-email.ts` (tested). The Sugati template email and the time-in-Waiting metric are not built.
+
 ## G. Red flags
 
 Today: long text `Contact.Red_Flags__c` + Google sheet. Target: multi-select picklist + optional comment, on trip **and** traveler. Icons on relevant bookings. Daily report: departing in 7 days + red flags. Values (draft): high maintenance, nervous traveler, first timer, mobility/accessibility, large group, neurodiverse, booked own components.
@@ -136,6 +145,9 @@ Today: long text `Contact.Red_Flags__c` + Google sheet. Target: multi-select pic
 ## H. Cancellation
 
 One event: Cancelled → cancellation task to booking owner; booker enters supplier refund; trip builder enters client refund (`sugati__SB_Cancellation_Amt__c`). Whole trip: one action → all bookings Cancelled + task per owner.
+
+
+**Built Dec 11 2026.** One line: the drawer's **Cancel booking…** asks for the supplier cancellation charge (`sugati__SB_Cancellation_Amt__c`, typed "120" or "120,50") and a reason, then saves status **Cancelled** (`sugati__SB_Booking_Status__c`), the amount and a `Cancelled: <date> <reason>` line in the note in one save (the stage is left as it was). Whole trip: **Cancel whole trip…** on the Bookings tab (liaison and owners) cancels every open line with the reason (the oldest note text is trimmed if a note is full). In Salesforce (Apex `IWBBookingCancel`, after-update trigger `IWBBookingCancelTrigger`): one **Client refund** Task per trip for the trip owner listing each cancelled line with its charge and reason, and one **Supplier cancellation** Task per booker holding cancelled lines (other than the person who cancelled). Cancelled lines leave My tasks, All tasks, the team load and reassigning. The client refund amount and Sugati's own cancellation totals are not touched.
 
 ## I. Checklist changes
 
@@ -149,6 +161,14 @@ Ad hoc tasks related to a Supplier or nothing (vetting, partner updates). Suppli
 **Built Dec 11 2026 (Peter: "allow users to add new tasks"):** **Add task** on My tasks, in the booking drawer and on a trip's Bookings tab. A task is a standard Salesforce **Task** (no new fields): Subject (title), OwnerId (who it's for: any active IWB user, default me), ActivityDate (due), Description (notes), WhatId (related to the trip, one booking line, or nothing), Status Not Started. My tasks lists the person's open Tasks (All tasks: everyone's) in the same due buckets as the booking queue, with a "Task" badge; clicking one opens a panel to edit it, **Mark complete** (Status Completed) or **Reopen**. The drawer lists open Tasks on that line; the Bookings tab lists open Tasks on the trip and on any of its lines. Each list is one query (plus one for the trips of line tasks), loaded with the page or when the drawer opens, to stay inside the 50-subrequest limit. Code: `lib/tasks.ts`, `lib/salesforce/tasks.ts`, `app/task-actions.ts`, `components/tasks.tsx`.
 
 **One list (Dec 11 2026, agreed with Peter):** My tasks is one list. Each booking line shows its open Tasks (WhatId = the line) nested beneath it, and each Task's open subtasks collapsed to a count ("▸ 2 subtasks", expanded on click). A line sits in the due bucket of the earliest due date among the line and its tasks, so an overdue task on a later line surfaces. A task of mine on a line that is not mine shows that line dimmed ("Not your booking"). Tasks on a trip, on nothing, or on anything else go in **Other tasks** after the lines, soonest first, with the trip name. The chips and stat cards count lines and tasks (Waiting and Research are line-only); the owner and trip filters apply to both. One extra query, only when needed, for the dimmed lines. Grouping in `lib/combined-work.ts` (tested).
+
+**By trip (Dec 11 2026, Peter: task lists per client project, in categories as in Asana):** My tasks and All tasks have a **By due date | By trip** switch (remembered per browser). By trip shows one card per client trip (client = the trip's Account, trip name, travel dates, booker, open count), soonest departure first: the trip's own tasks at the top, then its booking lines in categories **Lodging, Car services, Trains, Restaurants, Tours & experiences, Flights & ferries, Other** (from the line's component type, `lib/by-trip.ts`), each line keeping its nested tasks. Tasks with no trip come last. The chips, owner and trip filters apply as in By due date. One extra query (trip facts, in parallel with the travellers). The trip's Bookings tab uses the same categories.
+
+**Clearer layout (Dec 11 2026, Peter):** every row shows the subject in bold, the client (the trip's Account) in small capitals above it, and "For: <person>" (lines: the booker; tasks: the owner, highlighted on All tasks). The booking drawer and the task card start with the client and travel dates, the subject in bold, and "For: <person>".
+
+**Preview, Expand, Where to find more (Dec 11 2026, Peter):** the drawer and the task card link to the trip's **Preview** in a new tab, for side-by-side review. **Expand** turns the drawer into a large centred panel (900px, dimmed page, Esc or the backdrop goes back) and widens the task card; the choice is remembered per browser. The drawer's **Where to find more** links to the supplier and the booking in Salesforce, the supplier's website, the library entry (`sugati__Activity__c`), the trip Preview and the client's digital itinerary, and lists what is **Missing** (no supplier email or phone; no reservation ref on a hotel from Confirm; travellers without a date of birth; no meeting point on a tour). `lib/find-more.ts`.
+
+**Pause labels and folded tasks (Dec 11 2026, Peter):** a paused line shows a coloured label with a pause icon (amber "On Hold" / "Waiting on …", purple "Modify", with "from <step>") in My tasks, the drawer header and the Bookings tab, instead of the faint "‖". Tasks under a line are folded by default behind "▸ N tasks" (red with "N overdue" when one is overdue); a click opens them, and "Expand all tasks / Collapse all tasks" sits by the chips. Both views. (On the Bookings tab tasks are listed below the table, not under each line.)
 
 **Subtasks (Dec 11 2026; new field approved by Peter: "Under a line or another task"):** a task under a booking line is a Task with WhatId = the line (above). A task can also have its own subtasks, one level deep, Asana style. New field **`Activity.IWB_Parent_Task_Id__c`** (label "Parent Task", Text 18): a custom lookup on Activity cannot point to Task, so it holds the parent's Id as text. In the task panel: the subtask list with tick-to-complete and **+ Add subtask** (same related-to as the parent; for the parent's owner by default). My tasks shows "N subtasks" on a parent and "↳ parent title" on a subtask. Rules in Salesforce (Apex `IWBTaskRules`, trigger `IWBTaskRulesTrigger`, before insert/update): a parent cannot be completed while a subtask is open; a subtask cannot have subtasks and a parent cannot become a subtask; the parent must exist; the Id is stored as 18 characters. FLS in `IWB_Team_App_Access`.
 
@@ -220,6 +240,10 @@ lost — if they ever need different leads, Rail needs splitting or a field to d
 | `Experience_Book_By_Days` | 2 | Days after Contract Signed by which an experience must be booked |
 | `Status_Amber_Days` | 3 | A due date this close shows amber; past due shows red |
 | `Lane_Fallback_Booker` | `marianne@italywithbella.com` | Assigned when no lane matches |
+
+### Supplier payments (Dec 11 2026, new fields approved by Peter)
+
+No Sugati field or object records a supplier payment (Payment Log is client card payments; Supplier Payment Due Date is a formula), so two Date fields on Supplier Booking: **`IWB_Deposit_Paid_On__c`** ("Deposit Paid On") and **`IWB_Balance_Paid_On__c`** ("Balance Paid On"), FLS in `IWB_Team_App_Access`. The drawer shows "Deposit paid to supplier" and "Balance paid to supplier" ticks from Pay Deposit onward (or on a line paused from there): ticking fills in today, the date can be changed, unticking clears it. The Payment_Due alert now treats a line as paid when Balance Paid On has a date (Sugati's due date is the final payment's), replacing the old guess "Confirm or later = paid".
 
 ### Red flags — `IWB_Deadline_Alert__mdt`
 

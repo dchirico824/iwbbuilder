@@ -13,6 +13,10 @@ import { cantBookYet } from '@/lib/salesforce/booking-types'
 import { loadBookerOptions } from '@/lib/salesforce/bookings'
 import { ReassignLine, ReassignWholeTrip } from '@/components/reassign'
 import { RelatedTasks } from '@/components/tasks'
+import { CancelTrip } from '@/components/cancel-trip'
+import { CATEGORY_ORDER, categoryOf } from '@/lib/by-trip'
+import { PauseLabel } from '@/components/pause-label'
+import { pauseTone } from '@/lib/my-work'
 
 export const dynamic = 'force-dynamic'
 
@@ -28,6 +32,7 @@ interface Row {
   Booking_Assignee__c: string | null
   sugati__SB_Supplier__c: string | null
   sugati__SB_Supplier__r: { Name?: string } | null
+  sugati__SB_Booking_Status__c: string | null
 }
 
 /**
@@ -45,7 +50,7 @@ export default async function TripBookingsPage({ params }: { params: Promise<{ i
     client.soql<Row>(
       `SELECT Id, Name, Task_Title__c, Booking_Stage__c, Booking_Action_By__c,
               sugati__SB_Component_Name__c, sugati__SB_Day__c, Needs_Research__c,
-              Booking_Assignee__c, sugati__SB_Supplier__c, sugati__SB_Supplier__r.Name
+              Booking_Assignee__c, sugati__SB_Supplier__c, sugati__SB_Supplier__r.Name, sugati__SB_Booking_Status__c
        FROM sugati__Supplier_Booking__c
        WHERE sugati__SB_Opportunity__c = ${soqlString(id)}
          AND Booking_Stage__c != null
@@ -90,6 +95,14 @@ export default async function TripBookingsPage({ params }: { params: Promise<{ i
       <div className="iwb-card overflow-x-auto">
         <h2 className="mb-4 font-display text-xl text-iwb-green">{t.bookings.title}</h2>
         {reassignOptions && <ReassignWholeTrip tripId={id} options={reassignOptions} />}
+        {session.can.reassign && (
+          <div className="mb-4">
+            <CancelTrip
+              tripId={id}
+              openLines={rows.filter((row) => row.Booking_Stage__c !== 'Booking Complete' && row.sugati__SB_Booking_Status__c !== 'Cancelled').length}
+            />
+          </div>
+        )}
       <table className="w-full border-collapse text-sm">
         <thead>
           <tr className="border-b border-iwb-sand text-left text-xs uppercase tracking-wide text-iwb-charcoal/70">
@@ -100,8 +113,18 @@ export default async function TripBookingsPage({ params }: { params: Promise<{ i
             <th className="py-2 font-medium">{t.bookings.research}</th>
           </tr>
         </thead>
-        <tbody>
-          {rows.map((row) => {
+        {/* Grouped by category, as the team groups bookings (Lodging, Car services, Trains…). */}
+        {CATEGORY_ORDER.map((category) => {
+          const inCategory = rows.filter((row) => categoryOf(row.sugati__SB_Component_Name__c) === category)
+          if (inCategory.length === 0) return null
+          return (
+        <tbody key={category}>
+          <tr>
+            <th colSpan={5} className="pb-1 pt-4 text-left text-xs font-semibold uppercase tracking-wider text-iwb-green">
+              {t.work.categories[category]} · {inCategory.length}
+            </th>
+          </tr>
+          {inCategory.map((row) => {
             const rowFlags = flagsByBooking.get(row.Id) ?? []
             return (
               <tr key={row.Id} className="border-b border-iwb-sand/60 align-top">
@@ -121,7 +144,12 @@ export default async function TripBookingsPage({ params }: { params: Promise<{ i
                   )}
                   <TravelerFlagRow flags={flagsForLine(travelerFlags, row.sugati__SB_Component_Name__c)} className="ml-2 align-middle" />
                 </td>
-                <td className="py-2 pr-3 text-iwb-charcoal/80">{row.Booking_Stage__c}</td>
+                <td className="py-2 pr-3 text-iwb-charcoal/80">
+                  {pauseTone(row.Booking_Stage__c) ? <PauseLabel stage={row.Booking_Stage__c} /> : row.Booking_Stage__c}
+                  {row.sugati__SB_Booking_Status__c === 'Cancelled' && (
+                    <span className="ml-2 rounded-full bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700">{t.booking.cancel.cancelled}</span>
+                  )}
+                </td>
                 <td className={`py-2 pr-3 ${STATUS_CLASS[statusColour(row.Booking_Action_By__c, config.statusAmberDays)]}`}>
                   {row.Booking_Action_By__c ?? t.booking.noDueDate}
                 </td>
@@ -151,6 +179,8 @@ export default async function TripBookingsPage({ params }: { params: Promise<{ i
             )
           })}
         </tbody>
+          )
+        })}
       </table>
       </div>
       <div className="iwb-card mt-6">

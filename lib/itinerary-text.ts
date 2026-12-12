@@ -11,11 +11,14 @@
  * - a stay (Accommodation): its supplier's text;
  * - otherwise the Transfer Option's text, then the activity's, then the supplier's.
  *
- * The trip-wide refresh only touches stays and tours. Measured on the Dec 10 test trip, the
- * library texts for trains, transfers and the generic lunch / aperitivo slots are generic
- * ("Trenitalia operates…") while the template text is about this trip ("Frecciarossa: Roma
- * Termini → Firenze"), so refreshing those would make the itinerary worse. Any line can still be
- * refreshed on its own from its details card.
+ * The trip-wide refresh, and the Start step, use the library text for stays, tours and the city
+ * lines (City Info, Free Time, Notes with a library place). Peter's review (Dec 11 2026): template
+ * "Welcome to Rome" lines carried an old aperitivo paragraph the library text no longer has, and
+ * builders should not have to refresh each line. Measured on the Dec 10 test trip, the library
+ * texts for trains, transfers and the generic lunch / aperitivo slots are generic ("Trenitalia
+ * operates…") while the template text is about this trip ("Frecciarossa: Roma Termini →
+ * Firenze"), so those keep the template's text. Any line can still be refreshed on its own from
+ * its details card.
  */
 
 import { kindOf } from './day-view'
@@ -55,6 +58,8 @@ export function candidateKeys(line: TextSource): LibraryKey[] {
 
 /** One Itinerary Text row, as read from Salesforce. */
 export interface LibraryTextRow {
+  /** The record Id, when read for an update ("update the library too"). */
+  id?: string
   supplierId: string | null
   activityId: string | null
   transferOptionId: string | null
@@ -71,10 +76,10 @@ export type LibraryTexts = Map<string, string>
 const keyOf = (field: LibraryField, id: string) => `${field}:${id.slice(0, 15)}`
 
 /**
- * The text per place: Approved, English or no language, not a variant, not blank. If a place has
+ * The row per place: Approved, English or no language, not a variant, not blank. If a place has
  * two, the one with no language wins (IWB's), then the newest.
  */
-export function pickTexts(rows: readonly LibraryTextRow[]): LibraryTexts {
+export function pickRows(rows: readonly LibraryTextRow[]): Map<string, LibraryTextRow> {
   const best = new Map<string, LibraryTextRow>()
   const rank = (row: LibraryTextRow) => (row.language ? 1 : 0)
   for (const row of rows) {
@@ -88,7 +93,27 @@ export function pickTexts(rows: readonly LibraryTextRow[]): LibraryTexts {
       best.set(key, row)
     }
   }
-  return new Map([...best].map(([key, row]) => [key, row.message!.trim()]))
+  return best
+}
+
+/** The text per place (see pickRows for which row wins). */
+export function pickTexts(rows: readonly LibraryTextRow[]): LibraryTexts {
+  return new Map([...pickRows(rows)].map(([key, row]) => [key, row.message!.trim()]))
+}
+
+/**
+ * "Update the library too" (meeting notes, Dec 11 2026): the place whose library text a line's
+ * edit goes to is the line's own place (libraryKey), never a fallback, so a tour's edit never
+ * rewrites its operator's text. Returns the row to update (the one Build reads), or null when
+ * the place has no text yet and a new row is needed.
+ */
+export function libraryRowToUpdate(key: LibraryKey, rows: readonly LibraryTextRow[]): LibraryTextRow | null {
+  return pickRows(rows).get(keyOf(key.field, key.id)) ?? null
+}
+
+/** Formatting the plain-text box cannot keep (links, bold, headings, lists). */
+export function hasRichFormatting(html: string | null | undefined): boolean {
+  return /<(a\s|strong|b>|b\s|h[1-6]|ul|ol|li|em>|i>)/i.test(html ?? '')
 }
 
 export function libraryTextFor(line: TextSource, texts: LibraryTexts): string | null {
@@ -99,10 +124,13 @@ export function libraryTextFor(line: TextSource, texts: LibraryTexts): string | 
   return null
 }
 
-/** Stays and tours: the lines the trip-wide refresh touches (see the file comment). */
+/** Record types whose library text is a place guide, not a generic slot text. */
+const CITY_TEXT_RECORD_TYPES = new Set(['City Info', 'Free Time', 'Notes'])
+
+/** Stays, tours and city lines: the lines the trip-wide refresh touches (see the file comment). */
 export function inTripRefresh(line: TextSource): boolean {
   const kind = kindOf(line.recordTypeName)
-  return kind === 'stay' || kind === 'tour'
+  return kind === 'stay' || kind === 'tour' || CITY_TEXT_RECORD_TYPES.has(line.recordTypeName)
 }
 
 /** Sugati's trigger can set the text in the same save as the insert: allow a minute. */
@@ -159,15 +187,16 @@ export function planRefresh(
 }
 
 /**
- * Template lines for the Start step with each hotel's library text in place of the template's
- * (older) description. Other lines keep the template's wording, which is about this trip.
+ * Template lines for the Start step with the library text in place of the template's (older)
+ * description, for the lines the trip-wide refresh covers (inTripRefresh). Other lines keep the
+ * template's wording, which is about this trip.
  */
-export function withHotelTexts<T extends TextSource & { itineraryDescription: string | null }>(
+export function withLibraryTexts<T extends TextSource & { itineraryDescription: string | null }>(
   lines: readonly T[],
   texts: LibraryTexts,
 ): T[] {
   return lines.map((line) => {
-    if (kindOf(line.recordTypeName) !== 'stay') return line
+    if (!inTripRefresh(line)) return line
     const text = libraryTextFor(line, texts)
     return text ? { ...line, itineraryDescription: text } : line
   })

@@ -49,6 +49,37 @@ export function withModifyLine(note: string | null, date: string, whatChanged: s
   return text ? withLine(note, `${MODIFY_MARKER} ${date} ${text}`) : null
 }
 
+/** The line IWBBookingCancel quotes as the reason. */
+export const CANCEL_MARKER = 'Cancelled:'
+
+/** The note with "Cancelled: <date> <reason>" added, or null when it would not fit. */
+export function withCancelLine(note: string | null, date: string, reason: string): string | null {
+  return withLine(note, `${CANCEL_MARKER} ${date} ${reason.replace(/\s+/g, ' ').trim()}`)
+}
+
+/**
+ * The same, but always fits: for a whole-trip cancellation (no one to ask), the oldest part of a
+ * full note is dropped so the cancellation line is kept.
+ */
+export function withCancelLineForced(note: string | null, date: string, reason: string): string {
+  const line = `${CANCEL_MARKER} ${date} ${reason.replace(/\s+/g, ' ').trim()}`.trim().slice(0, NOTE_MAX)
+  const fits = withLine(note, line)
+  if (fits !== null) return fits
+  const room = NOTE_MAX - line.length - 2
+  const kept = room > 0 ? (note ?? '').trim().slice(-room) : ''
+  return kept ? `…${kept}\n${line}`.slice(-NOTE_MAX) : line
+}
+
+/** A cancellation amount typed by a booker ("120", "120,50", "€ 1.050,00") → a number, or null. */
+export function parseAmount(text: string): number | null | 'bad' {
+  const clean = text.replace(/[€$£\s]/g, '')
+  if (!clean) return null
+  // A comma as the decimal mark (Italian), with or without dots for thousands.
+  const normal = /,\d{1,2}$/.test(clean) ? clean.replace(/\./g, '').replace(',', '.') : clean.replace(/,/g, '')
+  const value = Number(normal)
+  return Number.isFinite(value) && value >= 0 ? Math.round(value * 100) / 100 : 'bad'
+}
+
 /** A line added under the note (Salesforce keeps the 255-character text field on one line). */
 function withLine(note: string | null, line: string): string | null {
   const next = note?.trim() ? `${note.trim()}\n${line.trim()}` : line.trim()

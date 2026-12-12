@@ -39,7 +39,7 @@ function line(type: string, extra: Partial<DayLine> = {}): DayLine {
 describe('kindOf', () => {
   it('maps Sugati record types to row kinds', () => {
     expect(['Accommodation', 'Private Road Transfer', 'Excursion', 'Lunch Options', 'Aperitivo Time', 'Recommendation', 'Walk In Dinner Options', 'Rail', 'Ferry', 'Check Out', 'City Info'].map(kindOf)).toEqual([
-      'stay', 'car', 'tour', 'lunch', 'drinks', 'gelato', 'dinner', 'rail', 'travel', 'note', 'note',
+      'stay', 'car', 'tour', 'lunch', 'drinks', 'gelato', 'dinner', 'rail', 'travel', 'note', 'sight',
     ])
   })
 })
@@ -186,5 +186,40 @@ describe('saved order wins over a missing date', () => {
       { glutenFree: false },
     )
     expect(rows.map((r) => r.kind)).toEqual(['tour', 'stay', 'dinner'])
+  })
+})
+describe('day titles (Day Summary line)', () => {
+  it('a Day Summary line titles the day and is not a row', () => {
+    const lines = [
+      line('Accommodation', { day: 1, whereToGoName: 'Rome' }),
+      line('Day Summary', { day: 1, title: 'Arrive in Rome' }),
+    ]
+    expect(buildRows(lines.filter((l) => l.day === 1), { glutenFree: false }).map((row) => row.recordTypeName)).toEqual(['Accommodation'])
+    const day = buildOutline(lines, null, { glutenFree: false }).flatMap((group) => group.days)[0]
+    expect(day).toMatchObject({ title: 'Arrive in Rome', customTitle: 'Arrive in Rome', lineCount: 1 })
+  })
+
+  it('without one, the day keeps its automatic title', () => {
+    const day = buildOutline([line('Excursion', { day: 1 })], null, { glutenFree: false }).flatMap((group) => group.days)[0]
+    expect(day.customTitle).toBeNull()
+    expect(day.titleLineId).toBeNull()
+  })
+})
+
+describe('weekdayDate', () => {
+  it('adds the weekday, short for the outline and long for the header', async () => {
+    const { weekdayDate } = await import('./day-view')
+    expect(weekdayDate('2027-03-11', 'en')).toBe('Thu 11 Mar')
+    expect(weekdayDate('2027-03-11', 'en', 'long')).toBe('Thursday 11 March')
+    expect(weekdayDate('2027-03-11', 'it')).toMatch(/^gio/)
+  })
+})
+
+describe('clientTextLine', () => {
+  it('is the pick the itinerary shows: lowest Order, then oldest', async () => {
+    const { clientTextLine } = await import('./day-view')
+    expect(clientTextLine([{ id: 'a2', order: 81 }, { id: 'a1', order: 80 }])?.id).toBe('a1')
+    expect(clientTextLine([{ id: 'b', order: null }, { id: 'a', order: null }])?.id).toBe('a')
+    expect(clientTextLine([])).toBeNull()
   })
 })

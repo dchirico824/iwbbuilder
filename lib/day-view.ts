@@ -12,7 +12,7 @@
 
 import { decodeEntities } from './html-text'
 import { deriveSegments, type LayoutLine } from './build-layout'
-import type { LineTransport } from './line-transport'
+import { missingEnds, needsFromTo, type LineTransport, type MissingEnd } from './line-transport'
 
 export interface DayLine extends LayoutLine {
   recordTypeId: string
@@ -24,6 +24,8 @@ export interface DayLine extends LayoutLine {
   activityTags: string | null
   title: string | null
   description: string | null
+  /** The line in the itinerary's At a glance table (sugati__SB_Itinerary_At_A_Glance__c, HTML). */
+  atAGlance?: string | null
   bookingNote: string | null
   /** From time "HH:MM" (sugati__S_SB_From_Time__c): a train's preferred departure. */
   fromTime: string | null
@@ -65,7 +67,7 @@ export interface DayLine extends LayoutLine {
   hideDayByDay?: boolean
 }
 
-export type RowKind = 'stay' | 'car' | 'tour' | 'lunch' | 'drinks' | 'gelato' | 'dinner' | 'rail' | 'travel' | 'note'
+export type RowKind = 'stay' | 'car' | 'tour' | 'lunch' | 'drinks' | 'gelato' | 'dinner' | 'rail' | 'travel' | 'sight' | 'note'
 
 export const PRICED_KINDS: readonly RowKind[] = ['stay', 'car', 'tour']
 export const PLACE_KINDS: readonly RowKind[] = ['lunch', 'drinks', 'gelato', 'dinner']
@@ -89,6 +91,8 @@ const KIND_BY_RECORD_TYPE: Record<string, RowKind> = {
   Ferry: 'travel',
   'Dom Flights': 'travel',
   'Int Flight': 'travel',
+  // City guides and attractions from the library (Peter's Dec 11 review): one line each, like notes.
+  'City Info': 'sight',
 }
 
 /** The Supplier Booking record type each "+ Add line" choice creates. */
@@ -102,7 +106,22 @@ export const RECORD_TYPE_FOR_KIND: Record<RowKind, string> = {
   dinner: 'Walk In Dinner Options',
   rail: 'Rail',
   travel: 'Ferry',
+  sight: 'City Info',
   note: 'Free Time',
+}
+
+/**
+ * Day titles (meeting notes, Dec 11 2026): one "Day Summary" line per day, its Itinerary Title the
+ * day's title ("Arrive in Rome", "Florence at your pace"). The record type exists in the org
+ * (unused until now); Sugati has no day object or day-title field. It is first in the day and is
+ * not a row of its own in Build.
+ */
+export const DAY_TITLE_RECORD_TYPE = 'Day Summary'
+export const isDayTitle = (line: { recordTypeName: string }) => line.recordTypeName === DAY_TITLE_RECORD_TYPE
+
+/** The day's own title line, if it has one with a title. */
+export function dayTitleLine<T extends { recordTypeName: string; title?: string | null }>(dayLines: readonly T[]): T | null {
+  return dayLines.find((line) => isDayTitle(line)) ?? null
 }
 
 export function kindOf(recordTypeName: string): RowKind {
@@ -214,6 +233,7 @@ export function buildRows(dayLines: readonly DayLine[], context: DayContext): Ro
   const position = positionIn(dayDate)
 
   for (const line of [...dayLines].sort(position)) {
+    if (isDayTitle(line)) continue
     const kind = kindOf(line.recordTypeName)
     if (PRICED_KINDS.includes(kind)) {
       const key = line.choiceId ?? line.id
@@ -230,7 +250,7 @@ export function buildRows(dayLines: readonly DayLine[], context: DayContext): Ro
         alternatives: [],
         lines: [line],
         label: lineLabel(line),
-        status: kind === 'note' ? { kind: 'note' } : line.needsResearch ? { kind: 'research' } : { kind: 'note' },
+        status: kind === 'note' || kind === 'sight' ? { kind: 'note' } : line.needsResearch ? { kind: 'research' } : { kind: 'note' },
         first: line,
       })
     }
@@ -277,13 +297,22 @@ export function buildRows(dayLines: readonly DayLine[], context: DayContext): Ro
 }
 
 export function rowNeedsAttention(row: Row): boolean {
-  return row.status.kind === 'tbd' || row.status.kind === 'needsGlutenFree'
+  return row.status.kind === 'tbd' || row.status.kind === 'needsGlutenFree' || rowMissingEnds(row) !== null
+}
+
+/** A train, transfer or ferry row with no From or To: see missingEnds. */
+export function rowMissingEnds(row: Row): MissingEnd | null {
+  const line = row.included ?? row.lines[0]
+  return line && needsFromTo(line.recordTypeName) ? missingEnds(line.transport) : null
 }
 
 export interface DaySummary {
   day: number
   date: string | null
   title: string
+  /** The builder's own day title (the day's Day Summary line), or null. */
+  customTitle: string | null
+  titleLineId: string | null
   whereToGoId: string | null
   cityName: string | null
   lineCount: number
@@ -324,6 +353,7 @@ export function buildOutline(
     // city's arrival day, so it belongs to the city being arrived in).
     let city = null as (typeof segments)[number] | null
     for (const candidate of segments) if (candidate.startDay <= day) city = candidate
+    const own = dayTitleLine(dayLines)
     const info = [...dayLines].sort(byPosition).find((line) => line.recordTypeName === 'City Info' && line.title)
     const date = dayLines.find((line) => line.fromDate)?.fromDate ?? (departureDate ? addDays(departureDate, day - 1) : null)
     const summary: DaySummary = {
@@ -332,13 +362,16 @@ export function buildOutline(
       // Before the first stay there is no city: fall back to the day's first non-place line
       // (the international flight), not the recommendation pool parked there.
       title:
+        (own?.title?.trim() ? decodeEntities(own.title.trim()) : null) ??
         info?.title ??
         city?.whereToGoName ??
         [...dayLines].sort(byPosition).filter((line) => !PLACE_KINDS.includes(kindOf(line.recordTypeName))).map(lineLabel)[0] ??
         '',
       whereToGoId: city?.whereToGoId ?? null,
       cityName: city?.whereToGoName ?? null,
-      lineCount: dayLines.length,
+      customTitle: own?.title?.trim() ? decodeEntities(own.title.trim()) : null,
+      titleLineId: own?.id ?? null,
+      lineCount: dayLines.filter((line) => !isDayTitle(line)).length,
       needsAttention: buildRows(dayLines, context).some(rowNeedsAttention),
     }
     const last = groups[groups.length - 1]
@@ -379,4 +412,31 @@ export function inOrder<T extends { key: string }>(rows: readonly T[], keys: rea
   if (!keys) return [...rows]
   const rank = new Map(keys.map((key, index) => [key, index]))
   return [...rows].sort((a, b) => (rank.get(a.key) ?? keys.length) - (rank.get(b.key) ?? keys.length))
+}
+/**
+ * A day's date with its weekday (Peter's Dec 11 review: "put the days of the week somewhere"):
+ * 'short' = "Thu 12 Mar" for the outline, 'long' = "Thursday 12 March" for the day header.
+ */
+export function weekdayDate(iso: string, locale: 'en' | 'it', style: 'short' | 'long' = 'short'): string {
+  const date = new Date(`${iso.slice(0, 10)}T12:00:00Z`)
+  if (Number.isNaN(date.getTime())) return iso
+  return date.toLocaleDateString(locale === 'it' ? 'it-IT' : 'en-GB', {
+    weekday: style,
+    day: 'numeric',
+    month: style,
+    timeZone: 'UTC',
+  })
+}
+
+/**
+ * The line of a multi-pick slot (several lunch / aperitivo places on one day) whose client text
+ * the itinerary shows: Journey shows the option with the lowest Order, so the panel edits that
+ * line's title and text.
+ */
+export function clientTextLine<T extends { id: string; order?: number | null }>(lines: readonly T[]): T | null {
+  return (
+    [...lines].sort(
+      (a, b) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER) || compareIds(a.id, b.id),
+    )[0] ?? null
+  )
 }

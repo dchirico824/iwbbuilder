@@ -314,12 +314,13 @@ describe.skipIf(!RUN)('salesforce integration', () => {
     }
   }, 120_000)
 
-  it('derives payment-paid from the stage, since no paid field exists', async () => {
+  it('reads payment-paid from Balance Paid On (Dec 11 2026), not the stage', async () => {
     const bookings = await getFlaggableBookings(client, '006P100000cphcwIAA')
-    const paidStages = new Set(['Confirm', 'Final Details', 'Booking Complete'])
-    for (const booking of bookings) {
-      expect(booking.paymentPaid).toBe(booking.stage !== null && paidStages.has(booking.stage))
-    }
+    const rows = await client.soql<{ Id: string; IWB_Balance_Paid_On__c: string | null }>(
+      `SELECT Id, IWB_Balance_Paid_On__c FROM sugati__Supplier_Booking__c WHERE sugati__SB_Opportunity__c = '006P100000cphcwIAA'`,
+    )
+    const paid = new Map(rows.map((r) => [r.Id, Boolean(r.IWB_Balance_Paid_On__c)]))
+    for (const booking of bookings) expect(booking.paymentPaid).toBe(paid.get(booking.id))
   }, 120_000)
 
   it('lists library places for a city', async () => {

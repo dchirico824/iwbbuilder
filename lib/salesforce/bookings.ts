@@ -97,6 +97,7 @@ export async function listMyWork(
      WHERE Booking_Assignee__c = ${soqlString(userId)}
        AND Booking_Stage__c != null
        AND Booking_Stage__c != 'Booking Complete'
+       AND sugati__SB_Booking_Status__c != 'Cancelled'
      ORDER BY Booking_Action_By__c NULLS LAST, sugati__SB_From_Date__c NULLS LAST`,
   )
   return withPausedFrom(client, rows.map(toSummary))
@@ -115,6 +116,7 @@ export async function listAllWork(client: SalesforceClient): Promise<BookingSumm
      WHERE Booking_Assignee__c != null
        AND Booking_Stage__c != null
        AND Booking_Stage__c != 'Booking Complete'
+       AND sugati__SB_Booking_Status__c != 'Cancelled'
      ORDER BY Booking_Action_By__c NULLS LAST, sugati__SB_From_Date__c NULLS LAST`,
   )
   return withPausedFrom(client, rows.map(toSummary))
@@ -158,7 +160,13 @@ const DETAIL_FIELDS = `${SUMMARY_FIELDS}, Booking_Note__c, Supplier_Contact_Deta
             sugati__SB_Supplier__r.sugati__S_Email__c, sugati__SB_Supplier__r.sugati__S_Phone__c,
             sugati__SB_Supplier__r.sugati__S_Mobile__c,
             sugati__SB_Pickup_Point__c, sugati__SB_Phone_No__c,
-            sugati__SB_What_to_do__r.Meeting_Point__c, sugati__SB_What_to_do__r.Guide_Partner_Contact__c`
+            sugati__SB_What_to_do__r.Meeting_Point__c, sugati__SB_What_to_do__r.Guide_Partner_Contact__c,
+            sugati__SB_Room_Type__c, sugati__SB_From_Time__c, sugati__SB_To_Time__c,
+            sugati__SB_Opportunity__r.sugati__O_Pax__c, sugati__SB_Opportunity__r.sugati__O_Reference_Number__c,
+            sugati__SB_Booking_Status__c, sugati__SB_Cancellation_Amt__c,
+            IWB_Deposit_Paid_On__c, IWB_Balance_Paid_On__c,
+            sugati__SB_Supplier__c, sugati__SB_Supplier__r.sugati__S_Website__c,
+            sugati__SB_What_to_do__c, sugati__SB_What_to_do__r.Name`
 
 export async function getBookingDetail(
   client: SalesforceClient,
@@ -234,6 +242,19 @@ function toDetail(row: Record<string, unknown>, ruleFor: Map<string, string | nu
     tourContactPhone: (row.sugati__SB_Phone_No__c as string) ?? null,
     libraryMeetingPoint: place?.Meeting_Point__c ?? null,
     libraryGuideContact: place?.Guide_Partner_Contact__c ?? null,
+    roomType: (row.sugati__SB_Room_Type__c as string) ?? null,
+    fromTime: (row.sugati__SB_From_Time__c as string) ?? null,
+    toTime: (row.sugati__SB_To_Time__c as string) ?? null,
+    tripPax: ((row['sugati__SB_Opportunity__r'] as Record<string, unknown> | null)?.sugati__O_Pax__c as number) ?? null,
+    tripReference: ((row['sugati__SB_Opportunity__r'] as Record<string, unknown> | null)?.sugati__O_Reference_Number__c as string) ?? null,
+    bookingStatus: (row.sugati__SB_Booking_Status__c as string) ?? null,
+    cancellationAmount: (row.sugati__SB_Cancellation_Amt__c as number) ?? null,
+    depositPaidOn: (row.IWB_Deposit_Paid_On__c as string) ?? null,
+    balancePaidOn: (row.IWB_Balance_Paid_On__c as string) ?? null,
+    supplierId: (row.sugati__SB_Supplier__c as string) ?? null,
+    supplierWebsite: supplier?.sugati__S_Website__c ?? null,
+    libraryId: (row.sugati__SB_What_to_do__c as string) ?? null,
+    libraryName: place?.Name ?? null,
   }
 }
 
@@ -292,6 +313,7 @@ export async function openLinesOnTrip(client: SalesforceClient, tripId: string, 
     `SELECT Id FROM ${SUPPLIER_BOOKING}
      WHERE sugati__SB_Opportunity__c = ${soqlString(tripId)}
        AND Booking_Stage__c IN (${OPEN_BOOKING_STAGES.map(soqlString).join(',')})
+       AND sugati__SB_Booking_Status__c != 'Cancelled'
        ${fromUserId ? `AND Booking_Assignee__c = ${soqlString(fromUserId)}` : ''}`,
   )
   return rows.map((row) => row.Id)
@@ -388,6 +410,55 @@ export async function setTourDetails(client: SalesforceClient, bookingId: string
   })
 }
 
+/**
+ * Cancel one line (spec section H): status Cancelled, the supplier cancellation amount, and the
+ * note with its "Cancelled:" line, in one save; Salesforce (IWBBookingCancel) tasks the trip owner.
+ */
+export async function cancelBooking(client: SalesforceClient, bookingId: string, change: { amount: number | null; note: string }): Promise<void> {
+  await write(client, bookingId, {
+    sugati__SB_Booking_Status__c: 'Cancelled',
+    sugati__SB_Cancellation_Amt__c: change.amount,
+    Booking_Note__c: change.note,
+  })
+}
+
+/**
+ * Cancel every open line on a trip (not complete, not already cancelled), each note getting the
+ * "Cancelled:" line. One call for the lines, one per 200 to save. Returns how many.
+ */
+export async function cancelTripLines(client: SalesforceClient, tripId: string, noteFor: (note: string | null) => string): Promise<number> {
+  const rows = await client.soql<{ Id: string; Booking_Note__c: string | null }>(
+    `SELECT Id, Booking_Note__c FROM ${SUPPLIER_BOOKING}
+     WHERE sugati__SB_Opportunity__c = ${soqlString(tripId)}
+       AND Booking_Stage__c != null AND Booking_Stage__c != 'Booking Complete'
+       AND sugati__SB_Booking_Status__c != 'Cancelled'`,
+  )
+  if (rows.length === 0) return 0
+  const records = rows.map((row) => ({ id: row.Id, fields: { sugati__SB_Booking_Status__c: 'Cancelled', Booking_Note__c: noteFor(row.Booking_Note__c) } }))
+  for (const record of records) {
+    assertNoPriceFields(record.fields)
+    assertNoDueDateWrite(record.fields)
+  }
+  await client.updateMany(SUPPLIER_BOOKING, records)
+  return rows.length
+}
+
+/** Record (a date) or clear (null) the supplier deposit or the final payment. */
+export async function setSupplierPaid(client: SalesforceClient, bookingId: string, which: 'deposit' | 'balance', on: string | null): Promise<void> {
+  if (on !== null && !/^\d{4}-\d{2}-\d{2}$/.test(on)) throw new RangeError('not a date')
+  await write(client, bookingId, { [which === 'deposit' ? 'IWB_Deposit_Paid_On__c' : 'IWB_Balance_Paid_On__c']: on })
+}
+
+/**
+ * The booker changes the current step's due date (Peter, Dec 11 2026). The one place the app
+ * writes Booking_Action_By__c: every other write still goes through assertNoDueDateWrite. The
+ * due-date flow recalculates on the next stage change, so the change lasts for this step only.
+ */
+export async function setBookingDueDate(client: SalesforceClient, bookingId: string, due: string): Promise<void> {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(due)) throw new RangeError('not a date')
+  await client.update(SUPPLIER_BOOKING, bookingId, { Booking_Action_By__c: due })
+}
+
 /** The "Confirmed" tick: stamps when (now), or clears it. */
 export async function setReservationConfirmed(client: SalesforceClient, bookingId: string, at: Date | null): Promise<void> {
   await write(client, bookingId, { sugati__SB_Reservation_Confirmed__c: at ? at.toISOString() : null })
@@ -406,6 +477,7 @@ export async function loadTeamLoad(client: SalesforceClient): Promise<{
     `SELECT Booking_Assignee__c a, sugati__SB_Opportunity__c t, sugati__SB_Opportunity__r.Name n, COUNT(Id) c
      FROM ${SUPPLIER_BOOKING}
      WHERE Booking_Assignee__c != null AND Booking_Stage__c IN (${OPEN_BOOKING_STAGES.map(soqlString).join(',')})
+       AND sugati__SB_Booking_Status__c != 'Cancelled'
      GROUP BY Booking_Assignee__c, sugati__SB_Opportunity__c, sugati__SB_Opportunity__r.Name`,
   )
   const openByUser: Record<string, number> = {}

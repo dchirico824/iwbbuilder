@@ -10,12 +10,17 @@ import { getTripHeader } from './trip'
 import {
   markSummary,
   sameSummary,
-  summaryHtml,
+  hotelNeighbourhood,
+  sameShape,
+  stayLine,
   summaryState,
+  templateFormatHtml,
   tripOverview,
+  tripShape,
   unmarked,
   type SummaryLine,
   type SummaryState,
+  type TripOverview,
 } from '../trip-summary'
 
 const CONFIG = 'sugati_journey__Itinerary_Configuration__c'
@@ -53,8 +58,9 @@ export async function draftTripSummary(
   const stored =
     ((row.sugati_journey__Itinerary_Configuration__r as { sugati_journey__Trip_Summary_Content__c?: string } | null)
       ?.sugati_journey__Trip_Summary_Content__c as string) ?? null
+  // The template's format (Peter, Dec 11 2026); nothing until the trip has a stay.
   const overview = tripOverview(lines, departureDate)
-  const html = overview && overview.stays.length > 0 ? summaryHtml(overview) : null
+  const html = overview && overview.stays.length > 0 ? await composeSummary(client, overview, lines) : null
   return {
     configId,
     html,
@@ -75,11 +81,104 @@ export async function writeTripSummary(
   tripId: string,
   options: { replaceEdited?: boolean } = {},
 ): Promise<{ status: SummaryWriteStatus; draft: TripSummaryDraft }> {
-  const draft = await draftTripSummary(client, tripId)
+  return saveDraft(client, await draftTripSummary(client, tripId), options)
+}
+
+/** writeTripSummary for a draft already made (Preview builds one from the lines it loaded anyway). */
+export async function saveDraft(
+  client: SalesforceClient,
+  draft: TripSummaryDraft,
+  options: { replaceEdited?: boolean } = {},
+): Promise<{ status: SummaryWriteStatus; draft: TripSummaryDraft }> {
   if (!draft.configId) return { status: 'noConfig', draft }
   if (!draft.html) return { status: 'empty', draft }
   if (draft.upToDate) return { status: 'upToDate', draft }
   if (draft.state === 'edited' && !options.replaceEdited) return { status: 'edited', draft }
   await client.update(CONFIG, draft.configId, { sugati_journey__Trip_Summary_Content__c: markSummary(draft.html) })
-  return { status: 'written', draft }
+  return { status: 'written', draft: { ...draft, current: draft.html, state: 'ours', upToDate: true } }
 }
+
+/**
+ * The summary for a trip with stays: a live template's own hand-written summary, word for word,
+ * when the trip is that template unchanged (same stays and nights, same included tours);
+ * otherwise one in the template's format, with each hotel's neighbourhood. Four reads.
+ */
+async function composeSummary(client: SalesforceClient, overview: TripOverview, lines: readonly SummaryLine[]): Promise<string> {
+  const copied = await templateSummary(client, lines)
+  if (copied) return copied
+
+  const cities = [...new Set(overview.stays.map((stay) => stay.city))]
+  const hotelLines = overview.stays.map((stay) => stayLine(stay, lines))
+  const supplierIds = [...new Set(hotelLines.map((line) => line?.supplierId).filter((id): id is string => Boolean(id)))]
+  const [areas, suppliers] = await Promise.all([
+    client.soql<{ city: string; area: string }>(
+      `SELECT sugati__WH_Where_to_go__r.Name city, Neighborhood__c area FROM sugati__Activity__c
+       WHERE Neighborhood__c != null AND sugati__WH_Where_to_go__r.Name IN (${cities.map(soqlString).join(',')})
+       GROUP BY sugati__WH_Where_to_go__r.Name, Neighborhood__c`,
+    ),
+    supplierIds.length > 0
+      ? client.soql<{ Id: string; sugati__S_Street__c: string | null }>(
+          `SELECT Id, sugati__S_Street__c FROM sugati__Supplier__c WHERE Id IN (${supplierIds.map(soqlString).join(',')})`,
+        )
+      : Promise.resolve([]),
+  ])
+  const street = new Map(suppliers.map((row) => [row.Id.slice(0, 15), row.sugati__S_Street__c]))
+  return templateFormatHtml(overview, lines, {
+    neighbourhood: (stay) => {
+      const line = hotelLines[overview.stays.indexOf(stay)]
+      return hotelNeighbourhood(
+        { address: line?.supplierId ? (street.get(line.supplierId.slice(0, 15)) ?? null) : null, description: line?.description ?? null },
+        areas.filter((row) => row.city === stay.city).map((row) => row.area),
+      )
+    },
+  })
+}
+
+/** A live template's own summary when the trip is that template unchanged, else null. */
+async function templateSummary(client: SalesforceClient, lines: readonly SummaryLine[]): Promise<string | null> {
+  const shape = tripShape(lines)
+  if (!shape) return null
+  const templates = await client.soql<Record<string, unknown>>(
+    `SELECT Id, sugati_journey__Itinerary_Configuration__r.sugati_journey__Trip_Summary_Content__c FROM Opportunity
+     WHERE sugati__O_Is_Template__c = true AND sugati__O_Template_Live__c = true AND sugati_journey__Itinerary_Configuration__c != null`,
+  )
+  const summaryOf = new Map(
+    templates
+      .map((row) => [
+        row.Id as string,
+        ((row.sugati_journey__Itinerary_Configuration__r as { sugati_journey__Trip_Summary_Content__c?: string } | null)
+          ?.sugati_journey__Trip_Summary_Content__c as string) ?? '',
+      ] as const)
+      // Only templates someone wrote a summary for (IWB's generic text starts "Italy With Bella specializes").
+      .filter(([, html]) => html.trim() && !/Italy With Bella specializes exclusively/i.test(html)),
+  )
+  if (summaryOf.size === 0) return null
+  const rows = await client.soql<Record<string, unknown>>(
+    `SELECT Id, sugati__SB_Opportunity__c, sugati__SB_Day__c, RecordType.Name, sugati__SB_Where_to_go__c, sugati__SB_Where_to_go__r.Name,
+       sugati__SB_Night__c, sugati__S_SB_Supplier_Booking_Choice__c, sugati__SB_What_to_do__c, sugati__SB_Hide_In_Itinerary_Day_By_Day__c
+     FROM sugati__Supplier_Booking__c
+     WHERE sugati__SB_Opportunity__c IN (${[...summaryOf.keys()].map(soqlString).join(',')})
+       AND sugati__SB_Show_in_Itinerary__c = true AND RecordType.Name IN ('Accommodation', 'Excursion', 'Tour')`,
+  )
+  for (const [templateId, html] of summaryOf) {
+    const templateLines: SummaryLine[] = rows
+      .filter((row) => row.sugati__SB_Opportunity__c === templateId)
+      .map((row) => ({
+        id: row.Id as string,
+        day: (row.sugati__SB_Day__c as number) ?? null,
+        recordTypeName: ((row.RecordType as { Name?: string } | null)?.Name as string) ?? '',
+        whereToGoId: (row.sugati__SB_Where_to_go__c as string) ?? null,
+        whereToGoName: ((row.sugati__SB_Where_to_go__r as { Name?: string } | null)?.Name as string) ?? null,
+        nights: (row.sugati__SB_Night__c as number) ?? null,
+        choiceId: (row.sugati__S_SB_Supplier_Booking_Choice__c as string) ?? null,
+        title: null,
+        activityName: null,
+        supplierName: null,
+        activityId: (row.sugati__SB_What_to_do__c as string) ?? null,
+        hideDayByDay: Boolean(row.sugati__SB_Hide_In_Itinerary_Day_By_Day__c),
+      }))
+    if (sameShape(shape, tripShape(templateLines))) return unmarked(html)
+  }
+  return null
+}
+

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>IWB_Balance_Paid_On__c</fullName>
+    <description>When the final (balance) supplier payment was paid (Peter, Dec 11 2026). Set from the team app's booking drawer; blank = not paid. The Payment_Due deadline alert reads it.</description>
+    <label>Balance Paid On</label>
+    <required>false</required>
+    <trackHistory>false</trackHistory>
+    <trackTrending>false</trackTrending>
+    <type>Date</type>
+</CustomField>

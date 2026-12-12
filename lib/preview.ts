@@ -10,7 +10,8 @@
  * - trains and other travel → route and time; notes → their text.
  */
 
-import { buildRows, lineLabel, PLACE_KINDS, PRICED_KINDS, type DayLine, type RowKind } from './day-view'
+import { buildRows, dayTitleLine, lineLabel, PLACE_KINDS, PRICED_KINDS, type DayLine, type RowKind } from './day-view'
+import { decodeEntities } from './html-text'
 
 export interface PreviewPlace {
   name: string
@@ -27,6 +28,8 @@ export type PreviewItem =
 export interface PreviewDay {
   day: number
   date: string | null
+  /** The day's own title (its Day Summary line), as the client sees it. */
+  title?: string | null
   items: PreviewItem[]
 }
 
@@ -138,7 +141,8 @@ export function buildPreview(lines: readonly PreviewLine[]): PreviewDay[] {
         }
       }
       const date = dayLines.find((l) => l.fromDate)?.fromDate ?? null
-      return { day, date, items }
+      const title = dayTitleLine(dayLines)?.title?.trim()
+      return { day, date, title: title ? decodeEntities(title) : null, items }
     })
 }
 

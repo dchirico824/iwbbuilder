@@ -1,15 +1,18 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
 import type { BookingDetail, BookingSummary, DrawerTraveller } from '@/lib/salesforce/booking-types'
 import type { BookerOption } from '@/lib/team-load'
 import { groupByBucket } from '@/lib/work-buckets'
 import { STATUS_CLASS, statusColour } from '@/lib/status-colour'
-import { WORK_FILTERS, componentIcon, ownerOptions, isTbdSupplier, matchesFilter, stageNumber, workStats, type WorkFilter } from '@/lib/my-work'
-import { combineWork, combinedStats, groupMatches, taskMatches } from '@/lib/combined-work'
+import { WORK_FILTERS, pauseTone, componentIcon, ownerOptions, isTbdSupplier, matchesFilter, stageNumber, workStats, type WorkFilter } from '@/lib/my-work'
+import { combineWork, combinedStats, groupMatches, taskMatches, type LineGroup } from '@/lib/combined-work'
+import { byTrip, type TripHead } from '@/lib/by-trip'
 import type { AppTask } from '@/lib/tasks'
 import { AddTaskButton, TaskItem } from '@/components/tasks'
+import { PauseLabel } from '@/components/pause-label'
+import { bucketFor } from '@/lib/work-buckets'
 import { flagsForLine, type RaisedTravelerFlag } from '@/lib/traveler-flags'
 import { TravelerFlagRow } from '@/components/traveler-flag-row'
 import { ComponentIconTile } from '@/components/component-icon'
@@ -36,6 +39,7 @@ export function WorkList({
   userId,
   tasks,
   contextLines = [],
+  tripHeads = {},
 }: {
   bookings: BookingSummary[]
   /**
@@ -45,6 +49,8 @@ export function WorkList({
   tasks?: AppTask[]
   /** Lines a task is on that are not in the queue, shown dimmed. */
   contextLines?: BookingSummary[]
+  /** Client, trip and dates for the "By trip" view. */
+  tripHeads?: Record<string, TripHead>
   details: Record<string, BookingDetail>
   /** From IWB_Setting__mdt.Status_Amber_Days — editable by IWB, not hardcoded. */
   amberDays: number
@@ -70,6 +76,34 @@ export function WorkList({
   const [trip, setTrip] = useState<string>('')
   const [owner, setOwner] = useState<string>(initialOwner)
   const [loaded, setLoaded] = useState<Record<string, BookingDetail>>({})
+  /**
+   * Tasks under a line are folded by default (Peter, Dec 11 2026), with a "▸ 2 tasks" marker that
+   * turns red when one is overdue. Open lines are remembered while on the page.
+   */
+  const [openLines, setOpenLines] = useState<Set<string>>(new Set())
+  const [allOpen, setAllOpen] = useState(false)
+  const isOpen = (id: string) => allOpen !== openLines.has(id)
+  const toggleTasks = (id: string) =>
+    setOpenLines((current) => {
+      const next = new Set(current)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  const setAll = (open: boolean) => {
+    setAllOpen(open)
+    setOpenLines(new Set())
+  }
+  const overdueCount = (list: readonly { dueDate: string | null }[]) => list.filter((task) => bucketFor(task.dueDate, new Date()) === 'overdue').length
+  /** By due date (buckets) or By trip (client projects with categories); remembered per browser. */
+  const [view, setViewState] = useState<'due' | 'trip'>('due')
+  useEffect(() => {
+    if (window.localStorage.getItem('iwb.tasksView') === 'trip') setViewState('trip')
+  }, [])
+  const setView = (next: 'due' | 'trip') => {
+    setViewState(next)
+    window.localStorage.setItem('iwb.tasksView', next)
+  }
   const working = useWorking()
   const now = new Date()
   // Owners on screen, for the owner filter (All tasks only); the signed-in user first.
@@ -104,6 +138,8 @@ export function WorkList({
     : groupByBucket(visible).map(({ bucket, items }) => ({ bucket, items, nested: null }))
   const stats = withTasks ? combinedStats(work, now) : workStats(inTrip, now)
   const nestedFor = (nested: typeof lineGroups | null, id: string) => nested?.find((g) => g.line.id === id)
+  // By trip: the same filtered lines and tasks, regrouped by client trip and category.
+  const tripView = byTrip({ groups: lineGroups, other: otherTasks }, tripHeads)
   const detailFor = (id: string) => details[id] ?? loaded[id]
 
   const open = (id: string) => {
@@ -117,6 +153,88 @@ export function WorkList({
     })
   }
   const openDetail = openId ? detailFor(openId) : undefined
+
+  /** One booking line row with its nested tasks (both views). `group` is null for the Research list. */
+  const lineItem = (booking: BookingSummary, group: LineGroup | null | undefined, hideTrip = false) => {
+    const step = stageNumber(booking.stage)
+    const selected = booking.id === openId
+    return (
+                  <li key={booking.id} className="border-t border-iwb-sand first:border-t-0">
+                    <button
+                      type="button"
+                      onClick={() => open(booking.id)}
+                      className={`flex min-h-[60px] w-full items-center gap-3 px-3.5 py-2 text-left text-sm hover:bg-iwb-canvas ${
+                        selected ? 'bg-iwb-canvas shadow-[inset_3px_0_0_#103432]' : ''
+                      } ${group?.context ? 'opacity-60' : ''}`}
+                    >
+                      <span
+                        title={booking.stage ?? ''}
+                        className={`w-9 shrink-0 rounded-md py-1 text-center font-bold ${
+                          step
+                            ? 'bg-iwb-sand text-[11px] text-iwb-green'
+                            : pauseTone(booking.stage) === 'modify'
+                              ? 'bg-purple-100 text-sm text-purple-800'
+                              : 'bg-amber-100 text-sm text-amber-900'
+                        }`}
+                      >
+                        {step ?? '⏸'}
+                      </span>
+                      <ComponentIconTile kind={componentIcon(booking.componentType)} label={booking.componentType} />
+                      <span className="min-w-0 flex-1">
+                        {!hideTrip && booking.tripId && tripHeads[booking.tripId]?.clientName && (
+                          <span className="block truncate text-[11px] font-semibold uppercase tracking-wider text-iwb-apricot">
+                            {tripHeads[booking.tripId].clientName}
+                          </span>
+                        )}
+                        <span className="block truncate text-[15px] font-bold text-iwb-green">{booking.taskTitle ?? booking.name}</span>
+                        <span className="flex flex-wrap items-center gap-x-2 text-xs text-iwb-charcoal/70">
+                          {pauseTone(booking.stage) ? (
+                            <PauseLabel stage={booking.stage} from={booking.pausedFrom} fromText={w.fromStage} />
+                          ) : (
+                            <span>{booking.stage}</span>
+                          )}
+                          {booking.assigneeName && (
+                            <span className={showOwner ? 'font-semibold text-iwb-green' : ''}>· {t.tasks.forWhom(booking.assigneeName)}</span>
+                          )}
+                          {booking.tripName && !hideTrip && <span>· {booking.tripName}</span>}
+                          {booking.serviceDate && <span>· {w.serviceOn(booking.serviceDate)}</span>}
+                          {booking.needsResearch && (
+                            <span className="rounded-full bg-amber-100 px-2 font-semibold text-amber-800">{w.research}</span>
+                          )}
+                          {isTbdSupplier(booking.supplierName) && (
+                            <span className="rounded-full bg-red-50 px-2 font-semibold text-red-700">TBD</span>
+                          )}
+                          <TravelerFlagRow flags={booking.tripId ? flagsForLine(flagsByTrip[booking.tripId] ?? [], booking.componentType) : []} />
+                        </span>
+                      </span>
+                      {booking.dueDate ? (
+                        <span
+                          className={`shrink-0 whitespace-nowrap text-xs font-semibold ${STATUS_CLASS[statusColour(booking.dueDate, amberDays)]}`}
+                        >
+                          {booking.dueDate}
+                        </span>
+                      ) : (
+                        <span className="shrink-0 whitespace-nowrap text-xs text-iwb-charcoal/50">{t.booking.noDueDate}</span>
+                      )}
+                    </button>
+                    {group?.context && <p className="-mt-1 pb-1 pl-[3.25rem] text-xs text-iwb-charcoal/60">{t.tasks.notYourLine}</p>}
+                    {group && group.tasks.length > 0 && (
+                      <button
+                        type="button"
+                        aria-expanded={isOpen(booking.id)}
+                        onClick={() => toggleTasks(booking.id)}
+                        className={`mb-1.5 ml-[3.25rem] text-xs font-semibold hover:underline ${overdueCount(group.tasks) ? 'text-red-700' : 'text-iwb-green'}`}
+                      >
+                        {isOpen(booking.id) ? '▾' : '▸'} {w.nestedTasks(group.tasks.length)}
+                        {overdueCount(group.tasks) > 0 && ` · ${w.overdueCount(overdueCount(group.tasks))}`}
+                      </button>
+                    )}
+                    {group && isOpen(booking.id) && group.tasks.map((task) => (
+                      <TaskItem key={task.id} task={task} showOwner nested head={booking.tripId ? tripHeads[booking.tripId] : undefined} />
+                    ))}
+                  </li>
+    )
+  }
 
   if (bookings.length === 0 && !(tasks?.length || contextLines.length)) {
     return (
@@ -175,6 +293,26 @@ export function WorkList({
                 </label>
               )}
               {withTasks && <AddTaskButton related={[{ id: null, label: t.tasks.relatedNone }]} className="order-last ml-auto" />}
+              {withTasks && (
+                <button type="button" onClick={() => setAll(!allOpen)} className="order-last min-h-9 rounded-full border border-iwb-sand bg-white px-3 text-sm hover:border-iwb-apricot">
+                  {allOpen ? w.collapseAll : w.expandAll}
+                </button>
+              )}
+              {withTasks && (
+                <span role="group" aria-label={w.viewLabel} className="order-last flex overflow-hidden rounded-full border border-iwb-sand text-sm">
+                  {(['due', 'trip'] as const).map((value) => (
+                    <button
+                      key={value}
+                      type="button"
+                      aria-pressed={view === value}
+                      onClick={() => setView(value)}
+                      className={`min-h-9 px-3 ${view === value ? 'bg-iwb-green text-iwb-canvas' : 'bg-white hover:bg-iwb-canvas'}`}
+                    >
+                      {w.views[value]}
+                    </button>
+                  ))}
+                </span>
+              )}
               {WORK_FILTERS.map((value) => (
                 <button
                   key={value}
@@ -197,7 +335,55 @@ export function WorkList({
           </>
         )}
 
-        {groups.map(({ bucket, items, nested }) => (
+        {withTasks && view === 'trip' && (
+          <>
+            {tripView.trips.map((tg) => (
+              <section key={tg.tripId} aria-label={tg.head.clientName ?? tg.head.name} className="overflow-hidden rounded-2xl border border-iwb-sand bg-white">
+                <header className="flex flex-wrap items-baseline justify-between gap-2 border-b border-iwb-sand bg-iwb-canvas/60 px-4 py-3">
+                  <div className="min-w-0">
+                    <h2 className="font-display text-xl leading-tight text-iwb-green">{tg.head.clientName ?? tg.head.name}</h2>
+                    <p className="text-xs text-iwb-charcoal/70">
+                      {[tg.head.clientName ? tg.head.name : null, w.travelDates(tg.head.departureDate, tg.head.returnDate), tg.bookers.length ? w.bookers(tg.bookers.join(', ')) : null]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </p>
+                  </div>
+                  <span className="rounded-full bg-iwb-sand px-2.5 py-0.5 text-xs font-semibold text-iwb-green">{w.openCount(tg.open)}</span>
+                </header>
+                {tg.tripTasks.length > 0 && (
+                  <ul className="border-b border-iwb-sand">
+                    {tg.tripTasks.map((task) => (
+                      <li key={task.id} className="border-t border-iwb-sand/60 first:border-t-0">
+                        <TaskItem task={task} showOwner head={task.tripId ? tripHeads[task.tripId] : undefined} />
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {tg.categories.map(({ category, groups: lines }) => (
+                  <div key={category}>
+                    <h3 className="border-b border-iwb-sand/60 bg-white px-4 pb-1 pt-3 text-xs font-semibold uppercase tracking-wider text-iwb-charcoal/70">
+                      {w.categories[category]} · {lines.length}
+                    </h3>
+                    <ul>{lines.map((g) => lineItem(g.line, g, true))}</ul>
+                  </div>
+                ))}
+              </section>
+            ))}
+            {tripView.noTrip.length > 0 && (
+              <section>
+                <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-iwb-charcoal/70">{t.tasks.otherTasks} · {tripView.noTrip.length}</h2>
+                <ul className="overflow-hidden rounded-2xl border border-iwb-sand bg-white">
+                  {tripView.noTrip.map((task) => (
+                    <li key={task.id} className="border-t border-iwb-sand first:border-t-0">
+                      <TaskItem task={task} showOwner head={task.tripId ? tripHeads[task.tripId] : undefined} />
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+          </>
+        )}
+        {!(withTasks && view === 'trip') && groups.map(({ bucket, items, nested }) => (
           <section key={bucket}>
             <h2
               className={`mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider ${
@@ -210,68 +396,11 @@ export function WorkList({
               </span>
             </h2>
             <ul className="overflow-hidden rounded-2xl border border-iwb-sand bg-white">
-              {items.map((booking) => {
-                const step = stageNumber(booking.stage)
-                const selected = booking.id === openId
-                const group = nestedFor(nested, booking.id)
-                return (
-                  <li key={booking.id} className="border-t border-iwb-sand first:border-t-0">
-                    <button
-                      type="button"
-                      onClick={() => open(booking.id)}
-                      className={`flex min-h-[60px] w-full items-center gap-3 px-3.5 py-2 text-left text-sm hover:bg-iwb-canvas ${
-                        selected ? 'bg-iwb-canvas shadow-[inset_3px_0_0_#103432]' : ''
-                      } ${group?.context ? 'opacity-60' : ''}`}
-                    >
-                      <span
-                        title={booking.stage ?? ''}
-                        className={`w-9 shrink-0 rounded-md py-1 text-center text-[11px] font-bold ${
-                          step ? 'bg-iwb-sand text-iwb-green' : 'bg-amber-100 text-amber-800'
-                        }`}
-                      >
-                        {step ?? '‖'}
-                      </span>
-                      <ComponentIconTile kind={componentIcon(booking.componentType)} label={booking.componentType} />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate font-semibold text-iwb-green">{booking.taskTitle ?? booking.name}</span>
-                        <span className="flex flex-wrap items-center gap-x-2 text-xs text-iwb-charcoal/70">
-                          <span>
-                            {booking.stage}
-                            {booking.pausedFrom && <span className="text-amber-800"> · {w.fromStage(booking.pausedFrom)}</span>}
-                          </span>
-                          {showOwner && booking.assigneeName && (
-                            <span className="font-semibold text-iwb-green">· {booking.assigneeName}</span>
-                          )}
-                          {booking.tripName && <span>· {booking.tripName}</span>}
-                          {booking.serviceDate && <span>· {w.serviceOn(booking.serviceDate)}</span>}
-                          {booking.needsResearch && (
-                            <span className="rounded-full bg-amber-100 px-2 font-semibold text-amber-800">{w.research}</span>
-                          )}
-                          {isTbdSupplier(booking.supplierName) && (
-                            <span className="rounded-full bg-red-50 px-2 font-semibold text-red-700">TBD</span>
-                          )}
-                          <TravelerFlagRow flags={booking.tripId ? flagsForLine(flagsByTrip[booking.tripId] ?? [], booking.componentType) : []} />
-                        </span>
-                      </span>
-                      {booking.dueDate && (
-                        <span
-                          className={`shrink-0 whitespace-nowrap text-xs font-semibold ${STATUS_CLASS[statusColour(booking.dueDate, amberDays)]}`}
-                        >
-                          {booking.dueDate}
-                        </span>
-                      )}
-                    </button>
-                    {group?.context && <p className="-mt-1 pb-1 pl-[3.25rem] text-xs text-iwb-charcoal/60">{t.tasks.notYourLine}</p>}
-                    {group?.tasks.map((task) => (
-                      <TaskItem key={task.id} task={task} showOwner={showOwner} nested />
-                    ))}
-                  </li>
-                )
-              })}
+              {items.map((booking) => lineItem(booking, nestedFor(nested, booking.id)))}
             </ul>
           </section>
         ))}
-        {withTasks && otherTasks.length > 0 && (
+        {withTasks && view === 'due' && otherTasks.length > 0 && (
           <section>
             <h2 className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-iwb-charcoal/70">
               {t.tasks.otherTasks}
@@ -280,7 +409,7 @@ export function WorkList({
             <ul className="overflow-hidden rounded-2xl border border-iwb-sand bg-white">
               {otherTasks.map((task) => (
                 <li key={task.id} className="border-t border-iwb-sand first:border-t-0">
-                  <TaskItem task={task} showOwner={showOwner} />
+                  <TaskItem task={task} showOwner head={task.tripId ? tripHeads[task.tripId] : undefined} />
                 </li>
               ))}
             </ul>
@@ -301,6 +430,7 @@ export function WorkList({
           flags={openDetail.tripId ? flagsForLine(flagsByTrip[openDetail.tripId] ?? [], openDetail.componentType) : []}
           travellers={openDetail.tripId ? (travellersByTrip[openDetail.tripId] ?? []) : []}
           reassignOptions={reassignOptions}
+          tripHead={openDetail.tripId ? tripHeads[openDetail.tripId] : undefined}
         />
       )}
     </div>

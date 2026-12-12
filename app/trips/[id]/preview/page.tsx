@@ -4,7 +4,7 @@ import { loadPreviewLines } from '@/lib/salesforce/day-lines'
 import { getTripHeader, listTravellers } from '@/lib/salesforce/trip'
 import { buildPreview, buildRecommendations, safeHtml, type PreviewItem } from '@/lib/preview'
 import { getStrings } from '@/lib/i18n/server'
-import { draftTripSummary } from '@/lib/salesforce/trip-summary'
+import { draftTripSummary, saveDraft } from '@/lib/salesforce/trip-summary'
 import { SummaryPanel } from './summary-panel'
 
 export const dynamic = 'force-dynamic'
@@ -32,10 +32,21 @@ export default async function PreviewPage({ params }: { params: Promise<{ id: st
     listTravellers(session.sf, id),
     loadPreviewLines(session.sf, id),
   ])
-  const summary = await draftTripSummary(session.sf, id, { departureDate: trip?.departureDate ?? null, lines }).catch((error) => {
+  let summary = await draftTripSummary(session.sf, id, { departureDate: trip?.departureDate ?? null, lines }).catch((error) => {
     console.error('trip summary draft failed', error)
     return null
   })
+  // Keep the client's summary in step with the trip: a builder opening Preview writes it, unless
+  // someone edited it by hand (then the panel below offers to replace it). One update, no reads.
+  if (summary && session.can.build && summary.state !== 'edited' && !summary.upToDate && summary.html && summary.configId) {
+    const draft = summary
+    summary = await saveDraft(session.sf, draft)
+      .then((saved) => saved.draft)
+      .catch((error) => {
+        console.error('trip summary not written', error)
+        return draft
+      })
+  }
   const days = buildPreview(lines)
   const recommendations = buildRecommendations(lines)
   const names = travellers.map((p) => p.firstName || p.fullName).filter(Boolean)
@@ -77,6 +88,7 @@ export default async function PreviewPage({ params }: { params: Promise<{ id: st
             {day.date && <div className="mt-1 text-xs text-iwb-charcoal/70">{formatDate(day.date)}</div>}
           </div>
           <div className="space-y-3 border-l border-iwb-sand pl-5">
+            {day.title && <h2 className="font-display text-lg text-iwb-green">{day.title}</h2>}
             {day.items.map((item, index) => (
               <Item key={index} item={item} editHref={item.lineId ? `/trips/${id}/build?day=${day.day}&line=${item.lineId}` : null} />
             ))}
