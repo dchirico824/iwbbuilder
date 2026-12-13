@@ -37,6 +37,7 @@ function fakeSf(opts: {
         const trip = opts.trips.find((t) => query.includes(t.Id))
         return [{ expr0: trip?.lines ?? 0 }] as T[]
       }
+      if (/FROM User WHERE Username/.test(query)) return [{ Id: '005000000000001AAA' }] as T[]
       if (/FROM RecordType/.test(query)) {
         const names = [...query.matchAll(/'([^']+)'/g)].map((m) => m[1]).filter((n) => n !== 'sugati__Supplier_Booking__c')
         return names.map((Name, i) => ({ Id: `012000000000${String(i).padStart(3, '0')}AAA`, Name })) as T[]
@@ -79,6 +80,7 @@ const draft = (over: Partial<MatchedDraft> = {}): MatchedDraft => ({
   interests: [],
   otherPlaces: [],
   flights: [],
+  openQuestions: [],
   extras: [],
   summary: 'Anniversary trip.',
   ...over,
@@ -108,8 +110,11 @@ describe('processFathomCall', () => {
     const outcome = await processFathomCall(meeting, deps(client, kv))
     expect(outcome).toEqual({ status: 'built', tripId: TRIP, created: 1 })
     expect(writes.filter((w) => w.sobject === 'sugati__Supplier_Booking__c')).toHaveLength(1)
-    const note = writes.find((w) => w.sobject === 'Task')
-    expect(note?.fields).toMatchObject({ WhatId: TRIP, Subject: 'Drafted from call: Consult', Status: 'Completed' })
+    const tasks = writes.filter((w) => w.sobject === 'Task').map((w) => w.fields)
+    const note = { fields: tasks[0] }
+    expect(note.fields).toMatchObject({ WhatId: TRIP, Subject: 'Review call draft: Consult', Status: 'Not Started', OwnerId: '005000000000001AAA' })
+    expect(tasks.slice(1).map((t) => t.Subject)).toEqual(['Rome (3 nights): pick a hotel'])
+    expect(tasks[1]).toMatchObject({ IWB_Parent_Task_Id__c: expect.stringMatching(/^new-/), WhatId: TRIP })
     expect(String(note?.fields.Description)).toContain('https://fathom.video/share/abc')
     expect(await listQueuedCalls(kv)).toEqual([])
   })
@@ -196,5 +201,44 @@ describe('named hotels, tours and travel from the call', () => {
     })
     expect(lines.find((f) => f.sugati__SB_Itinerary_Title__c === 'Truffle hunt')).toMatchObject({ sugati__SB_Day__c: 3, Needs_Research__c: true })
     expect(lines.find((f) => f.sugati__SB_Itinerary_Title__c === 'Train from Rome to Florence')).toMatchObject({ sugati__SB_Day__c: 4, Needs_Research__c: true })
+  })
+})
+
+describe('the builder’s review task', () => {
+  it('lists what to pick, confirm, book and ask', async () => {
+    const FLORENCE = 'a0R000000000002AAA'
+    const { client, writes } = fakeSf({
+      trips: [{ Id: TRIP, departure: '2027-05-10', lines: 0 }],
+      hotels: [{ Id: 'a0S00000000000HAAA', Name: 'Hotel de Russie' }],
+      tours: [{ Id: 'a0A00000000000VAAA', Name: 'Private Vatican Tour', sugati__WH_Supplier__c: 'a0S00000000000GAAA' }],
+    })
+    const d = draft({
+      plan: [
+        { segment: null, whereToGoId: ROME, whereToGoName: 'Rome', nights: 3 },
+        { segment: null, whereToGoId: FLORENCE, whereToGoName: 'Florence', nights: 2 },
+      ],
+      extras: [
+        { whereToGoId: ROME, hotel: 'Hotel de Russie', experiences: ['Vatican tour', 'pasta class'], arriveBy: 'unknown' },
+        { whereToGoId: FLORENCE, hotel: null, experiences: [], arriveBy: 'train' },
+      ],
+      flights: ['Arrive FCO 10 May from Boston'],
+      otherPlaces: ['Pompeii'],
+      adults: null,
+      openQuestions: ['Client undecided between a driver or the train to Tuscany'],
+    })
+    await processFathomCall(meeting, deps(client, memoryKv(), d))
+    const subjects = writes.filter((w) => w.sobject === 'Task').map((w) => w.fields.Subject)
+    expect(subjects).toEqual([
+      'Review call draft: Consult',
+      'Rome (3 nights): confirm Hotel de Russie (from the library, for “Hotel de Russie”)',
+      'Florence (2 nights): pick a hotel',
+      'Rome, day 2: confirm Private Vatican Tour (from the library, for “Vatican tour”)',
+      'Rome, day 3: find a supplier for “pasta class” (not in the library)',
+      'Day 4: book the train from Rome to Florence',
+      'Add flight: Arrive FCO 10 May from Boston',
+      'Mentioned on the call, not on the city list: Pompeii. Day trip, extra stop, or skip?',
+      'Ask how many are travelling, and children’s ages',
+      'Client undecided between a driver or the train to Tuscany',
+    ])
   })
 })

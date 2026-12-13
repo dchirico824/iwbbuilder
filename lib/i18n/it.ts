@@ -274,7 +274,7 @@ export const it: Strings = {
         children: (n: number) => `${n} ${n === 1 ? 'bambino' : 'bambini'}`,
         noCities: 'Nessuna città dell’elenco trovata nella chiamata. Aggiungile qui sotto.',
         setDeparture: (date: string) => `Imposta la partenza al ${date}`,
-        checkHint: 'Bozza creata dall’AI dalla chiamata: controlla città e notti prima di creare i giorni. Hotel e tour citati vengono usati se sono nella libreria, altrimenti aggiunti come TBD con il nome. I voli restano negli appunti della chiamata, salvati sul viaggio.',
+        checkHint: 'Bozza creata dall’AI dalla chiamata: controlla città e notti prima di creare i giorni. Hotel e tour citati vengono usati se sono nella libreria, altrimenti aggiunti come TBD con il nome. Alla creazione dei giorni viene aggiunta al viaggio un’attività aperta “Review call draft” con gli appunti della chiamata e un sottocompito per ogni hotel, tour, treno o domanda da risolvere.',
       },
       enquiryTitle: 'Dalla richiesta',
       citiesRequested: 'Città richieste',

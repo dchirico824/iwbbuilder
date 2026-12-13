@@ -15,7 +15,7 @@ import {
 import type { StartLine } from '@/lib/salesforce/templates'
 import { useStrings } from '@/lib/i18n/client'
 import { useWorking } from '@/components/working'
-import { buildBlankDays, buildDays, finishCallDraft, loadStartTemplate } from './actions'
+import { buildBlankDays, buildDays, loadStartTemplate } from './actions'
 import type { MatchedDraft } from '@/lib/transcript-draft'
 import { CallDraftBox, CallFacts, type CallSource, type QueuedCallSummary } from './call-draft'
 
@@ -114,10 +114,9 @@ export function StartPanel({ tripId, departureDate, templates, cities, calls }: 
     void working.run(all.working.buildingDays, async () => {
       try {
         const result = blank
-          ? await buildBlankDays(tripId, plan, callDraft?.draft.extras)
+          ? await buildBlankDays(tripId, plan, callDraft ?? undefined)
           : await buildDays(tripId, templateId, plan)
         setConfirming(false)
-        if (result.ok && blank && callDraft) await finishCallDraft(tripId, callDraft.draft, callDraft.source)
         if (result.ok) router.refresh()
         else
           setError(

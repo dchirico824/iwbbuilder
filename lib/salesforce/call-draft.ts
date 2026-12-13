@@ -17,6 +17,7 @@ import { soqlString, type SalesforceClient } from './client'
 import { loadLibrary, tbdSupplierId, type LibraryPlace } from './day-lines'
 import { loadLibraryTexts } from './itinerary-text'
 import { nextOrder, SUPPLIER_BOOKING } from './stamping'
+import { newTaskFields } from '../tasks'
 import { getTripHeader } from './trip'
 
 const SF_ID = /^[a-zA-Z0-9]{15,18}$/
@@ -63,7 +64,7 @@ export async function buildBlankTrip(
   tripId: string,
   plan: PlanCity[],
   extras?: readonly CityExtras[],
-): Promise<BlankBuildResult & { matched?: number; tbd?: number }> {
+): Promise<BlankBuildResult & { todos?: string[] }> {
   if (!SF_ID.test(tripId) || !validPlan(plan)) return { ok: false, error: 'invalid' }
   const [trip, existing] = await Promise.all([getTripHeader(client, tripId), countTripLines(client, tripId)])
   if (!trip) return { ok: false, error: 'invalid' }
@@ -90,8 +91,9 @@ export async function buildBlankTrip(
       ...[...tourCities].map(async (city) => libraries.set(`tour:${city}`, await loadLibrary(client, city, 'tour'))),
     ])
 
-    let matched = 0
-    let tbdCount = 0
+    // What the builder still has to do on these lines (the call's review task).
+    const todos: string[] = []
+    const cityName = (id: string) => plan.find((city) => city.whereToGoId === id)?.whereToGoName ?? ''
     const lines: NewLine[] = []
     const sources: Array<{ line: NewLine; source: TextSource }> = []
     stays.forEach((stay, index) => {
@@ -108,7 +110,10 @@ export async function buildBlankTrip(
         // A hotel named on the call but not in the library: keep the name for the team.
         ...(spoken && !hotel ? { bookingNote: `Client named: ${spoken}` } : {}),
       }
-      if (spoken) hotel ? matched++ : tbdCount++
+      const where = `${cityName(stay.whereToGoId)} (${stay.nights} night${stay.nights === 1 ? '' : 's'})`
+      if (hotel) todos.push(`${where}: confirm ${hotel.name} (from the library, for “${spoken}”)`)
+      else if (spoken) todos.push(`${where}: find “${spoken}” (named on the call, not in the library) or pick another hotel`)
+      else todos.push(`${where}: pick a hotel`)
       if (hotel) sources.push({ line, source: { recordTypeName: RECORD_TYPE_FOR_KIND.stay, supplierId: hotel.id, activityId: null } })
       lines.push(line)
     })
@@ -132,7 +137,10 @@ export async function buildBlankTrip(
               bookingNote: extra.lookUp ? `Client asked for: ${extra.title}` : extra.title,
             }),
       }
-      if (extra.lookUp) place ? matched++ : tbdCount++
+      const city = cityName(extra.whereToGoId)
+      if (extra.lookUp && place) todos.push(`${city}, day ${extra.day}: confirm ${place.name} (from the library, for “${extra.title}”)`)
+      else if (extra.lookUp) todos.push(`${city}, day ${extra.day}: find a supplier for “${extra.title}” (not in the library)`)
+      else todos.push(`Day ${extra.day}: book the ${extra.title.charAt(0).toLowerCase()}${extra.title.slice(1)}`)
       if (place) sources.push({ line, source: { recordTypeName: RECORD_TYPE_FOR_KIND.tour, supplierId: place.supplierId, activityId: place.id } })
       lines.push(line)
     }
@@ -145,7 +153,7 @@ export async function buildBlankTrip(
     const base = await nextOrder(client, tripId)
     await client.createMany(SUPPLIER_BOOKING, lines.map((line, index) => lineToFields(line, base + index)))
     for (const cityId of new Set(plan.map((city) => city.whereToGoId))) await addCityBundle(client, tripId, cityId)
-    return { ok: true, created: lines.length, matched, tbd: tbdCount }
+    return { ok: true, created: lines.length, todos }
   } catch (error) {
     console.error('buildBlankTrip failed', error)
     return { ok: false, error: 'failed', detail: error instanceof Error ? error.message : String(error) }
@@ -235,13 +243,35 @@ export async function setDepartureIfEmpty(client: SalesforceClient, tripId: stri
   return true
 }
 
-/** The call's notes as a completed task on the trip, so they sit in its activity history. */
-export async function logCallNote(client: SalesforceClient, tripId: string, subject: string, note: string): Promise<string> {
-  return client.create('Task', {
-    WhatId: tripId,
-    Subject: subject.slice(0, 255),
-    Description: note.slice(0, 32000),
-    Status: 'Completed',
-    ActivityDate: new Date().toISOString().slice(0, 10),
-  })
+/**
+ * The builder's prompt after a draft (Peter, Dec 12 2026: "return a prompt somewhere for the
+ * builder to add details or prompt questions about using certain suppliers"): an open task on the
+ * trip, owned by whoever built it, due today, with the call notes as its description and one
+ * subtask per thing to pick, book or ask. It shows in My tasks and on the trip like any task.
+ */
+export async function createReviewTask(
+  client: SalesforceClient,
+  input: { tripId: string; ownerId: string; title: string; note: string; todos: readonly string[]; today?: string },
+): Promise<string> {
+  const due = input.today ?? new Date().toISOString().slice(0, 10)
+  const parentId = await client.create(
+    'Task',
+    newTaskFields({ subject: `Review call draft: ${input.title}`.slice(0, 255), ownerId: input.ownerId, dueDate: due, notes: input.note.slice(0, 32000), relatedId: input.tripId }),
+  )
+  const todos = [...new Set(input.todos)].slice(0, 40)
+  if (todos.length > 0) {
+    await client.createMany(
+      'Task',
+      todos.map((todo) =>
+        newTaskFields({ subject: todo.slice(0, 255), ownerId: input.ownerId, dueDate: due, notes: '', relatedId: input.tripId, parentId }),
+      ),
+    )
+  }
+  return parentId
+}
+
+/** The acting user's Salesforce Id, by username (the webhook has no session). */
+export async function userIdFor(client: SalesforceClient, username: string): Promise<string | null> {
+  const [row] = await client.soql<{ Id: string }>(`SELECT Id FROM User WHERE Username = ${soqlString(username)} AND IsActive = true LIMIT 1`)
+  return row?.Id ?? null
 }

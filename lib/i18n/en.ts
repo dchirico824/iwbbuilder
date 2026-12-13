@@ -270,7 +270,7 @@ export const en = {
         children: (n: number) => `${n} child${n === 1 ? '' : 'ren'}`,
         noCities: 'No cities from the city list were found in the call. Add them below.',
         setDeparture: (date: string) => `Set departure date to ${date}`,
-        checkHint: 'Drafted by AI from the call: check the cities and nights before you build. Named hotels and tours are used when they are in the library, otherwise they are added as TBD with the name. Flights stay in the call notes, which are saved on the trip when you build.',
+        checkHint: 'Drafted by AI from the call: check the cities and nights before you build. Named hotels and tours are used when they are in the library, otherwise they are added as TBD with the name. When you build, an open task “Review call draft” is added to the trip with the call notes and a to-do for each hotel, tour, train or question still to settle.',
       },
       enquiryTitle: 'From the enquiry',
       citiesRequested: 'Cities requested',

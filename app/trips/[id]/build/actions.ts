@@ -49,9 +49,9 @@ import type { NoteChange } from '@/lib/line-notes'
 import type { TransportChange } from '@/lib/line-transport'
 import type { NewItemInput, RankedSimilar } from '@/lib/new-library-item'
 import { DuplicateItemError, createLibraryItem, findSimilar } from '@/lib/salesforce/new-library-item'
-import { addCityBundle, buildBlankTrip, logCallNote, setDepartureIfEmpty } from '@/lib/salesforce/call-draft'
+import { addCityBundle, buildBlankTrip, createReviewTask, setDepartureIfEmpty } from '@/lib/salesforce/call-draft'
 import { draftFromTranscript } from '@/lib/draft-transcript'
-import { draftNote, MAX_TRANSCRIPT_CHARS, type CityExtras, type MatchedDraft } from '@/lib/transcript-draft'
+import { callTodos, draftNote, MAX_TRANSCRIPT_CHARS, type MatchedDraft } from '@/lib/transcript-draft'
 import { listQueuedCalls, removeQueuedCall, type QueuedCall } from '@/lib/call-queue'
 import { getEnv } from '@/lib/env'
 
@@ -123,12 +123,36 @@ export async function buildDays(tripId: string, templateId: string, plan: PlanCi
  * TBD hotel stay back to back from day 1, plus each city's Recommendations bundle. Needs the
  * trip's departure date (the stays' dates give Sugati their nights). Refuses a trip with lines.
  */
-export async function buildBlankDays(tripId: string, plan: PlanCity[], extras?: CityExtras[]): Promise<BuildDaysResult> {
+export async function buildBlankDays(
+  tripId: string,
+  plan: PlanCity[],
+  /** Built from a call (Draft from a call): its draft, for the named items and the review task. */
+  call?: { draft: MatchedDraft; source: { title: string | null; url: string | null; recordingId: number | null } },
+): Promise<BuildDaysResult> {
   const session = await getSession()
   if (!session.can.build || !SF_ID.test(tripId)) return { ok: false, error: 'invalid' }
-  const result = await buildBlankTrip(session.sf, tripId, plan, extras)
+  const result = await buildBlankTrip(session.sf, tripId, plan, call?.draft?.extras)
+  if (result.ok && call?.draft) {
+    // The builder's prompt: an open task with the call notes and what to pick, book or ask.
+    const title = call.source.title?.slice(0, 200) || 'call notes'
+    const url = call.source.url && /^https:\/\/([a-z0-9-]+\.)*fathom\.(video|ai)\//.test(call.source.url) ? call.source.url : null
+    try {
+      const trip = await getTripHeader(session.sf, tripId)
+      await createReviewTask(session.sf, {
+        tripId,
+        ownerId: session.salesforceUserId,
+        title,
+        note: draftNote(call.draft, { title: call.source.title, url }),
+        todos: [...(result.todos ?? []), ...callTodos(call.draft, Boolean(trip?.departureDate))],
+      })
+    } catch (error) {
+      console.error('call review task not saved', tripId, error)
+    }
+    if (call.source.recordingId !== null && Number.isInteger(call.source.recordingId))
+      await removeQueuedCall(getEnv().SF_TOKENS, call.source.recordingId)
+  }
   if (result.ok) revalidatePath(`/trips/${tripId}`, 'layout')
-  return result
+  return result.ok ? { ok: true, created: result.created } : result
 }
 
 // ---------------------------------------------------------------------------------------
@@ -657,22 +681,4 @@ export async function applyCallDeparture(tripId: string, date: string): Promise<
   const done = await setDepartureIfEmpty(session.sf, tripId, date)
   if (done) revalidatePath(`/trips/${tripId}`, 'layout')
   return done
-}
-
-/** After the days are built from a call: leave its notes on the trip and clear it from the list. */
-export async function finishCallDraft(
-  tripId: string,
-  draft: MatchedDraft,
-  source: { title: string | null; url: string | null; recordingId: number | null },
-): Promise<void> {
-  const session = await getSession()
-  if (!session.can.build || !SF_ID.test(tripId)) return
-  const title = source.title?.slice(0, 200) ?? null
-  const url = source.url && /^https:\/\/([a-z0-9-]+\.)*fathom\.(video|ai)\//.test(source.url) ? source.url : null
-  try {
-    await logCallNote(session.sf, tripId, title ? `Drafted from call: ${title}` : 'Drafted from call notes', draftNote(draft, { title, url }))
-  } catch (error) {
-    console.error('call note not saved', tripId, error)
-  }
-  if (source.recordingId !== null && Number.isInteger(source.recordingId)) await removeQueuedCall(getEnv().SF_TOKENS, source.recordingId)
 }

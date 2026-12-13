@@ -46,6 +46,8 @@ export interface TranscriptDraft {
   otherPlaces: string[]
   /** International or domestic flights as said ("arrive Rome FCO 14 May from JFK"). */
   flights: string[]
+  /** Decisions left open and things to ask the client, for the builder's to-do list. */
+  openQuestions: string[]
   /** Two to five sentences for the trip builder: occasion, pace, hotels, must-dos, budget. */
   summary: string
 }
@@ -62,6 +64,7 @@ export interface MatchedDraft {
   interests: string[]
   otherPlaces: string[]
   flights: string[]
+  openQuestions: string[]
   /** Named hotels, experiences and travel mode per stay, in plan order (Dec 12 2026). */
   extras: CityExtras[]
   summary: string
@@ -72,7 +75,7 @@ export const MAX_TRANSCRIPT_CHARS = 400_000
 export const DRAFT_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['cities', 'departureDate', 'datesAsSaid', 'adults', 'children', 'interests', 'otherPlaces', 'flights', 'summary'],
+  required: ['cities', 'departureDate', 'datesAsSaid', 'adults', 'children', 'interests', 'otherPlaces', 'flights', 'openQuestions', 'summary'],
   properties: {
     cities: {
       type: 'array',
@@ -97,6 +100,7 @@ export const DRAFT_SCHEMA = {
     interests: { type: 'array', items: { type: 'string' } },
     otherPlaces: { type: 'array', items: { type: 'string' } },
     flights: { type: 'array', items: { type: 'string' } },
+    openQuestions: { type: 'array', items: { type: 'string' } },
     summary: { type: 'string' },
   },
 } as const
@@ -119,6 +123,7 @@ export function draftSystemPrompt(cityNames: readonly string[]): string {
     '- experiences: tours and experiences named for that stay, short and specific (e.g. "Vatican tour", "Colosseum underground tour", "pasta making class", "Chianti wine tasting"). Put a day trip to another place here, under the city it leaves from. Leave out vague wishes ("see the sights").',
     '- arriveBy: how they travel to that city from the previous one: train, car (private driver or rental), ferry, flight, or unknown if not said. Use unknown for the first city.',
     '- flights: flights as said, one per entry, with any airline, airport, date or time mentioned (e.g. "Arrive Rome FCO 14 May from Boston").',
+    '- openQuestions: what the trip builder still has to decide or ask the client, one short line each (e.g. "Client undecided between Amalfi Coast and Puglia", "Ask whether they want a driver or the train to Tuscany", "Confirm budget per night for hotels", "Check mobility: mother uses a cane"). Only things that came up on the call or are clearly missing for booking. At most 8.',
     '- adults and children: the travelling party if it was said, otherwise null.',
     '- interests: short phrases (e.g. "cooking class", "wine tasting in Chianti", "slow pace").',
     '- summary: 2 to 5 plain sentences for the trip builder: occasion, pace, hotel style, must-dos, budget, anything to watch for. No greeting.',
@@ -216,6 +221,7 @@ export function matchDraft(raw: unknown, cities: ReadonlyArray<{ id: string; nam
     interests: strings(draft.interests),
     otherPlaces: [...strings(draft.otherPlaces), ...unmatched.filter((name) => !strings(draft.otherPlaces).includes(name))],
     flights: strings(draft.flights, 10),
+    openQuestions: strings(draft.openQuestions, 8).map((q) => q.slice(0, 200)),
     summary: typeof draft.summary === 'string' ? draft.summary.trim().slice(0, 4000) : '',
   }
 }
@@ -256,4 +262,15 @@ function namedItems(draft: MatchedDraft): string[] {
     return named.length ? [`- ${city}: ${named.join('; ')}`] : []
   })
   return lines.length ? ['', 'Named on the call:', ...lines] : []
+}
+
+/** To-dos that come from the call itself, after the line-by-line ones from the build. */
+export function callTodos(draft: MatchedDraft, tripHasDeparture: boolean): string[] {
+  const todos: string[] = []
+  for (const flight of draft.flights ?? []) todos.push(`Add flight: ${flight}`)
+  for (const place of draft.otherPlaces) todos.push(`Mentioned on the call, not on the city list: ${place}. Day trip, extra stop, or skip?`)
+  if (!tripHasDeparture && !draft.departureDate) todos.push(`Confirm travel dates${draft.datesAsSaid ? ` (said: ${draft.datesAsSaid})` : ''}`)
+  if (draft.adults === null) todos.push('Ask how many are travelling, and children’s ages')
+  for (const question of draft.openQuestions ?? []) todos.push(question)
+  return todos
 }

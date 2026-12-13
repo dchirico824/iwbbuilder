@@ -696,6 +696,8 @@ Peter: "Ultimately it would make sense that the call automatically goes and buil
 - Flights: kept in the call notes. Build has no flight line type yet; Peter to choose which Sugati type to use.
 All lines are written in one insert. Checked on TEST- New trip from app (Dec 12 2026): Casa Mastroianni, Private Vatican Tour (Eva Polino), a TBD pasta class and a Rome → Florence train, then the lines were removed.
 
+**The builder's prompt (Dec 12 2026, Peter: "return a prompt somewhere for the builder to add details or prompt questions about using certain suppliers").** Building from a call (automatically or by hand) adds an open Task on the trip, "Review call draft: <call>", owned by whoever built it (the recorder for Fathom), due today, with the call notes as its description. Each thing to settle is a subtask (`IWB_Parent_Task_Id__c`), so it shows in My tasks and can be ticked off: confirm each library match ("confirm Private Vatican Tour (from the library, for "Vatican tour")"), find what was named but not in the library, pick a hotel for each TBD stay, book each train/transfer/ferry, add each flight, decide on places not on the city list, missing dates or party size, and the AI's open questions from the call (undecided options, budget, mobility). This replaces the completed "Drafted from call" note task.
+
 No new Salesforce fields. Cost: one Claude Opus 5.5 call per transcript, roughly 5–10 cents for an hour-long call.
 
 Open: voice notes (needs a speech-to-text step, e.g. Workers AI Whisper); whether Fathom's webhook covers every consultant's calls (Team plan "shared team recordings").

@@ -12,9 +12,9 @@ import { roleFor, ROLES } from './config/roles'
 import type { KVLike } from './env'
 import { queueCall, type QueuedCall, type ReviewReason } from './call-queue'
 import { clientEmails, meetingDate, meetingTitle, transcriptText, type FathomMeeting, type FathomTranscriptItem } from './fathom'
-import { draftNote, type MatchedDraft } from './transcript-draft'
+import { callTodos, draftNote, type MatchedDraft } from './transcript-draft'
 import type { SalesforceClient } from './salesforce/client'
-import { buildBlankTrip, logCallNote, openTripsForEmails, setDepartureIfEmpty } from './salesforce/call-draft'
+import { buildBlankTrip, createReviewTask, openTripsForEmails, setDepartureIfEmpty, userIdFor } from './salesforce/call-draft'
 
 export type CallOutcome =
   | { status: 'ignored'; why: string }
@@ -83,10 +83,21 @@ export async function processFathomCall(meeting: FathomMeeting, deps: CallDeps):
   }
   const result = await buildBlankTrip(client, trip.id, draft.plan, draft.extras)
   if (!result.ok) return queue(result.error === 'notEmpty' ? 'notEmpty' : 'buildFailed', [trip.id])
+  // The builder's prompt: an open task with the call notes and what to pick, book or ask.
   try {
-    await logCallNote(client, trip.id, `Drafted from call: ${title}`, draftNote(draft, { title, url }))
+    const ownerId = await userIdFor(client, recorder)
+    if (ownerId) {
+      await createReviewTask(client, {
+        tripId: trip.id,
+        ownerId,
+        title,
+        note: draftNote(draft, { title, url }),
+        todos: [...(result.todos ?? []), ...callTodos(draft, true)],
+        today: (deps.now?.() ?? new Date()).toISOString().slice(0, 10),
+      })
+    }
   } catch (error) {
-    console.error('call note not saved', trip.id, error)
+    console.error('call review task not saved', trip.id, error)
   }
   return { status: 'built', tripId: trip.id, created: result.created }
 }
