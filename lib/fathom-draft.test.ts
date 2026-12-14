@@ -5,7 +5,7 @@ import { callsForTrip, getRecordedCall, listRecordedCalls, type RecordedCall } f
 import type { FathomMeeting } from './fathom'
 import { recordFathomCall, type CallDeps } from './fathom-draft'
 import type { SalesforceClient } from './salesforce/client'
-import { buildBlankTrip, createReviewTask } from './salesforce/call-draft'
+import { buildBlankTrip, createReviewTask, PROPOSED_TABLE } from './salesforce/call-draft'
 import { callTodos, type MatchedDraft } from './transcript-draft'
 
 const TRIP = '006000000000001AAA'
@@ -22,6 +22,7 @@ function fakeSf(opts: {
   trips: Array<{ Id: string; departure: string | null; lines: number }>
   hotels?: Array<Record<string, unknown>>
   tours?: Array<Record<string, unknown>>
+  dinners?: Array<Record<string, unknown>>
 }) {
   const writes: Array<{ op: string; sobject: string; fields: Record<string, unknown> }> = []
   const client: SalesforceClient = {
@@ -44,6 +45,11 @@ function fakeSf(opts: {
         return names.map((Name, i) => ({ Id: `012000000000${String(i).padStart(3, '0')}AAA`, Name })) as T[]
       }
       if (/FROM sugati__Supplier__c WHERE Name =/.test(query)) return [{ Id: 'a0S000000000001AAA' }] as T[]
+      if (/FROM sugati__Supplier__c WHERE Name IN/.test(query))
+        return [...query.matchAll(/'([^']+)'/g)].map((m, i) => ({ Id: `a0S0000000000D${i}AAA`, Name: m[1] })).filter((r) => r.Name !== 'Uncovered Sicily') as T[]
+      if (/FROM sugati__Activity__c\s+WHERE Name IN/.test(query))
+        return (opts.dinners ?? []) as T[]
+      if (/FROM sugati__Activity__c\s+WHERE sugati__WH_Supplier__c IN/.test(query)) return [] as T[]
       if (/FROM sugati__Supplier__c\s+WHERE sugati__S_Where_to_go__c/.test(query)) return (opts.hotels ?? []) as T[]
       if (/FROM sugati__Activity__c\s+WHERE sugati__WH_Where_to_go__c/.test(query)) return (opts.tours ?? []) as T[]
       return [] as T[]
@@ -150,9 +156,13 @@ describe('callsForTrip', () => {
 describe('building from a call', () => {
   it('builds the stays and leaves an open review task', async () => {
     const { client, writes } = fakeSf({ trips: [{ Id: TRIP, departure: '2027-05-10', lines: 0 }] })
-    const result = await buildBlankTrip(client, TRIP, PLAN_ROME, [])
-    expect(result).toMatchObject({ ok: true, created: 1, todos: ['Rome (3 nights): pick a hotel'] })
-    await createReviewTask(client, { tripId: TRIP, ownerId: '005000000000001AAA', title: 'Consult', note: 'notes', todos: result.ok ? result.todos! : [] })
+    const result = await buildBlankTrip(client, TRIP, PLAN_ROME, [{ whereToGoId: ROME, hotel: null, experiences: [], arriveBy: 'unknown' }])
+    expect(result).toMatchObject({ ok: true, created: 1 })
+    expect(result.ok && result.todos).toEqual([
+      'Hotel choice needed — Rome (3 nights, from day 1): No saved hotels for this city: missing library item.',
+      'Missing library item — Rome, day 1: the first-night default Evo Hosteria isn\'t in the library. Pick a saved restaurant',
+    ])
+    await createReviewTask(client, { tripId: TRIP, ownerId: '005000000000001AAA', title: 'Consult', note: 'notes', todos: ['Rome (3 nights): pick a hotel'] })
     const tasks = writes.filter((w) => w.sobject === 'Task').map((w) => w.fields)
     expect(tasks[0]).toMatchObject({ WhatId: TRIP, Subject: 'Review call draft: Consult', Status: 'Not Started', OwnerId: '005000000000001AAA' })
     expect(tasks[1]).toMatchObject({ Subject: 'Rome (3 nights): pick a hotel', IWB_Parent_Task_Id__c: expect.stringMatching(/^new-/) })
@@ -198,7 +208,7 @@ describe('named hotels, tours and travel from the call', () => {
       sugati__SB_From_Date__c: '2027-05-11',
       sugati__SB_Supplier__c: 'a0S00000000000GAAA',
     })
-    expect(lines.find((f) => f.sugati__SB_Itinerary_Title__c === 'Truffle hunt')).toMatchObject({ sugati__SB_Day__c: 3, Needs_Research__c: true })
+    expect(lines.find((f) => f.sugati__SB_Itinerary_Title__c === 'Truffle Hunt')).toMatchObject({ sugati__SB_Day__c: 3, Needs_Research__c: true })
     expect(lines.find((f) => f.sugati__SB_Itinerary_Title__c === 'Train from Rome to Florence')).toMatchObject({ sugati__SB_Day__c: 4, Needs_Research__c: true })
   })
 })
@@ -210,6 +220,7 @@ describe('the builder’s review task', () => {
       trips: [{ Id: TRIP, departure: '2027-05-10', lines: 0 }],
       hotels: [{ Id: 'a0S00000000000HAAA', Name: 'Hotel de Russie' }],
       tours: [{ Id: 'a0A00000000000VAAA', Name: 'Private Vatican Tour', sugati__WH_Supplier__c: 'a0S00000000000GAAA' }],
+      dinners: [{ Id: 'a0A00000000000EAAA', Name: 'Evo Hosteria', sugati__WH_Where_to_go__c: ROME, sugati__WH_Supplier__c: null }],
     })
     const d = draft({
       plan: [
@@ -236,15 +247,19 @@ describe('the builder’s review task', () => {
     const subjects = writes.filter((w) => w.sobject === 'Task').map((w) => w.fields.Subject)
     expect(subjects).toEqual([
       'Review call draft: Consult',
-      'Rome (3 nights): confirm Hotel de Russie (from the library, for “Hotel de Russie”)',
-      'Florence (2 nights): pick a hotel',
-      'Rome, day 2: confirm Private Vatican Tour (from the library, for “Vatican tour”)',
-      'Rome, day 3: find a supplier for “pasta class” (not in the library)',
-      'Day 4: book the train from Rome to Florence',
+      'Room selection needed — Rome (3 nights, from day 1): Hotel de Russie is proposed (for “Hotel de Russie”). Pick the room type and rooms, subject to availability',
+      'Hotel choice needed — Florence (2 nights, from day 4): Saved options: Hotel de Russie.',
+      'Schedule needed — Rome, day 2: Private Vatican Tour (from the library, for “Vatican tour”). Set the time, subject to availability',
+      'Supplier confirmation needed — Rome, day 3: “pasta class” isn\'t in the library. Rome tours usually go to Eva Polino — Once in Rome: check they offer it, or pick a saved alternative',
+      'Schedule needed — day 4: train from Rome to Florence with Trenitalia (company default). Set the time',
+      'Schedule needed — Rome, day 1: Dinner Reservations — Evo Hosteria (company default, proposed). Set the time',
+      'Missing library item — Florence, day 4: the first-night default Vini e Vecchi Sapori isn\'t in the library. Pick a saved restaurant',
       'Add flight: Arrive FCO 10 May from Boston',
-      'Mentioned on the call, not on the city list: Pompeii. Day trip, extra stop, or skip?',
       'Ask how many are travelling, and children’s ages',
+      'Mentioned on the call, not on the city list: Pompeii. Day trip, extra stop, or skip?',
       'Client undecided between a driver or the train to Tuscany',
     ])
+    const dinner = writes.find((w) => w.fields.sugati__SB_Itinerary_Title__c === 'Dinner Reservations — Evo Hosteria')?.fields
+    expect(dinner).toMatchObject({ sugati__SB_Day__c: 1, sugati__SB_What_to_do__c: 'a0A00000000000EAAA', sugati__SB_Itinerary_Description__c: PROPOSED_TABLE })
   })
 })
