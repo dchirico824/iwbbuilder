@@ -139,7 +139,7 @@ export function Workspace({
                   type="button"
                   aria-pressed={view === value}
                   onClick={() => chooseView(value)}
-                  className={`rounded-[3px] px-[15px] py-2.5 font-button text-sm focus-ring max-[800px]:px-2 ${
+                  className={`rounded-[3px] px-[15px] py-2.5 font-button font-bold text-sm focus-ring max-[800px]:px-2 ${
                     view === value ? 'bg-iwb-green text-iwb-cream' : ''
                   }`}
                 >
@@ -157,7 +157,7 @@ export function Workspace({
               type="button"
               aria-pressed={scope === value}
               onClick={() => router.push(value === 'all' ? '/?scope=all' : '/')}
-              className={`rounded-full border px-4 py-1.5 font-button text-sm focus-ring ${
+              className={`rounded-full border px-4 py-1.5 font-button font-bold text-sm focus-ring ${
                 scope === value ? 'border-iwb-green bg-iwb-green text-iwb-cream' : 'border-[#cdbda9] hover:border-iwb-green'
               }`}
             >
@@ -168,7 +168,7 @@ export function Workspace({
             <button
               type="button"
               onClick={() => router.push('/trips/new')}
-              className="ml-auto rounded-full bg-iwb-green px-4 py-1.5 font-button text-sm text-iwb-cream hover:opacity-90 focus-ring"
+              className="ml-auto rounded-full bg-iwb-green px-4 py-1.5 font-button font-bold text-sm text-iwb-cream hover:opacity-90 focus-ring"
             >
               {all.newTrip.button}
             </button>
@@ -242,7 +242,7 @@ export function Workspace({
               </option>
             ))}
           </select>
-          <button type="button" onClick={clearFilters} className="py-2 font-button text-sm text-iwb-green hover:underline focus-ring">
+          <button type="button" onClick={clearFilters} className="py-2 font-button font-bold text-sm text-iwb-green hover:underline focus-ring">
             {t.clear}
           </button>
           <span aria-live="polite" className="ml-auto text-xs">
@@ -288,7 +288,7 @@ function PrimaryButton({ children, onClick, label, full = false }: { children: R
       type="button"
       onClick={onClick}
       aria-label={label}
-      className={`rounded border border-iwb-green bg-iwb-green px-[15px] py-2.5 font-button text-sm text-iwb-cream focus-ring ${full ? 'mt-3 w-full' : ''}`}
+      className={`rounded border border-iwb-green bg-iwb-green px-[15px] py-2.5 font-button font-bold text-sm text-iwb-cream focus-ring ${full ? 'mt-3 w-full' : ''}`}
     >
       {children}
     </button>
@@ -490,7 +490,7 @@ function FocusView({ trips, fallback, onOpen }: { trips: WorkspaceTrip[]; fallba
                       type="button"
                       onClick={() => onOpen(trip.id)}
                       aria-label={t.openNamed(trip.name)}
-                      className="py-2 text-left font-button text-sm text-iwb-green hover:underline focus-ring"
+                      className="py-2 text-left font-button font-bold text-sm text-iwb-green hover:underline focus-ring"
                     >
                       {t.open}
                     </button>
@@ -734,7 +734,7 @@ function TripDialog({ trip, onClose, onOpenTrip }: { trip: WorkspaceTrip | null;
             <button
               type="button"
               onClick={onClose}
-              className="rounded border border-iwb-green px-[15px] py-2.5 font-button text-sm text-iwb-green focus-ring"
+              className="rounded border border-iwb-green px-[15px] py-2.5 font-button font-bold text-sm text-iwb-green focus-ring"
             >
               {t.back}
             </button>

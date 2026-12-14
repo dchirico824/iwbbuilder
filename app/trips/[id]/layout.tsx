@@ -71,7 +71,7 @@ export default async function TripLayout({
             href={workflow?.itineraryUrl ?? digitalItineraryUrl(id, null)}
             target="_blank"
             rel="noopener noreferrer"
-            className="ml-auto shrink-0 rounded-full border border-iwb-green px-4 py-1.5 text-xs text-iwb-green hover:bg-iwb-green hover:text-iwb-canvas"
+            className="ml-auto shrink-0 rounded-full border border-iwb-green px-4 py-1.5 font-bold text-xs text-iwb-green hover:bg-iwb-green hover:text-iwb-canvas"
           >
             {t.trip.digitalItinerary} ↗
           </a>

@@ -87,7 +87,7 @@ export function BookingFiles({ bookingId }: { bookingId: string }) {
         <h3 id={`files-${bookingId}`} className="text-xs font-semibold uppercase tracking-wider text-iwb-charcoal/70">
           {t.title}
         </h3>
-        <label className="cursor-pointer rounded-full border border-iwb-sand px-3 py-1 font-button text-xs text-iwb-green hover:border-iwb-apricot">
+        <label className="cursor-pointer rounded-full border border-iwb-sand px-3 py-1 font-button font-bold text-xs text-iwb-green hover:border-iwb-apricot">
           {t.add}
           <input
             ref={input}

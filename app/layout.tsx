@@ -60,7 +60,7 @@ async function TopNav() {
       >
         <button
           type="submit"
-          className="rounded-full border border-iwb-apricot/60 px-3 py-1 font-button text-xs text-iwb-apricot hover:bg-iwb-apricot hover:text-iwb-green"
+          className="rounded-full border border-iwb-apricot/60 px-3 py-1 font-button font-bold text-xs text-iwb-apricot hover:bg-iwb-apricot hover:text-iwb-green"
         >
           {t.nav.signOut}
         </button>

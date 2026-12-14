@@ -17,7 +17,7 @@ export interface RelatedChoice {
 }
 
 const field = 'mt-0.5 w-full rounded-xl border border-iwb-sand px-3 py-1.5 text-sm disabled:opacity-50'
-const primary = 'rounded-full bg-iwb-green px-4 py-1.5 font-button text-sm text-iwb-cream hover:opacity-90 disabled:opacity-50'
+const primary = 'rounded-full bg-iwb-green px-4 py-1.5 font-button font-bold text-sm text-iwb-cream hover:opacity-90 disabled:opacity-50'
 const quiet = 'rounded-full px-3 py-1.5 text-sm text-iwb-charcoal/70 hover:bg-iwb-canvas'
 
 let assigneesCache: Promise<{ people: Array<{ id: string; name: string }>; me: string }> | null = null
@@ -205,7 +205,7 @@ export function TaskPanel({
             {task ? t.save : t.create}
           </button>
           {task && (
-            <button type="button" disabled={busy} onClick={() => done(!task.closed)} className="rounded-full border border-iwb-green px-4 py-1.5 font-button text-sm text-iwb-green hover:bg-iwb-canvas disabled:opacity-50">
+            <button type="button" disabled={busy} onClick={() => done(!task.closed)} className="rounded-full border border-iwb-green px-4 py-1.5 font-button font-bold text-sm text-iwb-green hover:bg-iwb-canvas disabled:opacity-50">
               {task.closed ? t.reopen : t.complete}
             </button>
           )}
@@ -259,7 +259,7 @@ function Subtasks({ parent }: { parent: AppTask }) {
           {t.subtasks}
           {items ? ` (${items.filter((i) => !i.closed).length}/${items.length})` : ''}
         </h3>
-        <button type="button" disabled={working.busy || parent.closed} onClick={() => setAdding(true)} className="rounded-full border border-iwb-sand px-3 py-1 font-button text-xs text-iwb-green hover:border-iwb-apricot disabled:opacity-50">
+        <button type="button" disabled={working.busy || parent.closed} onClick={() => setAdding(true)} className="rounded-full border border-iwb-sand px-3 py-1 font-button font-bold text-xs text-iwb-green hover:border-iwb-apricot disabled:opacity-50">
           {t.addSubtask}
         </button>
       </div>
@@ -290,7 +290,7 @@ export function AddTaskButton({ related, className = '', onSaved }: { related: r
   const [open, setOpen] = useState(false)
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className={`rounded-full border border-iwb-sand px-3 py-1 font-button text-xs text-iwb-green hover:border-iwb-apricot ${className}`}>
+      <button type="button" onClick={() => setOpen(true)} className={`rounded-full border border-iwb-sand px-3 py-1 font-button font-bold text-xs text-iwb-green hover:border-iwb-apricot ${className}`}>
         {t.add}
       </button>
       {open && <TaskPanel task={null} related={related} onClose={() => setOpen(false)} onSaved={onSaved} />}

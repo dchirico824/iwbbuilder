@@ -351,7 +351,7 @@ export function BookingDrawer({
                 window.location.href = mail.href
                 save(t.working.saving, () => emailedPartner(current.id, current.taskTitle ?? current.name))
               }}
-              className="rounded-full bg-iwb-green px-3 py-1 font-button text-xs text-iwb-cream hover:opacity-90 disabled:opacity-50"
+              className="rounded-full bg-iwb-green px-3 py-1 font-button font-bold text-xs text-iwb-cream hover:opacity-90 disabled:opacity-50"
             >
               ✉ {b.emailPartner}
             </button>
@@ -483,7 +483,7 @@ export function BookingDrawer({
             type="button"
             disabled={pending}
             onClick={() => save(t.working.updatingStage, () => resume(current.id), setBlocked)}
-            className="rounded-full bg-iwb-green px-4 py-1.5 font-button text-sm text-iwb-cream hover:opacity-90 disabled:opacity-50"
+            className="rounded-full bg-iwb-green px-4 py-1.5 font-button font-bold text-sm text-iwb-cream hover:opacity-90 disabled:opacity-50"
           >
             {w.resume(resumeTo)}
           </button>
@@ -529,7 +529,7 @@ export function BookingDrawer({
                 type="button"
                 disabled={pending || !whatChanged.trim()}
                 onClick={submitModify}
-                className="rounded-full bg-iwb-green px-4 py-1.5 font-button text-sm text-iwb-cream hover:opacity-90 disabled:opacity-50"
+                className="rounded-full bg-iwb-green px-4 py-1.5 font-button font-bold text-sm text-iwb-cream hover:opacity-90 disabled:opacity-50"
               >
                 {w.moveToModify}
               </button>
@@ -776,7 +776,7 @@ export function BookingDrawer({
                   }),
                 )
               }}
-              className="rounded-full bg-red-700 px-4 py-1.5 font-button text-sm text-white hover:opacity-90 disabled:opacity-50"
+              className="rounded-full bg-red-700 px-4 py-1.5 font-button font-bold text-sm text-white hover:opacity-90 disabled:opacity-50"
             >
               {b.cancel.do}
             </button>
