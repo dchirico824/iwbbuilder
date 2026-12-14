@@ -12,7 +12,7 @@ import { byTrip, type TripHead } from '@/lib/by-trip'
 import { lineMatches, searchWords, searchWork } from '@/lib/task-search'
 import type { AppTask } from '@/lib/tasks'
 import { AddTaskButton, TaskItem, type RelatedChoice } from '@/components/tasks'
-import { PauseLabel } from '@/components/pause-label'
+import { BookingStageBadge } from '@/components/stage-badge'
 import { bucketFor } from '@/lib/work-buckets'
 import { flagsForLine, type RaisedTravelerFlag } from '@/lib/traveler-flags'
 import { TravelerFlagRow } from '@/components/traveler-flag-row'
@@ -184,14 +184,16 @@ export function WorkList({
                       <span
                         title={booking.stage ?? ''}
                         className={`w-9 shrink-0 rounded-md py-1 text-center font-bold ${
-                          step
+                          step === 7
+                            ? 'bg-iwb-green text-[11px] text-white'
+                            : step
                             ? 'bg-iwb-sand text-[11px] text-iwb-green'
                             : pauseTone(booking.stage) === 'modify'
                               ? 'bg-purple-100 text-sm text-purple-800'
                               : 'bg-amber-100 text-sm text-amber-900'
                         }`}
                       >
-                        {step ?? '⏸'}
+                        {step === 7 ? '✓' : (step ?? '⏸')}
                       </span>
                       <ComponentIconTile kind={componentIcon(booking.componentType)} label={booking.componentType} />
                       <span className="min-w-0 flex-1">
@@ -202,11 +204,7 @@ export function WorkList({
                         )}
                         <span className="block truncate text-[15px] font-bold text-iwb-green">{booking.taskTitle ?? booking.name}</span>
                         <span className="flex flex-wrap items-center gap-x-2 text-xs text-iwb-charcoal/70">
-                          {pauseTone(booking.stage) ? (
-                            <PauseLabel stage={booking.stage} from={booking.pausedFrom} fromText={w.fromStage} />
-                          ) : (
-                            <span>{booking.stage}</span>
-                          )}
+                          <BookingStageBadge stage={booking.stage} from={booking.pausedFrom} fromText={w.fromStage} />
                           {booking.assigneeName && (
                             <span className={showOwner ? 'font-semibold text-iwb-green' : ''}>· {t.tasks.forWhom(booking.assigneeName)}</span>
                           )}

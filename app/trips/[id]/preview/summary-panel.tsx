@@ -69,7 +69,7 @@ export function SummaryPanel({ tripId, html, current, state, upToDate, hasConfig
             type="button"
             disabled={working.busy}
             onClick={write}
-            className="mt-4 rounded-full bg-iwb-green px-5 py-2 font-button text-xs uppercase tracking-widest text-iwb-canvas disabled:opacity-40"
+            className="mt-4 rounded-full bg-iwb-green px-5 py-2 font-button font-bold text-xs uppercase tracking-widest text-iwb-canvas disabled:opacity-40"
           >
             {state === 'edited' ? t.summaryRewrite : t.summaryWrite}
           </button>

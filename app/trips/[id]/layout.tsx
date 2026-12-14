@@ -11,6 +11,7 @@ import { TravelerFlagRow } from '@/components/traveler-flag-row'
 import { getStrings } from '@/lib/i18n/server'
 import { loadWorkflow } from '@/lib/salesforce/workflow'
 import { digitalItineraryUrl } from '@/lib/workflow'
+import { TripTabs } from './trip-tabs'
 import { WorkflowBar } from './workflow-bar'
 
 export const dynamic = 'force-dynamic'
@@ -70,7 +71,7 @@ export default async function TripLayout({
             href={workflow?.itineraryUrl ?? digitalItineraryUrl(id, null)}
             target="_blank"
             rel="noopener noreferrer"
-            className="ml-auto shrink-0 rounded-full border border-iwb-green px-4 py-1.5 text-xs text-iwb-green hover:bg-iwb-green hover:text-iwb-canvas"
+            className="ml-auto shrink-0 rounded-full border border-iwb-green px-4 py-1.5 font-bold text-xs text-iwb-green hover:bg-iwb-green hover:text-iwb-canvas"
           >
             {t.trip.digitalItinerary} ↗
           </a>
@@ -100,17 +101,7 @@ export default async function TripLayout({
           </ul>
         )}
 
-        <nav className="mt-4 flex gap-1">
-          {tabs.map((tab) => (
-            <Link
-              key={tab.href}
-              href={tab.href as never}
-              className="rounded-t-2xl border border-b-0 border-transparent px-4 py-2 font-button text-sm text-iwb-green hover:border-iwb-sand hover:bg-iwb-canvas"
-            >
-              {tab.label}
-            </Link>
-          ))}
-        </nav>
+        <TripTabs tabs={tabs} />
       </header>
 
       {children}

@@ -48,7 +48,7 @@ export function CancelTrip({ tripId, openLines }: { tripId: string; openLines: n
               router.refresh()
             })
           }}
-          className="rounded-full bg-red-700 px-4 py-1.5 font-button text-sm text-white hover:opacity-90 disabled:opacity-50"
+          className="rounded-full bg-red-700 px-4 py-1.5 font-button font-bold text-sm text-white hover:opacity-90 disabled:opacity-50"
         >
           {t.tripTitle}
         </button>

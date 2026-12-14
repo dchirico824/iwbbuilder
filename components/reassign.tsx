@@ -10,7 +10,7 @@ import type { BookingDetail } from '@/lib/salesforce/booking-types'
 import type { BookerOption, OpenTripLoad } from '@/lib/team-load'
 
 const select = 'rounded-full border border-iwb-sand bg-white px-3 py-1 text-sm disabled:opacity-50'
-const button = 'rounded-full bg-iwb-green px-3 py-1 font-button text-xs text-iwb-cream hover:opacity-90 disabled:opacity-50'
+const button = 'rounded-full bg-iwb-green px-3 py-1 font-button font-bold text-xs text-iwb-cream hover:opacity-90 disabled:opacity-50'
 
 function useReassign() {
   const t = useStrings()
