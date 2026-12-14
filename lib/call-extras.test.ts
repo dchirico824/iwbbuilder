@@ -58,3 +58,16 @@ describe('planExtraLines', () => {
     expect(extrasForPlan([plan[1]], extras)).toEqual([null])
   })
 })
+
+describe('transfer legs remember the city they leave', () => {
+  it('sets fromWhereToGoId', () => {
+    const plan: PlanCity[] = [
+      { segment: null, whereToGoId: 'R', whereToGoName: 'Rome', nights: 2 },
+      { segment: null, whereToGoId: 'F', whereToGoName: 'Florence', nights: 2 },
+    ]
+    const [leg] = planExtraLines(plan, blankStays(plan, '2027-05-10'), [
+      { whereToGoId: 'F', hotel: null, experiences: [], arriveBy: 'car' },
+    ])
+    expect(leg).toMatchObject({ kind: 'car', whereToGoId: 'F', fromWhereToGoId: 'R', title: 'Private transfer from Rome to Florence' })
+  })
+})

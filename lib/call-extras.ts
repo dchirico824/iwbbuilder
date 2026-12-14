@@ -66,6 +66,8 @@ export interface ExtraLine {
   title: string
   /** Look this up in the city's library (tours only). */
   lookUp: boolean
+  /** Travel legs: the city left (company defaults go by where a transfer starts). */
+  fromWhereToGoId?: string
 }
 
 /** The extras for each stay, by position; extras follow their city if the builder reordered the plan. */
@@ -100,6 +102,7 @@ export function planExtraLines(plan: readonly PlanCity[], stays: readonly BlankS
         whereToGoId: stay.whereToGoId,
         title: `${TRAVEL_WORD[extra.arriveBy]} from ${plan[index - 1].whereToGoName} to ${plan[index].whereToGoName}`,
         lookUp: false,
+        fromWhereToGoId: plan[index - 1].whereToGoId,
       })
     }
     const fullDays = Math.max(1, stay.nights - 1)

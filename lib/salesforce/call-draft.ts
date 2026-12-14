@@ -86,8 +86,11 @@ export async function buildBlankTrip(
     const cityName = (id: string) => plan.find((city) => city.whereToGoId === id)?.whereToGoName ?? ''
 
     // Company defaults this trip can use (Derek's sections 3 and 6).
-    const defaultFor = (kind: ExtraKind, cityId: string, service = '') => defaultSupplierFor(kind, cityName(cityId), service)
-    const wantedDefaults = new Set(extraLines.map((line) => defaultFor(line.kind, line.whereToGoId, line.title)?.supplier).filter((n): n is string => Boolean(n)))
+    // A transfer goes by the city it leaves (Rome → Stefano Rome Cabs), then the one it reaches.
+    const defaultFor = (line: { kind: ExtraKind; whereToGoId: string; fromWhereToGoId?: string; title: string }) =>
+      (line.fromWhereToGoId ? defaultSupplierFor(line.kind, cityName(line.fromWhereToGoId), line.title) : null) ??
+      defaultSupplierFor(line.kind, cityName(line.whereToGoId), line.title)
+    const wantedDefaults = new Set(extraLines.map((line) => defaultFor(line)?.supplier).filter((n): n is string => Boolean(n)))
     const firstStay = new Map<string, number>()
     stays.forEach((stay, index) => (firstStay.has(stay.whereToGoId) ? null : firstStay.set(stay.whereToGoId, index)))
     const dinnerWanted = fromCall
@@ -162,7 +165,7 @@ export async function buildBlankTrip(
 
     for (const extra of extraLines) {
       const city = cityName(extra.whereToGoId)
-      const fallback = defaultFor(extra.kind, extra.whereToGoId, extra.title)
+      const fallback = defaultFor(extra)
       const fallbackId = fallback ? (defaults.get(fallback.supplier) ?? null) : null
       let place: LibraryPlace | null = null
       if (extra.lookUp) {
