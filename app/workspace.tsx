@@ -139,7 +139,7 @@ export function Workspace({
                   type="button"
                   aria-pressed={view === value}
                   onClick={() => chooseView(value)}
-                  className={`rounded-[3px] px-[15px] py-2.5 font-button text-sm focus-ring max-[800px]:px-2 ${
+                  className={`rounded-[3px] px-[15px] py-2.5 font-button font-bold text-sm focus-ring max-[800px]:px-2 ${
                     view === value ? 'bg-iwb-green text-iwb-cream' : ''
                   }`}
                 >
@@ -157,7 +157,7 @@ export function Workspace({
               type="button"
               aria-pressed={scope === value}
               onClick={() => router.push(value === 'all' ? '/?scope=all' : '/')}
-              className={`rounded-full border px-4 py-1.5 font-button text-sm focus-ring ${
+              className={`rounded-full border px-4 py-1.5 font-button font-bold text-sm focus-ring ${
                 scope === value ? 'border-iwb-green bg-iwb-green text-iwb-cream' : 'border-[#cdbda9] hover:border-iwb-green'
               }`}
             >
@@ -168,7 +168,7 @@ export function Workspace({
             <button
               type="button"
               onClick={() => router.push('/trips/new')}
-              className="ml-auto rounded-full bg-iwb-green px-4 py-1.5 font-button text-sm text-iwb-cream hover:opacity-90 focus-ring"
+              className="ml-auto rounded-full bg-iwb-green px-4 py-1.5 font-button font-bold text-sm text-iwb-cream hover:opacity-90 focus-ring"
             >
               {all.newTrip.button}
             </button>
@@ -242,7 +242,7 @@ export function Workspace({
               </option>
             ))}
           </select>
-          <button type="button" onClick={clearFilters} className="py-2 font-button text-sm text-iwb-green hover:underline focus-ring">
+          <button type="button" onClick={clearFilters} className="py-2 font-button font-bold text-sm text-iwb-green hover:underline focus-ring">
             {t.clear}
           </button>
           <span aria-live="polite" className="ml-auto text-xs">
@@ -288,7 +288,7 @@ function PrimaryButton({ children, onClick, label, full = false }: { children: R
       type="button"
       onClick={onClick}
       aria-label={label}
-      className={`rounded border border-iwb-green bg-iwb-green px-[15px] py-2.5 font-button text-sm text-iwb-cream focus-ring ${full ? 'mt-3 w-full' : ''}`}
+      className={`rounded border border-iwb-green bg-iwb-green px-[15px] py-2.5 font-button font-bold text-sm text-iwb-cream focus-ring ${full ? 'mt-3 w-full' : ''}`}
     >
       {children}
     </button>
@@ -400,9 +400,21 @@ function Photo({ image, className, children }: { image: WorkspaceImage; classNam
 
 function StageLabel({ trip, className = '' }: { trip: WorkspaceTrip; className?: string }) {
   const all = useStrings()
-  const locale = useLocale()
   const t = all.workspace
-  return <span className={`text-[11px] font-bold tracking-[0.15px] text-iwb-green ${className}`}>{trip.deferred ? t.deferred : t.stages[trip.stage]}</span>
+  // A coloured pill rather than plain text (Peter, Dec 14 2026): apricot while in progress, solid
+  // green once the contract is signed, grey when deferred.
+  const tone = trip.deferred
+    ? 'bg-iwb-sand text-iwb-charcoal/80'
+    : trip.stage === 6
+      ? 'bg-iwb-green text-white'
+      : 'bg-[#F6E3CC] text-iwb-green'
+  return (
+    <span className={`inline-flex w-fit items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-bold tracking-[0.15px] ${tone} ${className}`}>
+      <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${trip.deferred ? 'bg-iwb-charcoal/50' : trip.stage === 6 ? 'bg-white' : 'bg-iwb-apricot'}`} />
+      {trip.deferred ? t.deferred : t.stages[trip.stage]}
+      {!trip.deferred && <span className="font-normal opacity-70">{trip.stage + 1}/7</span>}
+    </span>
+  )
 }
 
 // ---------------------------------------------------------------------------------------
@@ -478,7 +490,7 @@ function FocusView({ trips, fallback, onOpen }: { trips: WorkspaceTrip[]; fallba
                       type="button"
                       onClick={() => onOpen(trip.id)}
                       aria-label={t.openNamed(trip.name)}
-                      className="py-2 text-left font-button text-sm text-iwb-green hover:underline focus-ring"
+                      className="py-2 text-left font-button font-bold text-sm text-iwb-green hover:underline focus-ring"
                     >
                       {t.open}
                     </button>
@@ -505,7 +517,7 @@ function FocusView({ trips, fallback, onOpen }: { trips: WorkspaceTrip[]; fallba
           >
             <div className="min-w-0">
               <span className="flex min-w-0 items-center gap-2"><span className="truncate text-[15px] font-bold text-iwb-green">{trip.name}</span><TravelerFlagRow flags={trip.travelerFlags} /></span>
-              <StageLabel trip={trip} className="mt-1 block" />
+              <StageLabel trip={trip} className="mt-1" />
               <Progress trip={trip} />
             </div>
             <div className="self-center text-right text-xs text-[#6c6860]">{formatDeparture(trip.departureDate, all, locale)} &nbsp;›</div>
@@ -572,7 +584,6 @@ function JourneyView({ trips, openTab }: { trips: WorkspaceTrip[]; openTab: 'bui
             <div>
               <StageLabel trip={trip} />
               <Progress trip={trip} dots />
-              <div className="text-xs text-[#6c6860]">{t.stageShort(trip.stage + 1)}</div>
             </div>
             <div>
               <strong className="text-iwb-green">{title}</strong>
@@ -615,10 +626,10 @@ function PortfolioView({
               className="flex min-w-0 flex-col overflow-hidden rounded-md border border-iwb-line bg-iwb-paper transition hover:-translate-y-0.5 hover:border-[#b79c7c] motion-reduce:transition-none motion-reduce:hover:translate-y-0"
             >
               <Photo image={trip.image} className="relative h-[117px]">
-                <StageLabel trip={trip} className="absolute bottom-2.5 left-2.5 rounded-[3px] bg-iwb-cream px-2 py-1.5 font-sans" />
+                <StageLabel trip={trip} className="absolute bottom-2.5 left-2.5 shadow-sm" />
               </Photo>
               <div className="flex flex-1 flex-col p-4">
-                <h3 className="flex items-center gap-2 font-button text-lg font-bold text-iwb-green">{trip.name}<TravelerFlagRow flags={trip.travelerFlags} /></h3>
+                <h3 className="flex items-center gap-2 font-serif text-lg font-bold text-iwb-green">{trip.name}<TravelerFlagRow flags={trip.travelerFlags} /></h3>
                 <p className="my-1.5 text-xs leading-snug text-[#6c6860]">{destinationsText(trip, all)}</p>
                 <p className="my-1.5 leading-snug">{[formatDeparture(trip.departureDate, all, locale), ...contextText(trip, all)].join(' · ')}</p>
                 <Progress trip={trip} />
@@ -723,7 +734,7 @@ function TripDialog({ trip, onClose, onOpenTrip }: { trip: WorkspaceTrip | null;
             <button
               type="button"
               onClick={onClose}
-              className="rounded border border-iwb-green px-[15px] py-2.5 font-button text-sm text-iwb-green focus-ring"
+              className="rounded border border-iwb-green px-[15px] py-2.5 font-button font-bold text-sm text-iwb-green focus-ring"
             >
               {t.back}
             </button>

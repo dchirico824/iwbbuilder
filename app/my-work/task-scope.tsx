@@ -16,7 +16,7 @@ export function TaskScope({ scope }: { scope: 'mine' | 'all' }) {
           type="button"
           aria-pressed={scope === value}
           onClick={() => router.push((value === 'all' ? '/my-work?scope=all' : '/my-work') as never)}
-          className={`rounded-full border px-4 py-1.5 font-button text-sm focus-ring ${
+          className={`rounded-full border px-4 py-1.5 font-button font-bold text-sm focus-ring ${
             scope === value ? 'border-iwb-green bg-iwb-green text-iwb-cream' : 'border-[#cdbda9] hover:border-iwb-green'
           }`}
         >

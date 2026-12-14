@@ -2074,7 +2074,7 @@ function CityPicks({
           type="button"
           disabled={busy}
           onClick={() => onAddBundle(cityId)}
-          className="mt-2 w-full rounded-full border border-iwb-green px-3 py-1.5 text-sm text-iwb-green hover:bg-iwb-green hover:text-iwb-canvas disabled:opacity-50"
+          className="mt-2 w-full rounded-full border border-iwb-green px-3 py-1.5 font-bold text-sm text-iwb-green hover:bg-iwb-green hover:text-iwb-canvas disabled:opacity-50"
         >
           {t.picks.addBundle(cities.find((c) => c.id === cityId)?.name ?? '')}
         </button>
@@ -2250,7 +2250,7 @@ function SupplierRow({
                   <button
                     type="button"
                     disabled={busy || option.id === line.supplierId}
-                    className="rounded-full border border-iwb-green px-2 py-0.5 text-iwb-green disabled:opacity-40"
+                    className="rounded-full border border-iwb-green px-2 py-0.5 font-bold text-iwb-green disabled:opacity-40"
                     onClick={() => run(() => changeSupplier(tripId, line.id, option.id), () => setOpen(false))}
                   >
                     {option.id === line.supplierId ? t.current : t.use}

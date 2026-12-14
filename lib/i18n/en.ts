@@ -632,6 +632,8 @@ export const en = {
       booking: 'Booking',
     },
     offPath: (stage: string) => `${stage}: not on the build → booking path.`,
+    stepOf: (n: number, total: number) => `Step ${n} of ${total}`,
+    progressLabel: 'Trip progress',
     sendItinerary: 'Send itinerary',
     resendItinerary: 'Resend itinerary',
     clientApproved: 'Client approved itinerary',

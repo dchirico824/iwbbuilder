@@ -636,6 +636,8 @@ export const it: Strings = {
       booking: 'Prenotazioni',
     },
     offPath: (stage: string) => `${stage}: fuori dal percorso costruzione → prenotazioni.`,
+    stepOf: (n: number, total: number) => `Fase ${n} di ${total}`,
+    progressLabel: 'Avanzamento del viaggio',
     sendItinerary: 'Invia itinerario',
     resendItinerary: 'Invia di nuovo l’itinerario',
     clientApproved: 'Il cliente ha approvato l’itinerario',
