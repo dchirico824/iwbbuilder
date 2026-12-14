@@ -1,21 +1,18 @@
 import { NextResponse } from 'next/server'
-import { revalidatePath } from 'next/cache'
 
 import { claimDelivery } from '@/lib/call-queue'
-import { draftFromTranscript } from '@/lib/draft-transcript'
 import { getEnv } from '@/lib/env'
 import { fetchTranscript, verifyWebhook, type FathomMeeting } from '@/lib/fathom'
-import { processFathomCall } from '@/lib/fathom-draft'
-import { createClient } from '@/lib/salesforce/client'
+import { recordFathomCall } from '@/lib/fathom-draft'
 
 export const dynamic = 'force-dynamic'
 
 /**
- * Fathom "new meeting content ready" webhook → draft the client's trip (lib/fathom-draft.ts).
+ * Fathom "new meeting content ready" webhook → the recent-calls list a builder drafts from
+ * (lib/fathom-draft.ts). Records only: no AI, no Salesforce (Peter, Dec 14 2026).
  *
  * Open to the internet (middleware.ts lets it through), so nothing happens unless the Fathom
- * signature checks out. The work runs before the reply: Fathom resends on a timeout, and the
- * delivery id makes a resend a no-op.
+ * signature checks out. A resent delivery id is a no-op.
  */
 export async function POST(request: Request) {
   const env = getEnv()
@@ -42,15 +39,12 @@ export async function POST(request: Request) {
   }
 
   try {
-    const outcome = await processFathomCall(meeting, {
+    const outcome = await recordFathomCall(meeting, {
       companyDomain: env.ALLOWED_EMAIL_DOMAIN,
       kv: env.SF_TOKENS,
-      sfFor: (username) => createClient(username),
-      draft: draftFromTranscript,
       fetchTranscript: env.FATHOM_API_KEY ? (id) => fetchTranscript(env.FATHOM_API_KEY, id) : undefined,
     })
     console.log('fathom call', meeting.recording_id, JSON.stringify(outcome))
-    if (outcome.status === 'built') revalidatePath(`/trips/${outcome.tripId}`, 'layout')
     return NextResponse.json(outcome)
   } catch (error) {
     // Logged for Workers Logs; Fathom gets a 2xx so it does not resend a call that will fail the same way.

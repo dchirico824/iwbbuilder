@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
 import type { KVLike } from './env'
-import { listQueuedCalls } from './call-queue'
+import { callsForTrip, getRecordedCall, listRecordedCalls, type RecordedCall } from './call-queue'
 import type { FathomMeeting } from './fathom'
-import { processFathomCall, type CallDeps } from './fathom-draft'
+import { recordFathomCall, type CallDeps } from './fathom-draft'
 import type { SalesforceClient } from './salesforce/client'
-import type { MatchedDraft } from './transcript-draft'
+import { buildBlankTrip, createReviewTask } from './salesforce/call-draft'
+import { callTodos, type MatchedDraft } from './transcript-draft'
 
 const TRIP = '006000000000001AAA'
 const OTHER = '006000000000002AAA'
@@ -99,69 +100,67 @@ const meeting: FathomMeeting = {
   transcript: [{ speaker: { display_name: 'Ann' }, text: 'Three nights in Rome please.' }],
 }
 
-function deps(sf: SalesforceClient, kv: KVLike, d: MatchedDraft = draft()): CallDeps {
-  return { companyDomain: 'italywithbella.com', kv, sfFor: () => sf, draft: async () => d }
-}
+const PLAN_ROME = [{ segment: null, whereToGoId: ROME, whereToGoName: 'Rome', nights: 3 }]
 
-describe('processFathomCall', () => {
-  it('builds the one empty open trip and notes the call on it', async () => {
-    const { client, writes } = fakeSf({ trips: [{ Id: TRIP, departure: '2027-05-10', lines: 0 }] })
+describe('recordFathomCall', () => {
+  const deps = (kv: KVLike): CallDeps => ({ companyDomain: 'italywithbella.com', kv, now: () => new Date('2026-12-14T15:00:00Z') })
+
+  it('records the call and its transcript, and builds nothing', async () => {
     const kv = memoryKv()
-    const outcome = await processFathomCall(meeting, deps(client, kv))
-    expect(outcome).toEqual({ status: 'built', tripId: TRIP, created: 1 })
-    expect(writes.filter((w) => w.sobject === 'sugati__Supplier_Booking__c')).toHaveLength(1)
-    const tasks = writes.filter((w) => w.sobject === 'Task').map((w) => w.fields)
-    const note = { fields: tasks[0] }
-    expect(note.fields).toMatchObject({ WhatId: TRIP, Subject: 'Review call draft: Consult', Status: 'Not Started', OwnerId: '005000000000001AAA' })
-    expect(tasks.slice(1).map((t) => t.Subject)).toEqual(['Rome (3 nights): pick a hotel'])
-    expect(tasks[1]).toMatchObject({ IWB_Parent_Task_Id__c: expect.stringMatching(/^new-/), WhatId: TRIP })
-    expect(String(note?.fields.Description)).toContain('https://fathom.video/share/abc')
-    expect(await listQueuedCalls(kv)).toEqual([])
-  })
-
-  it('sets the departure from the call when the trip has none', async () => {
-    const { client, writes } = fakeSf({ trips: [{ Id: TRIP, departure: null, lines: 0 }] })
-    const outcome = await processFathomCall(meeting, deps(client, memoryKv(), draft({ departureDate: '2027-05-10' })))
-    expect(outcome.status).toBe('built')
-    expect(writes[0]).toMatchObject({ op: 'update', sobject: 'Opportunity', fields: { sugati__O_Departure_Date__c: '2027-05-10' } })
-  })
-
-  it('queues instead of guessing', async () => {
-    const cases: Array<[Array<{ Id: string; departure: string | null; lines: number }>, MatchedDraft, string]> = [
-      [[], draft(), 'noTrip'],
-      [[{ Id: TRIP, departure: '2027-05-10', lines: 0 }, { Id: OTHER, departure: null, lines: 0 }], draft(), 'severalTrips'],
-      [[{ Id: TRIP, departure: '2027-05-10', lines: 4 }], draft(), 'notEmpty'],
-      [[{ Id: TRIP, departure: null, lines: 0 }], draft(), 'noDeparture'],
-      [[{ Id: TRIP, departure: '2027-05-10', lines: 0 }], draft({ plan: [] }), 'noCities'],
-    ]
-    for (const [trips, d, reason] of cases) {
-      const { client, writes } = fakeSf({ trips })
-      const kv = memoryKv()
-      const outcome = await processFathomCall(meeting, deps(client, kv, d))
-      expect(outcome).toMatchObject({ status: 'queued', reason })
-      expect(writes).toEqual([])
-      const [queued] = await listQueuedCalls(kv)
-      expect(queued).toMatchObject({ recordingId: 42, reason, clientEmails: ['ann@example.com'], url: 'https://fathom.video/share/abc' })
-    }
+    expect(await recordFathomCall(meeting, deps(kv))).toEqual({ status: 'recorded', recordingId: 42 })
+    const [call] = await listRecordedCalls(kv, Date.parse('2026-12-14T16:00:00Z'))
+    expect(call).toMatchObject({ recordingId: 42, title: 'Consult', recordedBy: 'dc@italywithbella.com', clientEmails: ['ann@example.com'], clientNames: ['Ann'] })
+    const { transcript } = await getRecordedCall(kv, 42, Date.parse('2026-12-14T16:00:00Z'))
+    expect(transcript).toBe('Ann: Three nights in Rome please.')
   })
 
   it('ignores internal calls and calls recorded outside the team', async () => {
-    const { client } = fakeSf({ trips: [] })
     const internal = { ...meeting, calendar_invitees: [{ name: 'Derek', email: 'dc@italywithbella.com', is_external: false }] }
-    expect((await processFathomCall(internal, deps(client, memoryKv()))).status).toBe('ignored')
+    expect((await recordFathomCall(internal, deps(memoryKv()))).status).toBe('ignored')
     const outside = { ...meeting, recorded_by: { email: 'someone@example.com' } }
-    expect((await processFathomCall(outside, deps(client, memoryKv()))).status).toBe('ignored')
+    expect((await recordFathomCall(outside, deps(memoryKv()))).status).toBe('ignored')
   })
 
   it('fetches the transcript when the webhook came without it', async () => {
-    const { client } = fakeSf({ trips: [{ Id: TRIP, departure: '2027-05-10', lines: 0 }] })
     let fetched = 0
-    const outcome = await processFathomCall(
-      { ...meeting, transcript: null },
-      { ...deps(client, memoryKv()), fetchTranscript: async () => (fetched++, [{ text: 'Rome' }]) },
-    )
+    const outcome = await recordFathomCall({ ...meeting, transcript: null }, { ...deps(memoryKv()), fetchTranscript: async () => (fetched++, [{ text: 'Rome' }]) })
     expect(fetched).toBe(1)
-    expect(outcome.status).toBe('built')
+    expect(outcome.status).toBe('recorded')
+  })
+})
+
+describe('callsForTrip', () => {
+  const call = (id: number, over: Partial<RecordedCall>): RecordedCall => ({
+    recordingId: id, title: `Call ${id}`, date: null, url: null, recordedBy: 'other@italywithbella.com', recordedByName: null,
+    clientEmails: [], clientNames: [], receivedAt: '2026-12-14T10:00:00Z', ...over,
+  })
+  it('puts this trip’s client first, then my calls, and hides calls used on other trips', () => {
+    const calls = [
+      call(1, {}),
+      call(2, { recordedBy: 'me@italywithbella.com' }),
+      call(3, { clientEmails: ['ann@example.com'] }),
+      call(4, { usedOnTripId: OTHER }),
+      call(5, { usedOnTripId: TRIP, clientEmails: ['ann@example.com'] }),
+    ]
+    const shown = callsForTrip(calls, { id: TRIP, clientEmail: 'Ann@example.com' }, 'me@italywithbella.com')
+    expect(shown.map((c) => [c.recordingId, c.forThisTrip, c.mine])).toEqual([[3, true, false], [5, true, false], [2, false, true], [1, false, false]])
+  })
+})
+
+describe('building from a call', () => {
+  it('builds the stays and leaves an open review task', async () => {
+    const { client, writes } = fakeSf({ trips: [{ Id: TRIP, departure: '2027-05-10', lines: 0 }] })
+    const result = await buildBlankTrip(client, TRIP, PLAN_ROME, [])
+    expect(result).toMatchObject({ ok: true, created: 1, todos: ['Rome (3 nights): pick a hotel'] })
+    await createReviewTask(client, { tripId: TRIP, ownerId: '005000000000001AAA', title: 'Consult', note: 'notes', todos: result.ok ? result.todos! : [] })
+    const tasks = writes.filter((w) => w.sobject === 'Task').map((w) => w.fields)
+    expect(tasks[0]).toMatchObject({ WhatId: TRIP, Subject: 'Review call draft: Consult', Status: 'Not Started', OwnerId: '005000000000001AAA' })
+    expect(tasks[1]).toMatchObject({ Subject: 'Rome (3 nights): pick a hotel', IWB_Parent_Task_Id__c: expect.stringMatching(/^new-/) })
+  })
+
+  it('refuses a trip that already has days, or no departure date', async () => {
+    expect(await buildBlankTrip(fakeSf({ trips: [{ Id: TRIP, departure: '2027-05-10', lines: 4 }] }).client, TRIP, PLAN_ROME)).toMatchObject({ ok: false, error: 'notEmpty' })
+    expect(await buildBlankTrip(fakeSf({ trips: [{ Id: TRIP, departure: null, lines: 0 }] }).client, TRIP, PLAN_ROME)).toMatchObject({ ok: false, detail: 'NO_DEPARTURE' })
   })
 })
 
@@ -187,8 +186,8 @@ describe('named hotels, tours and travel from the call', () => {
       ],
       tours: [{ Id: 'a0A00000000000VAAA', Name: 'Vatican Museums & Sistine Chapel Tour', sugati__WH_Supplier__c: 'a0S00000000000GAAA' }],
     })
-    const outcome = await processFathomCall(meeting, deps(client, memoryKv(), withExtras))
-    expect(outcome).toMatchObject({ status: 'built', created: 5 })
+    const outcome = await buildBlankTrip(client, TRIP, withExtras.plan, withExtras.extras)
+    expect(outcome).toMatchObject({ ok: true, created: 5 })
     const lines = writes.filter((w) => w.sobject === 'sugati__Supplier_Booking__c').map((w) => w.fields)
     const rome = lines.find((f) => f.sugati__SB_Day__c === 1)
     expect(rome).toMatchObject({ sugati__SB_Supplier__c: 'a0S00000000000HAAA', sugati__SB_Itinerary_Title__c: 'Hotel de Russie' })
@@ -226,7 +225,14 @@ describe('the builder’s review task', () => {
       adults: null,
       openQuestions: ['Client undecided between a driver or the train to Tuscany'],
     })
-    await processFathomCall(meeting, deps(client, memoryKv(), d))
+    const built = await buildBlankTrip(client, TRIP, d.plan, d.extras)
+    await createReviewTask(client, {
+      tripId: TRIP,
+      ownerId: '005000000000001AAA',
+      title: 'Consult',
+      note: 'notes',
+      todos: [...(built.ok ? built.todos! : []), ...callTodos(d, true)],
+    })
     const subjects = writes.filter((w) => w.sobject === 'Task').map((w) => w.fields.Subject)
     expect(subjects).toEqual([
       'Review call draft: Consult',

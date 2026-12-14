@@ -52,7 +52,8 @@ import { DuplicateItemError, createLibraryItem, findSimilar } from '@/lib/salesf
 import { addCityBundle, buildBlankTrip, createReviewTask, setDepartureIfEmpty } from '@/lib/salesforce/call-draft'
 import { draftFromTranscript } from '@/lib/draft-transcript'
 import { callTodos, draftNote, MAX_TRANSCRIPT_CHARS, type MatchedDraft } from '@/lib/transcript-draft'
-import { listQueuedCalls, removeQueuedCall, type QueuedCall } from '@/lib/call-queue'
+import { getRecordedCall, markCallUsed, removeRecordedCall } from '@/lib/call-queue'
+import { fetchTranscript, transcriptText } from '@/lib/fathom'
 import { getEnv } from '@/lib/env'
 
 const SF_ID = /^[a-zA-Z0-9]{15,18}$/
@@ -149,7 +150,7 @@ export async function buildBlankDays(
       console.error('call review task not saved', tripId, error)
     }
     if (call.source.recordingId !== null && Number.isInteger(call.source.recordingId))
-      await removeQueuedCall(getEnv().SF_TOKENS, call.source.recordingId)
+      await markCallUsed(getEnv().SF_TOKENS, call.source.recordingId, tripId)
   }
   if (result.ok) revalidatePath(`/trips/${tripId}`, 'layout')
   return result.ok ? { ok: true, created: result.created } : result
@@ -641,8 +642,9 @@ export async function saveDayTitle(tripId: string, day: number, title: string, f
 }
 
 // ---------------------------------------------------------------------------------------
-// "Draft from a call" (Peter, Dec 12 2026): a pasted transcript or a Fathom call in "Calls to
-// review" fills the Start-without-a-template form. The AI only proposes; the builder confirms.
+// "Draft from a call" (Peter, Dec 12 2026): a pasted transcript, or a Fathom call the builder
+// picks (Dec 14: calls no longer build on their own), fills the Start-without-a-template form.
+// The AI only proposes; the builder confirms.
 // ---------------------------------------------------------------------------------------
 
 export type CallDraftResult = { ok: true; draft: MatchedDraft } | { ok: false; error: 'invalid' | 'empty' | 'failed'; detail?: string }
@@ -660,18 +662,34 @@ export async function draftFromText(tripId: string, text: string): Promise<CallD
   }
 }
 
-/** A Fathom call waiting in "Calls to review", by its recording id. */
-export async function loadQueuedCall(recordingId: number): Promise<QueuedCall | null> {
+export type FathomDraftResult =
+  | { ok: true; draft: MatchedDraft; source: { title: string; url: string | null; recordingId: number } }
+  | { ok: false; error: 'invalid' | 'gone' | 'failed'; detail?: string }
+
+/** "Build from this call": draft one of the recent Fathom calls. Writes nothing. */
+export async function draftFromFathomCall(tripId: string, recordingId: number): Promise<FathomDraftResult> {
   const session = await getSession()
-  if (!session.can.build || !Number.isInteger(recordingId)) return null
-  return (await listQueuedCalls(getEnv().SF_TOKENS)).find((call) => call.recordingId === recordingId) ?? null
+  if (!session.can.build || !SF_ID.test(tripId) || !Number.isInteger(recordingId)) return { ok: false, error: 'invalid' }
+  const env = getEnv()
+  const { call, transcript: stored } = await getRecordedCall(env.SF_TOKENS, recordingId)
+  if (!call) return { ok: false, error: 'gone' }
+  try {
+    // Kept 30 days; if it has expired, Fathom may still have it (calls shared with the key's owner).
+    const transcript = stored || (env.FATHOM_API_KEY ? transcriptText(await fetchTranscript(env.FATHOM_API_KEY, recordingId)) : '')
+    if (!transcript) return { ok: false, error: 'gone' }
+    const draft = await draftFromTranscript(session.sf, transcript, { title: call.title, date: call.date })
+    return { ok: true, draft, source: { title: call.title, url: call.url, recordingId } }
+  } catch (error) {
+    console.error('draftFromFathomCall failed', error)
+    return { ok: false, error: 'failed', detail: error instanceof Error ? error.message : String(error) }
+  }
 }
 
 /** "Not a trip call": take it off the list. */
-export async function dismissQueuedCall(recordingId: number): Promise<void> {
+export async function dismissFathomCall(recordingId: number): Promise<void> {
   const session = await getSession()
   if (!session.can.build || !Number.isInteger(recordingId)) return
-  await removeQueuedCall(getEnv().SF_TOKENS, recordingId)
+  await removeRecordedCall(getEnv().SF_TOKENS, recordingId)
 }
 
 /** Use the date said on the call as the trip's departure date, only if the trip has none. */

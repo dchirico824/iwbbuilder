@@ -275,3 +275,11 @@ export async function userIdFor(client: SalesforceClient, username: string): Pro
   const [row] = await client.soql<{ Id: string }>(`SELECT Id FROM User WHERE Username = ${soqlString(username)} AND IsActive = true LIMIT 1`)
   return row?.Id ?? null
 }
+
+/** The trip's booking contact email, to put that client's calls first. */
+export async function tripClientEmail(client: SalesforceClient, tripId: string): Promise<string | null> {
+  const [row] = await client.soql<{ sugati__O_Booking_Contact__r: { Email?: string | null } | null }>(
+    `SELECT sugati__O_Booking_Contact__r.Email FROM Opportunity WHERE Id = ${soqlString(tripId)}`,
+  )
+  return row?.sugati__O_Booking_Contact__r?.Email?.toLowerCase() ?? null
+}

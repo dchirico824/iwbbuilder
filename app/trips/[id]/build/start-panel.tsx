@@ -17,15 +17,15 @@ import { useStrings } from '@/lib/i18n/client'
 import { useWorking } from '@/components/working'
 import { buildBlankDays, buildDays, loadStartTemplate } from './actions'
 import type { MatchedDraft } from '@/lib/transcript-draft'
-import { CallDraftBox, CallFacts, type CallSource, type QueuedCallSummary } from './call-draft'
+import { CallDraftBox, CallFacts, type CallSource, type FathomCallSummary } from './call-draft'
 
 interface Props {
   tripId: string
   departureDate: string | null
   templates: Array<{ id: string; name: string; nights: number | null }>
   cities: Array<{ id: string; name: string }>
-  /** Fathom calls the app drafted but could not build on its own. */
-  calls: QueuedCallSummary[]
+  /** Recent Fathom calls a builder can draft from. */
+  calls: FathomCallSummary[]
 }
 
 /**

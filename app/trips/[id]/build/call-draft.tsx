@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 
 import type { MatchedDraft } from '@/lib/transcript-draft'
 import { useStrings } from '@/lib/i18n/client'
-import { dismissQueuedCall, draftFromText, loadQueuedCall, applyCallDeparture } from './actions'
+import { applyCallDeparture, dismissFathomCall, draftFromFathomCall, draftFromText } from './actions'
 
 export interface CallSource {
   title: string | null
@@ -13,12 +13,15 @@ export interface CallSource {
   recordingId: number | null
 }
 
-export interface QueuedCallSummary {
+export interface FathomCallSummary {
   recordingId: number
   title: string
   date: string | null
-  clientEmails: string[]
+  /** The client(s) on the call. */
+  who: string
+  recordedBy: string | null
   forThisTrip: boolean
+  mine: boolean
 }
 
 /**
@@ -31,7 +34,7 @@ export function CallDraftBox({
   onDraft,
 }: {
   tripId: string
-  calls: QueuedCallSummary[]
+  calls: FathomCallSummary[]
   onDraft: (draft: MatchedDraft, source: CallSource) => void
 }) {
   const t = useStrings().build.start.call
@@ -56,16 +59,16 @@ export function CallDraftBox({
   function pickCall(recordingId: number) {
     setError(null)
     start(async () => {
-      const call = await loadQueuedCall(recordingId)
-      if (call) onDraft(call.draft, { title: call.title, url: call.url, recordingId: call.recordingId })
-      else setError(t.gone)
+      const result = await draftFromFathomCall(tripId, recordingId)
+      if (result.ok) onDraft(result.draft, result.source)
+      else setError(result.error === 'gone' ? t.gone : `${t.failed}${result.detail ? ` (${result.detail})` : ''}`)
     })
   }
 
   function dismiss(recordingId: number) {
     setHidden((current) => [...current, recordingId])
     start(async () => {
-      await dismissQueuedCall(recordingId)
+      await dismissFathomCall(recordingId)
       router.refresh()
     })
   }
@@ -117,7 +120,7 @@ export function CallDraftBox({
                     {call.title}
                     {call.forThisTrip && <span className="ml-2 text-xs font-normal text-iwb-apricot">{t.thisTrip}</span>}
                   </div>
-                  <div className="text-xs text-iwb-charcoal/70">{[call.date, call.clientEmails.join(', ')].filter(Boolean).join(' · ')}</div>
+                  <div className="text-xs text-iwb-charcoal/70">{[call.date, call.who, call.mine ? t.byYou : call.recordedBy ? t.recordedBy(call.recordedBy) : null].filter(Boolean).join(' · ')}</div>
                 </div>
                 <button type="button" className="iwb-button-secondary" onClick={() => pickCall(call.recordingId)} disabled={pending}>
                   {t.use}

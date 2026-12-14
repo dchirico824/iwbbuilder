@@ -7,7 +7,8 @@ import { listLiveTemplates } from '@/lib/salesforce/templates'
 import { getTripHeader } from '@/lib/salesforce/trip'
 import { loadEnquiry, type Enquiry } from '@/lib/salesforce/enquiry'
 import { getStrings } from '@/lib/i18n/server'
-import { listQueuedCalls } from '@/lib/call-queue'
+import { callsForTrip, listRecordedCalls } from '@/lib/call-queue'
+import { tripClientEmail } from '@/lib/salesforce/call-draft'
 import { StartPanel } from './start-panel'
 import { DayView } from './day-view'
 import { hasGlutenFree } from '@/lib/day-view'
@@ -34,25 +35,23 @@ export default async function BuildPage({
 
   // An empty trip starts from a template (step 1). Only builders can lay one out.
   if (lines.length === 0 && session.can.build) {
-    const [trip, templates, enquiry, queued] = await Promise.all([
+    const [trip, templates, enquiry, recorded, clientEmail] = await Promise.all([
       getTripHeader(client, id),
       listLiveTemplates(client),
       loadEnquiry(client, id),
-      listQueuedCalls(getEnv().SF_TOKENS),
+      listRecordedCalls(getEnv().SF_TOKENS),
+      tripClientEmail(client, id),
     ])
-    // Fathom calls waiting for a person: this trip's first, then calls with no trip found.
-    const calls = [
-      ...queued.filter((call) => call.tripIds.includes(id)),
-      ...queued.filter((call) => !call.tripIds.includes(id)),
-    ]
-      .slice(0, 8)
-      .map((call) => ({
-        recordingId: call.recordingId,
-        title: call.title,
-        date: call.date,
-        clientEmails: call.clientEmails,
-        forThisTrip: call.tripIds.includes(id),
-      }))
+    // Recent Fathom calls to build from: this trip's client first, then mine, then the team's.
+    const calls = callsForTrip(recorded, { id, clientEmail }, session.salesforceUsername).map((call) => ({
+      recordingId: call.recordingId,
+      title: call.title,
+      date: call.date,
+      who: call.clientNames.length ? call.clientNames.join(', ') : call.clientEmails.join(', '),
+      recordedBy: call.recordedByName ?? call.recordedBy,
+      forThisTrip: call.forThisTrip,
+      mine: call.mine,
+    }))
     return (
       <main className="mx-auto grid max-w-6xl gap-6 p-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         <EnquiryCard enquiry={enquiry} />

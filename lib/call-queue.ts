@@ -1,61 +1,97 @@
 /**
- * "Calls to review": Fathom calls the app drafted but could not build on its own (no matching
- * trip, several open trips, the trip already has days, no departure date).
+ * Recent Fathom calls, for "Build from this call" on the Build tab.
  *
- * Kept in the app's Cloudflare KV (the SF_TOKENS namespace, under `fathom:`), not Salesforce: it
- * is a short-lived to-do list of drafts, not business data. Each entry holds the AI's draft and
- * the call's link, never the transcript, and is dropped after 30 days or once used.
+ * Not every call is a trip (Peter, Dec 14 2026), so a finished call is only recorded here; a
+ * builder picks the one to draft from. Kept in the app's Cloudflare KV (the SF_TOKENS namespace,
+ * under `fathom:`), not Salesforce: the call list and each transcript (Peter OK'd keeping them)
+ * expire after 30 days. Nothing reaches Salesforce until a builder presses Build days.
  */
 
 import type { KVLike } from './env'
-import type { MatchedDraft } from './transcript-draft'
 
-export type ReviewReason = 'noTrip' | 'severalTrips' | 'notEmpty' | 'noDeparture' | 'noCities' | 'buildFailed' | 'notBuilder'
-
-export interface QueuedCall {
+export interface RecordedCall {
   recordingId: number
   title: string
   date: string | null
   url: string | null
   recordedBy: string | null
+  recordedByName: string | null
   clientEmails: string[]
-  reason: ReviewReason
-  /** Trips that looked right, for the reviewer to pick from. */
-  tripIds: string[]
-  draft: MatchedDraft
+  clientNames: string[]
   receivedAt: string
+  /** The trip it was used to draft, once a builder built from it. */
+  usedOnTripId?: string | null
 }
 
-const KEY = 'fathom:review'
-const MAX_ENTRIES = 50
-const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000
+const INDEX = 'fathom:calls'
+const MAX_CALLS = 100
+export const KEEP_SECONDS = 30 * 24 * 60 * 60
 
-function fresh(entries: QueuedCall[], now: number): QueuedCall[] {
-  return entries.filter((entry) => now - Date.parse(entry.receivedAt) < MAX_AGE_MS)
+const transcriptKey = (recordingId: number) => `fathom:transcript:${recordingId}`
+
+function fresh(calls: RecordedCall[], now: number): RecordedCall[] {
+  return calls.filter((call) => now - Date.parse(call.receivedAt) < KEEP_SECONDS * 1000)
 }
 
-export async function listQueuedCalls(kv: KVLike | undefined, now = Date.now()): Promise<QueuedCall[]> {
+export async function listRecordedCalls(kv: KVLike | undefined, now = Date.now()): Promise<RecordedCall[]> {
   if (!kv) return []
   try {
-    const raw = await kv.get(KEY)
-    return raw ? fresh(JSON.parse(raw) as QueuedCall[], now) : []
+    const raw = await kv.get(INDEX)
+    return raw ? fresh(JSON.parse(raw) as RecordedCall[], now) : []
   } catch {
     return []
   }
 }
 
-/** Add or replace (by recording) a call, newest first. */
-export async function queueCall(kv: KVLike | undefined, call: QueuedCall, now = Date.now()): Promise<void> {
-  if (!kv) return
-  const rest = (await listQueuedCalls(kv, now)).filter((entry) => entry.recordingId !== call.recordingId)
-  await kv.put(KEY, JSON.stringify([call, ...rest].slice(0, MAX_ENTRIES)))
+async function saveIndex(kv: KVLike, calls: RecordedCall[]) {
+  await kv.put(INDEX, JSON.stringify(calls.slice(0, MAX_CALLS)))
 }
 
-export async function removeQueuedCall(kv: KVLike | undefined, recordingId: number, now = Date.now()): Promise<void> {
+/** Add or replace (by recording) a call, newest first, with its transcript. */
+export async function recordCall(kv: KVLike | undefined, call: RecordedCall, transcript: string, now = Date.now()): Promise<void> {
   if (!kv) return
-  const all = await listQueuedCalls(kv, now)
-  const rest = all.filter((entry) => entry.recordingId !== recordingId)
-  if (rest.length !== all.length) await kv.put(KEY, JSON.stringify(rest))
+  await kv.put(transcriptKey(call.recordingId), transcript, { expirationTtl: KEEP_SECONDS })
+  const rest = (await listRecordedCalls(kv, now)).filter((entry) => entry.recordingId !== call.recordingId)
+  await saveIndex(kv, [call, ...rest])
+}
+
+export async function getRecordedCall(kv: KVLike | undefined, recordingId: number, now = Date.now()) {
+  const call = (await listRecordedCalls(kv, now)).find((entry) => entry.recordingId === recordingId) ?? null
+  const transcript = call && kv ? await kv.get(transcriptKey(recordingId)) : null
+  return { call, transcript }
+}
+
+/** Built from: remember which trip, so the list can say so. */
+export async function markCallUsed(kv: KVLike | undefined, recordingId: number, tripId: string, now = Date.now()): Promise<void> {
+  if (!kv) return
+  const calls = await listRecordedCalls(kv, now)
+  if (!calls.some((call) => call.recordingId === recordingId)) return
+  await saveIndex(kv, calls.map((call) => (call.recordingId === recordingId ? { ...call, usedOnTripId: tripId } : call)))
+}
+
+/** "Not a trip call": off the list (its transcript expires on its own). */
+export async function removeRecordedCall(kv: KVLike | undefined, recordingId: number, now = Date.now()): Promise<void> {
+  if (!kv) return
+  const calls = await listRecordedCalls(kv, now)
+  const rest = calls.filter((call) => call.recordingId !== recordingId)
+  if (rest.length !== calls.length) await saveIndex(kv, rest)
+}
+
+/**
+ * The calls to show on a trip's Build tab: this trip's client first, then the builder's own
+ * calls, then the rest of the team's, newest first within each; calls already used on another
+ * trip are left out.
+ */
+export function callsForTrip(calls: readonly RecordedCall[], trip: { id: string; clientEmail: string | null }, me: string, limit = 10) {
+  const client = trip.clientEmail?.toLowerCase() ?? null
+  const rank = (call: RecordedCall) =>
+    client && call.clientEmails.includes(client) ? 0 : call.recordedBy?.toLowerCase() === me.toLowerCase() ? 1 : 2
+  return calls
+    .filter((call) => !call.usedOnTripId || call.usedOnTripId === trip.id)
+    .map((call, index) => ({ call, index, rank: rank(call) }))
+    .sort((a, b) => a.rank - b.rank || a.index - b.index)
+    .slice(0, limit)
+    .map(({ call, rank }) => ({ ...call, forThisTrip: rank === 0, mine: rank <= 1 && call.recordedBy?.toLowerCase() === me.toLowerCase() }))
 }
 
 /**
