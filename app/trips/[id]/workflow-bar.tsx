@@ -69,63 +69,82 @@ export function WorkflowBar({ workflow, senderName, canEdit }: { workflow: TripW
   }
 
   return (
-    <div className="mt-3">
-      <ol className="flex flex-wrap items-center gap-1 text-xs">
-        {WORKFLOW_STEPS.map((name, index) => (
-          <li key={name} className="flex items-center gap-1">
-            <span
-              className={`rounded-full px-2.5 py-1 ${
-                index < current
-                  ? 'bg-iwb-green/10 text-iwb-green'
-                  : index === current
-                    ? 'bg-iwb-green font-semibold text-iwb-canvas'
-                    : 'border border-iwb-sand text-iwb-charcoal/60'
-              }`}
-              aria-current={index === current ? 'step' : undefined}
-            >
-              {index < current && <span aria-hidden>✓ </span>}
-              {t.steps[name]}
-            </span>
-            {index < WORKFLOW_STEPS.length - 1 && <span className="text-iwb-charcoal/30" aria-hidden>→</span>}
-          </li>
-        ))}
+    <div className="mt-4 rounded-2xl border border-iwb-sand bg-iwb-canvas/60 px-4 py-3">
+      {/* A stepper, not a row of pills (Peter, Dec 14 2026): done steps are solid green with a tick,
+          the current step is the large apricot one, upcoming steps are hollow and grey. */}
+      <ol className="flex items-start overflow-x-auto pb-1 pt-1" aria-label={t.progressLabel}>
+        {WORKFLOW_STEPS.map((name, index) => {
+          const done = index < current
+          const here = index === current
+          return (
+            <li key={name} className="relative flex min-w-[88px] flex-1 flex-col items-center text-center" aria-current={here ? 'step' : undefined}>
+              {index > 0 && (
+                <span aria-hidden className={`absolute right-1/2 top-[13px] h-[3px] w-full ${index <= current ? 'bg-iwb-green' : 'bg-iwb-sand'}`} />
+              )}
+              <span
+                aria-hidden
+                className={`relative z-[1] grid h-7 w-7 place-items-center rounded-full text-xs font-bold ${
+                  done
+                    ? 'bg-iwb-green text-white'
+                    : here
+                      ? 'bg-iwb-apricot text-iwb-green ring-4 ring-iwb-apricot/30'
+                      : 'border-2 border-iwb-sand bg-white text-iwb-charcoal/60'
+                }`}
+              >
+                {done ? '✓' : index + 1}
+              </span>
+              <span
+                className={`mt-1.5 px-1 text-xs leading-tight ${
+                  here ? 'font-bold text-iwb-green' : done ? 'text-iwb-green' : 'text-iwb-charcoal/60'
+                }`}
+              >
+                {t.steps[name]}
+              </span>
+            </li>
+          )
+        })}
       </ol>
 
-      {canEdit && (
-        <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
-          {(step === 'build' || step === 'itinerarySent') && (
-            <button type="button" className={step === 'build' ? 'iwb-button !py-1.5' : 'iwb-button-secondary !py-1.5'} onClick={() => setPanel('itinerary')} disabled={busy}>
-              {step === 'build' ? t.sendItinerary : t.resendItinerary}
-            </button>
-          )}
-          {canApproveItinerary(workflow.stage) && (
-            <button type="button" className="iwb-button !py-1.5" onClick={approve} disabled={busy}>
-              {t.clientApproved}
-            </button>
-          )}
-          {step === 'itineraryApproved' && (
-            <Link href={`/trips/${tripId}/pricing` as never} className="iwb-button-secondary !py-1.5">
-              {t.goToPricing}
-            </Link>
-          )}
-          {canSendPricing(workflow.stage) && (
-            <button
-              type="button"
-              className={step === 'itineraryApproved' || step === 'pricing' ? 'iwb-button !py-1.5' : 'iwb-button-secondary !py-1.5'}
-              onClick={openPricing}
-              disabled={busy}
-            >
-              {step === 'pricingSent' ? t.resendPricing : t.sendPricing}
-            </button>
-          )}
-          {step === 'pricingSent' && <span className="text-xs text-iwb-charcoal/70">{t.contractInSalesforce}</span>}
-          {(step === 'contractSigned' || step === 'booking') && (
-            <Link href={`/trips/${tripId}/bookings` as never} className="iwb-button !py-1.5">
-              {t.openBookings}
-            </Link>
-          )}
-        </div>
-      )}
+      <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-iwb-sand pt-3">
+        <span className="text-sm text-iwb-charcoal/80">
+          <span className="font-bold text-iwb-green">{t.stepOf(current + 1, WORKFLOW_STEPS.length)}</span> · {t.steps[step]}
+        </span>
+        {canEdit && (
+          <div className="ml-auto flex flex-wrap items-center gap-2 text-sm">
+            {(step === 'build' || step === 'itinerarySent') && (
+              <button type="button" className={step === 'build' ? 'iwb-button !py-1.5' : 'iwb-button-secondary !py-1.5'} onClick={() => setPanel('itinerary')} disabled={busy}>
+                {step === 'build' ? t.sendItinerary : t.resendItinerary}
+              </button>
+            )}
+            {canApproveItinerary(workflow.stage) && (
+              <button type="button" className="iwb-button !py-1.5" onClick={approve} disabled={busy}>
+                {t.clientApproved}
+              </button>
+            )}
+            {step === 'itineraryApproved' && (
+              <Link href={`/trips/${tripId}/pricing` as never} className="iwb-button-secondary !py-1.5">
+                {t.goToPricing}
+              </Link>
+            )}
+            {canSendPricing(workflow.stage) && (
+              <button
+                type="button"
+                className={step === 'itineraryApproved' || step === 'pricing' ? 'iwb-button !py-1.5' : 'iwb-button-secondary !py-1.5'}
+                onClick={openPricing}
+                disabled={busy}
+              >
+                {step === 'pricingSent' ? t.resendPricing : t.sendPricing}
+              </button>
+            )}
+            {step === 'pricingSent' && <span className="text-xs text-iwb-charcoal/70">{t.contractInSalesforce}</span>}
+            {(step === 'contractSigned' || step === 'booking') && (
+              <Link href={`/trips/${tripId}/bookings` as never} className="iwb-button !py-1.5">
+                {t.openBookings}
+              </Link>
+            )}
+          </div>
+        )}
+      </div>
 
       {panel && (
         <SendPanel

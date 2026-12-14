@@ -54,7 +54,7 @@ export default async function PreviewPage({ params }: { params: Promise<{ id: st
   return (
     <main className="mx-auto max-w-3xl px-6 pb-16">
       <section className="mt-6 overflow-hidden rounded-3xl bg-iwb-green px-8 py-10 text-iwb-canvas">
-        <p className="font-button text-xs uppercase tracking-[0.3em] text-iwb-apricot">{t.eyebrow}</p>
+        <p className="font-serif text-xs uppercase tracking-[0.3em] text-iwb-apricot">{t.eyebrow}</p>
         <h1 className="mt-3 font-display text-3xl leading-tight">{trip?.name ?? ''}</h1>
         <p className="mt-3 text-sm text-iwb-canvas/80">
           {[

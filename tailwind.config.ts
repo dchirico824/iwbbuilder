@@ -22,7 +22,10 @@ export default {
       fontFamily: {
         display: ['var(--font-cinzel)', 'Georgia', 'serif'],
         sans: ['var(--font-lato)', 'system-ui', 'sans-serif'],
-        button: ['var(--font-pt-serif)', 'Georgia', 'serif'],
+        // Buttons, tabs and other functional text are sans-serif (Peter, Dec 14 2026); the serifs
+        // are kept for headings and display titles only: Cinzel (display) and PT Serif (serif).
+        button: ['var(--font-lato)', 'system-ui', 'sans-serif'],
+        serif: ['var(--font-pt-serif)', 'Georgia', 'serif'],
       },
     },
   },
