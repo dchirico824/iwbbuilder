@@ -18,6 +18,11 @@ export interface AppEnv {
   /** Dev-only: act as this Salesforce user without signing in through Google. */
   DEV_LOGIN_AS?: string
   SF_TOKENS?: KVLike
+  /** Claude API, for "Draft from a call". */
+  ANTHROPIC_API_KEY: string
+  /** Fathom webhook signing secret (whsec_…) and API key. */
+  FATHOM_WEBHOOK_SECRET: string
+  FATHOM_API_KEY: string
 }
 
 /** The slice of KV we use, so tests can pass a Map-backed fake. */
@@ -65,5 +70,8 @@ export function getEnv(): AppEnv {
     // SF_USERNAME keeps the existing scripts and integration tests working locally.
     DEV_LOGIN_AS: pick('DEV_LOGIN_AS') || process.env.SF_USERNAME || undefined,
     SF_TOKENS: cf.SF_TOKENS as KVLike | undefined,
+    ANTHROPIC_API_KEY: pick('ANTHROPIC_API_KEY'),
+    FATHOM_WEBHOOK_SECRET: pick('FATHOM_WEBHOOK_SECRET'),
+    FATHOM_API_KEY: pick('FATHOM_API_KEY'),
   }
 }

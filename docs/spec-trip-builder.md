@@ -674,3 +674,30 @@ unused) Supplier Booking record type **Day Summary**: its Itinerary Title is the
   its existing ones. Not offered for TBD lines. Lines already on other trips keep their photos.
 - Dates: the outline and the day header show the weekday ("Thu 11 Mar", "Thursday 11 March"), and
   so do the line dates in a row (Peter's Dec 11 review).
+
+## Draft from a call, and Fathom auto-draft (Dec 12 2026)
+
+Peter: "Ultimately it would make sense that the call automatically goes and builds the trip." Derek's earlier "Fathom / AI draft" idea.
+
+**Automatic (Fathom webhook).** A Fathom "new meeting content ready" webhook posts to `/api/fathom/webhook` (open in `middleware.ts`, checked by its signature with `FATHOM_WEBHOOK_SECRET`; a resent delivery id is ignored). `lib/fathom-draft.ts`:
+
+1. Ignore calls not recorded by an `@italywithbella.com` user, and calls with no outside invitee (internal meetings).
+2. The transcript comes in the webhook ("Include transcript" on); if not, it is fetched with `FATHOM_API_KEY`.
+3. The AI (Claude API, `ANTHROPIC_API_KEY`, `lib/ai/claude.ts`) reads it against the Salesforce Where to Go list and returns cities in order with nights, the date (only a specific agreed date becomes a departure date), travellers, interests, other places and a short summary (`lib/transcript-draft.ts`). Cities that are not in the list are dropped from the plan and shown as "Also mentioned".
+4. Acting as the recorder in Salesforce, it looks for open Opportunities whose Booking Contact email is one of the client invitees. It builds only when exactly one has no lines yet and there is a departure date (the trip's own, or the call's specific date, written only when the trip has none). The build is the same as "Start without a template" (`buildBlankTrip` in `lib/salesforce/call-draft.ts`). The call's notes are saved as a completed Task on the trip ("Drafted from call: …").
+5. Anything else (no trip, several, trip already has days, no date, no cities, recorder not a builder) goes to **Calls to review**: a list in Cloudflare KV (`fathom:review`, max 50, 30 days, the draft and link only, no transcript), shown on the Build tab of any empty trip. "Use this call" fills the form, "Not a trip call" removes it.
+
+**By hand.** Build tab, empty trip: "Draft from a call" → paste a transcript or notes → the AI fills Start without a template. Nothing is written until Build days; then the call's notes go on the trip as a Task.
+
+**Named hotels, tours and travel (Dec 12 2026, Peter: "check the library and if a match use it").** The AI also returns, per city, a hotel named for the stay, named tours and experiences, and how they arrive (train, car, ferry, flight). `lib/call-extras.ts` matches a name to the city's library only when every meaningful word of it is in the item's name ("Vatican tour" → "Private Vatican Tour"; IWB picks win a tie):
+- Hotel found → the stay uses it (title and library text) instead of Hotel – TBD. Not found → Hotel – TBD, with "Client named: …" in the Booking Note.
+- Tour found → an Excursion line with the library item and its supplier. Not found → Activity – TBD titled with the name, Needs Research on. Tours go on the stay's full days in order (a one-night stay: the arrival day).
+- Train / car / ferry → a Rail / Private Road Transfer (TBD) / Ferry line on the arrival day, Needs Research on, the leg in the Booking Note (Sugati renames a new Rail line "Train").
+- Flights: kept in the call notes. Build has no flight line type yet; Peter to choose which Sugati type to use.
+All lines are written in one insert. Checked on TEST- New trip from app (Dec 12 2026): Casa Mastroianni, Private Vatican Tour (Eva Polino), a TBD pasta class and a Rome → Florence train, then the lines were removed.
+
+**The builder's prompt (Dec 12 2026, Peter: "return a prompt somewhere for the builder to add details or prompt questions about using certain suppliers").** Building from a call (automatically or by hand) adds an open Task on the trip, "Review call draft: <call>", owned by whoever built it (the recorder for Fathom), due today, with the call notes as its description. Each thing to settle is a subtask (`IWB_Parent_Task_Id__c`), so it shows in My tasks and can be ticked off: confirm each library match ("confirm Private Vatican Tour (from the library, for "Vatican tour")"), find what was named but not in the library, pick a hotel for each TBD stay, book each train/transfer/ferry, add each flight, decide on places not on the city list, missing dates or party size, and the AI's open questions from the call (undecided options, budget, mobility). This replaces the completed "Drafted from call" note task.
+
+No new Salesforce fields. Cost: one Claude Opus 5.5 call per transcript, roughly 5–10 cents for an hour-long call.
+
+Open: voice notes (needs a speech-to-text step, e.g. Workers AI Whisper); whether Fathom's webhook covers every consultant's calls (Team plan "shared team recordings").

@@ -5,7 +5,7 @@ import { after } from 'next/server'
 import { writeTripSummary } from '@/lib/salesforce/trip-summary'
 
 import { getSession } from '@/lib/auth/session'
-import { blankStays, layoutTrip, type PlanCity } from '@/lib/build-layout'
+import { layoutTrip, type PlanCity } from '@/lib/build-layout'
 import {
   addOption,
   createLine,
@@ -49,6 +49,11 @@ import type { NoteChange } from '@/lib/line-notes'
 import type { TransportChange } from '@/lib/line-transport'
 import type { NewItemInput, RankedSimilar } from '@/lib/new-library-item'
 import { DuplicateItemError, createLibraryItem, findSimilar } from '@/lib/salesforce/new-library-item'
+import { addCityBundle, buildBlankTrip, createReviewTask, setDepartureIfEmpty } from '@/lib/salesforce/call-draft'
+import { draftFromTranscript } from '@/lib/draft-transcript'
+import { callTodos, draftNote, MAX_TRANSCRIPT_CHARS, type MatchedDraft } from '@/lib/transcript-draft'
+import { listQueuedCalls, removeQueuedCall, type QueuedCall } from '@/lib/call-queue'
+import { getEnv } from '@/lib/env'
 
 const SF_ID = /^[a-zA-Z0-9]{15,18}$/
 
@@ -118,49 +123,36 @@ export async function buildDays(tripId: string, templateId: string, plan: PlanCi
  * TBD hotel stay back to back from day 1, plus each city's Recommendations bundle. Needs the
  * trip's departure date (the stays' dates give Sugati their nights). Refuses a trip with lines.
  */
-export async function buildBlankDays(tripId: string, plan: PlanCity[]): Promise<BuildDaysResult> {
+export async function buildBlankDays(
+  tripId: string,
+  plan: PlanCity[],
+  /** Built from a call (Draft from a call): its draft, for the named items and the review task. */
+  call?: { draft: MatchedDraft; source: { title: string | null; url: string | null; recordingId: number | null } },
+): Promise<BuildDaysResult> {
   const session = await getSession()
   if (!session.can.build || !SF_ID.test(tripId)) return { ok: false, error: 'invalid' }
-  const valid =
-    Array.isArray(plan) &&
-    plan.length > 0 &&
-    plan.length <= 20 &&
-    plan.every((city) => Number.isInteger(city.nights) && city.nights >= 1 && city.nights <= 30 && SF_ID.test(city.whereToGoId))
-  if (!valid) return { ok: false, error: 'invalid' }
-
-  const client = session.sf
-  const [trip, [existing]] = await Promise.all([
-    getTripHeader(client, tripId),
-    client.soql<{ expr0: number }>(
-      `SELECT COUNT(Id) FROM sugati__Supplier_Booking__c WHERE sugati__SB_Opportunity__c = ${soqlString(tripId)}`,
-    ),
-  ])
-  if (!trip) return { ok: false, error: 'invalid' }
-  if (!trip.departureDate) return { ok: false, error: 'invalid', detail: 'NO_DEPARTURE' }
-  if ((existing?.expr0 ?? 0) > 0) return { ok: false, error: 'notEmpty' }
-
-  try {
-    const [stayType, tbdHotel] = await Promise.all([recordTypeId(client, RECORD_TYPE_FOR_KIND.stay), tbdSupplierId(client, 'stay')])
-    let created = 0
-    for (const stay of blankStays(plan, trip.departureDate)) {
-      await createLine(client, {
+  const result = await buildBlankTrip(session.sf, tripId, plan, call?.draft?.extras)
+  if (result.ok && call?.draft) {
+    // The builder's prompt: an open task with the call notes and what to pick, book or ask.
+    const title = call.source.title?.slice(0, 200) || 'call notes'
+    const url = call.source.url && /^https:\/\/([a-z0-9-]+\.)*fathom\.(video|ai)\//.test(call.source.url) ? call.source.url : null
+    try {
+      const trip = await getTripHeader(session.sf, tripId)
+      await createReviewTask(session.sf, {
         tripId,
-        recordTypeId: stayType,
-        day: stay.day,
-        fromDate: stay.fromDate ?? undefined,
-        toDate: stay.toDate ?? undefined,
-        whereToGoId: stay.whereToGoId,
-        ...(tbdHotel ? { supplierId: tbdHotel } : {}),
+        ownerId: session.salesforceUserId,
+        title,
+        note: draftNote(call.draft, { title: call.source.title, url }),
+        todos: [...(result.todos ?? []), ...callTodos(call.draft, Boolean(trip?.departureDate))],
       })
-      created++
+    } catch (error) {
+      console.error('call review task not saved', tripId, error)
     }
-    for (const cityId of new Set(plan.map((city) => city.whereToGoId))) await addCityBundle(client, tripId, cityId)
-    revalidatePath(`/trips/${tripId}`, 'layout')
-    return { ok: true, created }
-  } catch (error) {
-    console.error('buildBlankDays failed', error)
-    return { ok: false, error: 'failed', detail: error instanceof Error ? error.message : String(error) }
+    if (call.source.recordingId !== null && Number.isInteger(call.source.recordingId))
+      await removeQueuedCall(getEnv().SF_TOKENS, call.source.recordingId)
   }
+  if (result.ok) revalidatePath(`/trips/${tripId}`, 'layout')
+  return result.ok ? { ok: true, created: result.created } : result
 }
 
 // ---------------------------------------------------------------------------------------
@@ -238,15 +230,6 @@ async function placeText(client: SalesforceClient, kind: RowKind, place: Library
  * A city's Recommendations bundle on the trip (lib/city-recommendations.ts). IWBCityRecommendations
  * skips places already there, so calling it again adds nothing. A failure never stops the edit.
  */
-async function addCityBundle(client: SalesforceClient, tripId: string, cityId: string) {
-  try {
-    if (!client.apex || !SF_ID.test(cityId)) return
-    await client.apex('IWBCityRecommendations', { tripId, cityId, day: 1 })
-  } catch (error) {
-    console.error('city recommendations not added', cityId, error)
-  }
-}
-
 /** "Include": resolve the row's TBD line to this place, or create the row's first line. */
 export async function includePlace(tripId: string, slot: Slot, place: LibraryPlace, tbdLineId: string | null) {
   return attempt(tripId, async (client) => {
@@ -655,4 +638,47 @@ export async function saveDayTitle(tripId: string, day: number, title: string, f
     })
     return id ?? undefined
   })
+}
+
+// ---------------------------------------------------------------------------------------
+// "Draft from a call" (Peter, Dec 12 2026): a pasted transcript or a Fathom call in "Calls to
+// review" fills the Start-without-a-template form. The AI only proposes; the builder confirms.
+// ---------------------------------------------------------------------------------------
+
+export type CallDraftResult = { ok: true; draft: MatchedDraft } | { ok: false; error: 'invalid' | 'empty' | 'failed'; detail?: string }
+
+/** Read a pasted transcript or notes and propose cities, nights and the call's facts. Writes nothing. */
+export async function draftFromText(tripId: string, text: string): Promise<CallDraftResult> {
+  const session = await getSession()
+  if (!session.can.build || !SF_ID.test(tripId) || typeof text !== 'string') return { ok: false, error: 'invalid' }
+  if (text.trim().length < 40) return { ok: false, error: 'empty' }
+  try {
+    return { ok: true, draft: await draftFromTranscript(session.sf, text.slice(0, MAX_TRANSCRIPT_CHARS)) }
+  } catch (error) {
+    console.error('draftFromText failed', error)
+    return { ok: false, error: 'failed', detail: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+/** A Fathom call waiting in "Calls to review", by its recording id. */
+export async function loadQueuedCall(recordingId: number): Promise<QueuedCall | null> {
+  const session = await getSession()
+  if (!session.can.build || !Number.isInteger(recordingId)) return null
+  return (await listQueuedCalls(getEnv().SF_TOKENS)).find((call) => call.recordingId === recordingId) ?? null
+}
+
+/** "Not a trip call": take it off the list. */
+export async function dismissQueuedCall(recordingId: number): Promise<void> {
+  const session = await getSession()
+  if (!session.can.build || !Number.isInteger(recordingId)) return
+  await removeQueuedCall(getEnv().SF_TOKENS, recordingId)
+}
+
+/** Use the date said on the call as the trip's departure date, only if the trip has none. */
+export async function applyCallDeparture(tripId: string, date: string): Promise<boolean> {
+  const session = await getSession()
+  if (!session.can.build || !SF_ID.test(tripId) || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return false
+  const done = await setDepartureIfEmpty(session.sf, tripId, date)
+  if (done) revalidatePath(`/trips/${tripId}`, 'layout')
+  return done
 }
