@@ -63,6 +63,18 @@ export const en = {
     noDate: 'No due date',
   },
   booking: {
+      chat: {
+        title: 'Conversation',
+        hint: 'Questions and issues about this booking, between the booker and the trip builder. Saved on the booking; each message pings the other person in Slack.',
+        loading: 'Loading…',
+        empty: 'No messages yet.',
+        placeholder: 'Ask the trip builder or the booker…',
+        send: 'Send',
+        sending: 'Sending…',
+        pinged: 'Sent, and pinged in Slack.',
+        noOneToPing: 'Sent. Nobody else on this booking to ping.',
+        savedNoSlack: 'Sent and saved on the booking. The Slack ping did not go out.',
+      },
     bookBy: 'Book by',
     stage: 'Stage',
     dueDate: 'Due',

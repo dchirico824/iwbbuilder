@@ -26,6 +26,11 @@ import {
 } from '@/lib/salesforce/bookings'
 import { loadStepDates, type StepDates } from '@/lib/salesforce/step-dates'
 import { listBookingFiles, removeBookingFile, sameUser, type BookingFile } from '@/lib/salesforce/booking-files'
+import { chatContext, listChat, postChat } from '@/lib/salesforce/booking-chat'
+import { chatRecipient, slackPing, type ChatMessage } from '@/lib/booking-chat'
+import { slackDirectMessage, type SlackResult } from '@/lib/slack'
+import { getEnv } from '@/lib/env'
+import { taskDate } from '@/lib/task-date'
 
 class NoteFullError extends Error {}
 
@@ -239,4 +244,63 @@ export async function deleteBookingFile(bookingId: string, documentId: string): 
 
 function mark(files: BookingFile[], userId: string): BookingFile[] {
   return files.map((file) => ({ ...file, mine: sameUser(file.createdById, userId) }))
+}
+
+// ---------------------------------------------------------------------------------------
+// The booking conversation (Peter, Dec 15 2026): Chatter posts on the line, shown in the
+// drawer; each new message pings the other side in Slack (lib/booking-chat.ts).
+// ---------------------------------------------------------------------------------------
+
+export type ChatResult =
+  | { ok: true; messages: ChatMessage[]; slack: SlackResult | 'nobody' | null }
+  | { ok: false; error: string }
+
+export async function loadChat(bookingId: string): Promise<ChatResult> {
+  if (!SF_ID.test(bookingId)) return { ok: false, error: strings(await getLocale()).errors.notFound }
+  const session = await getSession()
+  try {
+    return { ok: true, messages: await listChat(session.sf, bookingId), slack: null }
+  } catch (error) {
+    console.error('[my-work] chat load failed', error instanceof Error ? error.message : error)
+    return { ok: false, error: strings(await getLocale()).errors.saveFailed }
+  }
+}
+
+export async function sendChat(bookingId: string, text: string): Promise<ChatResult> {
+  const locale = await getLocale()
+  if (!SF_ID.test(bookingId)) return { ok: false, error: strings(locale).errors.notFound }
+  const session = await getSession()
+  try {
+    await postChat(session.sf, bookingId, String(text))
+  } catch (error) {
+    if (error instanceof RangeError) return { ok: false, error: strings(locale).booking.tooLong }
+    console.error('[my-work] chat post failed', error instanceof Error ? error.message : error)
+    return { ok: false, error: strings(locale).errors.saveFailed }
+  }
+  // The ping is best effort: the message is saved on the booking either way.
+  let slack: SlackResult | 'nobody' = 'nobody'
+  try {
+    const context = await chatContext(session.sf, bookingId, session.salesforceUserId)
+    const to = context ? chatRecipient({ posterId: session.salesforceUserId, assigneeId: context.assigneeId, tripOwnerId: context.tripOwnerId }) : null
+    const email = to && context ? context.emails.get(to.slice(0, 15)) : undefined
+    if (context && email) {
+      const env = getEnv()
+      slack = await slackDirectMessage(
+        env.SLACK_BOT_TOKEN,
+        email,
+        slackPing({
+          from: context.names.get(session.salesforceUserId.slice(0, 15)) ?? '',
+          client: context.client,
+          line: context.line,
+          serviceDate: context.serviceDate ? taskDate(context.serviceDate) : null,
+          text: String(text),
+          url: `${env.APP_URL}/my-work?scope=all&line=${bookingId}`,
+        }),
+      )
+    }
+  } catch (error) {
+    console.error('[my-work] chat ping failed', error instanceof Error ? error.message : error)
+    slack = 'failed'
+  }
+  return { ok: true, messages: await listChat(session.sf, bookingId), slack }
 }
