@@ -20,6 +20,6 @@ describe('drawer travellers', () => {
 
   it('formats a date of birth in the reader’s language', () => {
     expect(formatDob('1980-05-01', 'en')).toBe('May 1, 1980')
-    expect(formatDob('1980-05-01', 'it')).toBe('1 mag 1980')
+    expect(formatDob('1980-05-01', 'it')).toBe('May 1, 1980')
   })
 })

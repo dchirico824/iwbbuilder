@@ -495,3 +495,4 @@ From the team's feedback on the task app. No new fields: all existing Sugati fie
 
 - Tasks opens **By trip** by default (a choice of By due date is remembered per browser); each category (Lodging, Car services, Trains…) is its own spaced block with a header and count.
 - Saving a tour's confirmed details in the drawer also removes the builder's meeting point / guide sentences from the client text (see spec-trip-builder.md, Team notes Dec 15).
+- Dates on the task side (Tasks list, task drawer, trip headers, files, dates of birth) read "Jan 5, 2027": short month, day, year, the same in Italian (Peter, Dec 15 2026; `lib/task-date.ts`). Date inputs stay the browser's own picker.

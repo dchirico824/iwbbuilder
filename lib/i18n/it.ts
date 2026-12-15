@@ -8,6 +8,7 @@
  * Reviewed by a native speaker before go-live — the booking vocabulary in particular
  * ("prenotazione" vs "conferma") should match what the team actually says.
  */
+import { taskDate } from '../task-date'
 
 import type { Strings } from './en'
 
@@ -784,7 +785,7 @@ export const it: Strings = {
     backToSide: 'Torna di lato',
     smaller: 'Più piccolo',
     views: { due: 'Per scadenza', trip: 'Per viaggio' },
-    travelDates: (from: string | null, to: string | null) => (from ? (to ? `${from} – ${to}` : `dal ${from}`) : 'Date di viaggio mancanti'),
+    travelDates: (from: string | null, to: string | null) => (from ? (to ? `${taskDate(from)} – ${taskDate(to)}` : `dal ${taskDate(from)}`) : 'Date di viaggio mancanti'),
     bookers: (names: string) => `Prenotazioni: ${names}`,
     openCount: (n: number) => `${n} aperte`,
     searchPlaceholder: 'Cerca cliente, viaggio, fornitore o categoria…',
@@ -811,7 +812,7 @@ export const it: Strings = {
     loadFailed: 'Impossibile aprire questa prenotazione.',
     paused: 'In pausa',
     stepOf: (n: number) => `Fase ${n} di 7`,
-    serviceOn: (date: string) => `Servizio ${date}`,
+    serviceOn: (date: string) => `Servizio ${taskDate(date)}`,
     research: 'Ricerca',
     path: 'Percorso della prenotazione',
     sideStates: 'Metti in pausa o modifica',

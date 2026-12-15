@@ -21,6 +21,7 @@ import { useStrings } from '@/lib/i18n/client'
 import { BookingDrawer } from '@/components/booking-drawer'
 import { useWorking } from '@/components/working'
 import { loadBookingDetail } from './actions'
+import { taskDate } from '@/lib/task-date'
 
 /**
  * The queue, after the task app prototype: filter chips, stat cards, rows grouped by when
@@ -225,7 +226,7 @@ export function WorkList({
                         <span
                           className={`shrink-0 whitespace-nowrap text-xs font-semibold ${STATUS_CLASS[statusColour(booking.dueDate, amberDays)]}`}
                         >
-                          {booking.dueDate}
+                          {taskDate(booking.dueDate)}
                         </span>
                       ) : (
                         <span className="shrink-0 whitespace-nowrap text-xs text-iwb-charcoal/50">{t.booking.noDueDate}</span>

@@ -9,6 +9,7 @@ import { useWorking } from '@/components/working'
 import { useStrings } from '@/lib/i18n/client'
 import type { AppTask, TaskInput } from '@/lib/tasks'
 import type { TripHead } from '@/lib/by-trip'
+import { taskDate } from '@/lib/task-date'
 
 /** A record a new task can be related to, as the form offers it. */
 export interface RelatedChoice {
@@ -272,7 +273,7 @@ function Subtasks({ parent }: { parent: AppTask }) {
             <li key={item.id} className="flex items-center gap-2">
               <input type="checkbox" checked={item.closed} disabled={working.busy} onChange={() => tick(item)} aria-label={item.subject} className="h-4 w-4 accent-iwb-green" />
               <span className={item.closed ? 'text-iwb-charcoal/50 line-through' : ''}>{item.subject}</span>
-              <span className="ml-auto text-xs text-iwb-charcoal/60">{[item.ownerName, item.dueDate].filter(Boolean).join(' · ')}</span>
+              <span className="ml-auto text-xs text-iwb-charcoal/60">{[item.ownerName, taskDate(item.dueDate)].filter(Boolean).join(' · ')}</span>
             </li>
           ))}
         </ul>
@@ -318,7 +319,7 @@ function TaskRow({ task, onOpen, showOwner, underLine = false }: { task: AppTask
           {showOwner && task.ownerName && <span className="font-semibold text-iwb-green">· {t.forWhom(task.ownerName)}</span>}
         </span>
       </span>
-      {task.dueDate && <span className="shrink-0 whitespace-nowrap text-xs font-semibold text-iwb-charcoal/70">{task.dueDate}</span>}
+      {task.dueDate && <span className="shrink-0 whitespace-nowrap text-xs font-semibold text-iwb-charcoal/70">{taskDate(task.dueDate)}</span>}
     </button>
   )
 }
@@ -400,7 +401,7 @@ export function TaskItem({ task, showOwner = false, nested = false, head }: { ta
               <button type="button" onClick={() => setOpen(sub)} className={`text-left hover:underline ${sub.closed ? 'text-iwb-charcoal/50 line-through' : 'text-iwb-green'}`}>
                 ↳ {sub.subject}
               </button>
-              <span className="ml-2 text-xs text-iwb-charcoal/60">{[sub.ownerName, sub.dueDate].filter(Boolean).join(' · ')}</span>
+              <span className="ml-2 text-xs text-iwb-charcoal/60">{[sub.ownerName, taskDate(sub.dueDate)].filter(Boolean).join(' · ')}</span>
             </li>
           ))}
         </ul>

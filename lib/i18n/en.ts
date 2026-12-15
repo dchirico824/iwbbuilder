@@ -5,6 +5,7 @@
  * The Italian team are the primary users of the My Work screens, so these are the strings
  * most likely to need translating first. Keys are grouped by screen.
  */
+import { taskDate } from '../task-date'
 
 export const en = {
   app: {
@@ -780,7 +781,7 @@ export const en = {
     backToSide: 'Back to side',
     smaller: 'Smaller',
     views: { due: 'By due date', trip: 'By trip' },
-    travelDates: (from: string | null, to: string | null) => (from ? (to ? `${from} – ${to}` : `from ${from}`) : 'No travel dates'),
+    travelDates: (from: string | null, to: string | null) => (from ? (to ? `${taskDate(from)} – ${taskDate(to)}` : `from ${taskDate(from)}`) : 'No travel dates'),
     bookers: (names: string) => `Booker: ${names}`,
     openCount: (n: number) => `${n} open`,
     searchPlaceholder: 'Search client, trip, supplier or category…',
@@ -807,7 +808,7 @@ export const en = {
     loadFailed: 'Could not open this booking.',
     paused: 'Paused',
     stepOf: (n: number) => `Step ${n} of 7`,
-    serviceOn: (date: string) => `Service ${date}`,
+    serviceOn: (date: string) => `Service ${taskDate(date)}`,
     research: 'Research',
     path: 'Booking path',
     sideStates: 'Pause or change',
