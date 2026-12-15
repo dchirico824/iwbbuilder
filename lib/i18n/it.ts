@@ -68,6 +68,18 @@ export const it: Strings = {
     noDate: 'Senza scadenza',
   },
   booking: {
+      chat: {
+        title: 'Conversazione',
+        hint: 'Domande e problemi su questa prenotazione, tra chi prenota e chi costruisce il viaggio. Salvata sulla prenotazione; ogni messaggio avvisa l’altra persona su Slack.',
+        loading: 'Caricamento…',
+        empty: 'Ancora nessun messaggio.',
+        placeholder: 'Scrivi a chi ha costruito il viaggio o a chi prenota…',
+        send: 'Invia',
+        sending: 'Invio…',
+        pinged: 'Inviato e segnalato su Slack.',
+        noOneToPing: 'Inviato. Nessun altro da avvisare su questa prenotazione.',
+        savedNoSlack: 'Inviato e salvato sulla prenotazione. L’avviso Slack non è partito.',
+      },
     dueDateEditable: 'Impostata dalla fase; puoi cambiarla per questa fase. Viene ricalcolata alla fase successiva.',
     dueByHand: (rule: string) => `Cambiata a mano (la regola dice ${rule})`,
     stepDateKinds: { reached: 'raggiunta', due: 'scadenza', expected: 'scadenza se spostata oggi' },

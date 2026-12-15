@@ -4,7 +4,7 @@ Assign by **role, not person**. Roles live in a config (role → views, lanes, c
 
 | Role | People (Dec 2026) | Lands on | Sees | Doesn't see |
 |---|---|---|---|---|
-| Italian team (booker) | Gino, Leo, Giulia, … | My Work: their bookings + research by due date | Booking drawer (stage, partner, know-before-you-book, customization, Slack thread, email partner), whole trip read-only, checklist status | Building, pricing, margins, checklist editing |
+| Italian team (booker) | Gino, Leo, Giulia, … | My Work: their bookings + research by due date | Booking drawer (stage, partner, know-before-you-book, customization, conversation with Slack pings, email partner), whole trip read-only, checklist status | Building, pricing, margins, checklist editing |
 | Trip builder | Derek, … | Their trips | Build, Bookings, Checklist, Travelers & flags; flag lines for research | Other builders' queues (unless admin) |
 | Liaison / QC | Marianne, Sam | Exceptions: unassigned, overdue, waiting > X days, date conflicts | Everything; reassign (drawer, Bookings tab, team load table; built Dec 11 2026), lane coverage | — |
 | Insurance & payments | Dante (insurance), Anthony (payments) | My Work filtered to their checklist items / payments | Own items | Building |

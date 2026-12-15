@@ -27,6 +27,7 @@ import { useLocale, useStrings } from '@/lib/i18n/client'
 import { partnerEmail } from '@/lib/partner-email'
 import { allergiesChecked, isRestaurant, showsTickets, voucherUrl, websiteFrom } from '@/lib/booking-confirm'
 import { cancelLine, changeDueDate, checkAllergies, emailedPartner, loadStepDatesAction, markConfirmed, markSupplierPaid, modify, moveStage, resume, saveConfirmation, saveNote, saveTourDetails, saveCarDetails, saveAfterBooking, type DrawerResult } from '@/app/my-work/actions'
+import { BookingChat } from '@/components/booking-chat'
 import { DATE_DETAIL_KEYS, taskDate, taskDateTime } from '@/lib/task-date'
 
 /**
@@ -49,6 +50,7 @@ export function BookingDrawer({
   travellers = [],
   reassignOptions,
   tripHead,
+  meId = null,
 }: {
   booking: BookingDetail
   onClose: () => void
@@ -60,6 +62,8 @@ export function BookingDrawer({
   reassignOptions?: readonly BookerOption[]
   /** Client and travel dates, shown at the top. */
   tripHead?: TripHead
+  /** The signed-in Salesforce user, to tell own messages in the conversation. */
+  meId?: string | null
 }) {
   const t = useStrings()
   const locale = useLocale()
@@ -899,6 +903,8 @@ export function BookingDrawer({
           { id: null, label: t.tasks.relatedNone },
         ]}
       />
+
+      <BookingChat bookingId={current.id} meId={meId} />
 
       <div>
         <label htmlFor="note" className="text-xs font-semibold uppercase tracking-wider text-iwb-charcoal/70">
