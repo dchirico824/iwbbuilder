@@ -52,8 +52,8 @@ import { DuplicateItemError, createLibraryItem, findSimilar } from '@/lib/salesf
 import { addCityBundle, buildBlankTrip, createReviewTask, setDepartureIfEmpty } from '@/lib/salesforce/call-draft'
 import { draftFromTranscript } from '@/lib/draft-transcript'
 import { callTodos, draftNote, MAX_TRANSCRIPT_CHARS, type MatchedDraft } from '@/lib/transcript-draft'
-import { getRecordedCall, markCallUsed, removeRecordedCall } from '@/lib/call-queue'
-import { fetchTranscript, transcriptText } from '@/lib/fathom'
+import { markCallsUsed, removeRecordedCall } from '@/lib/call-queue'
+import { callsByIds, draftFromCalls, type CallSourceInfo } from '@/lib/fathom-calls'
 import { getEnv } from '@/lib/env'
 
 const SF_ID = /^[a-zA-Z0-9]{15,18}$/
@@ -128,7 +128,7 @@ export async function buildBlankDays(
   tripId: string,
   plan: PlanCity[],
   /** Built from a call (Draft from a call): its draft, for the named items and the review task. */
-  call?: { draft: MatchedDraft; source: { title: string | null; url: string | null; recordingId: number | null } },
+  call?: { draft: MatchedDraft; source: CallSourceInfo },
 ): Promise<BuildDaysResult> {
   const session = await getSession()
   if (!session.can.build || !SF_ID.test(tripId)) return { ok: false, error: 'invalid' }
@@ -136,21 +136,21 @@ export async function buildBlankDays(
   if (result.ok && call?.draft) {
     // The builder's prompt: an open task with the call notes and what to pick, book or ask.
     const title = call.source.title?.slice(0, 200) || 'call notes'
-    const url = call.source.url && /^https:\/\/([a-z0-9-]+\.)*fathom\.(video|ai)\//.test(call.source.url) ? call.source.url : null
+    const urls = (call.source.urls ?? []).filter((url) => /^https:\/\/([a-z0-9-]+\.)*fathom\.(video|ai)\//.test(url)).slice(0, 5)
     try {
       const trip = await getTripHeader(session.sf, tripId)
       await createReviewTask(session.sf, {
         tripId,
         ownerId: session.salesforceUserId,
         title,
-        note: draftNote(call.draft, { title: call.source.title, url }),
+        note: draftNote(call.draft, { title: call.source.title, urls }),
         todos: [...(result.todos ?? []), ...callTodos(call.draft, Boolean(trip?.departureDate))],
       })
     } catch (error) {
       console.error('call review task not saved', tripId, error)
     }
-    if (call.source.recordingId !== null && Number.isInteger(call.source.recordingId))
-      await markCallUsed(getEnv().SF_TOKENS, call.source.recordingId, tripId)
+    const ids = (call.source.recordingIds ?? []).filter((id) => Number.isInteger(id)).slice(0, 5)
+    await markCallsUsed(getEnv().SF_TOKENS, ids, tripId)
   }
   if (result.ok) revalidatePath(`/trips/${tripId}`, 'layout')
   return result.ok ? { ok: true, created: result.created } : result
@@ -663,24 +663,24 @@ export async function draftFromText(tripId: string, text: string): Promise<CallD
 }
 
 export type FathomDraftResult =
-  | { ok: true; draft: MatchedDraft; source: { title: string; url: string | null; recordingId: number } }
+  | { ok: true; draft: MatchedDraft; source: CallSourceInfo; missing: string[] }
   | { ok: false; error: 'invalid' | 'gone' | 'failed'; detail?: string }
 
-/** "Build from this call": draft one of the recent Fathom calls. Writes nothing. */
-export async function draftFromFathomCall(tripId: string, recordingId: number): Promise<FathomDraftResult> {
+/** "Build from these calls": draft one or several recent Fathom calls together. Writes nothing. */
+export async function draftFromFathomCalls(tripId: string | null, recordingIds: number[]): Promise<FathomDraftResult> {
   const session = await getSession()
-  if (!session.can.build || !SF_ID.test(tripId) || !Number.isInteger(recordingId)) return { ok: false, error: 'invalid' }
+  const ids = Array.isArray(recordingIds) ? recordingIds.filter((id) => Number.isInteger(id)).slice(0, 5) : []
+  if (!session.can.build || (tripId !== null && !SF_ID.test(tripId)) || ids.length === 0) return { ok: false, error: 'invalid' }
   const env = getEnv()
-  const { call, transcript: stored } = await getRecordedCall(env.SF_TOKENS, recordingId)
-  if (!call) return { ok: false, error: 'gone' }
+  const keys = { kv: env.SF_TOKENS, apiKey: env.FATHOM_API_KEY, companyDomain: env.ALLOWED_EMAIL_DOMAIN }
   try {
-    // Kept 30 days; if it has expired, Fathom may still have it (calls shared with the key's owner).
-    const transcript = stored || (env.FATHOM_API_KEY ? transcriptText(await fetchTranscript(env.FATHOM_API_KEY, recordingId)) : '')
-    if (!transcript) return { ok: false, error: 'gone' }
-    const draft = await draftFromTranscript(session.sf, transcript, { title: call.title, date: call.date })
-    return { ok: true, draft, source: { title: call.title, url: call.url, recordingId } }
+    const calls = await callsByIds(ids, keys)
+    if (calls.length === 0) return { ok: false, error: 'gone' }
+    const result = await draftFromCalls(session.sf, calls, keys)
+    if (!result) return { ok: false, error: 'gone' }
+    return { ok: true, ...result }
   } catch (error) {
-    console.error('draftFromFathomCall failed', error)
+    console.error('draftFromFathomCalls failed', error)
     return { ok: false, error: 'failed', detail: error instanceof Error ? error.message : String(error) }
   }
 }
@@ -689,7 +689,9 @@ export async function draftFromFathomCall(tripId: string, recordingId: number): 
 export async function dismissFathomCall(recordingId: number): Promise<void> {
   const session = await getSession()
   if (!session.can.build || !Number.isInteger(recordingId)) return
+  // Off every list: the webhook's copy goes, and a call read from Fathom is marked as not a trip.
   await removeRecordedCall(getEnv().SF_TOKENS, recordingId)
+  await markCallsUsed(getEnv().SF_TOKENS, [recordingId], 'dismissed')
 }
 
 /** Use the date said on the call as the trip's departure date, only if the trip has none. */

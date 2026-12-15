@@ -291,7 +291,7 @@ export function matchDraft(raw: unknown, cities: ReadonlyArray<{ id: string; nam
 }
 
 /** The plain-text note left on the trip, so the builder sees what the call said. */
-export function draftNote(draft: MatchedDraft, source: { title?: string | null; url?: string | null }): string {
+export function draftNote(draft: MatchedDraft, source: { title?: string | null; url?: string | null; urls?: readonly string[] }): string {
   const party =
     draft.adults !== null || draft.children !== null
       ? [draft.adults !== null ? `${draft.adults} adult${draft.adults === 1 ? '' : 's'}` : null, draft.children ? `${draft.children} child${draft.children === 1 ? '' : 'ren'}` : null]
@@ -300,7 +300,7 @@ export function draftNote(draft: MatchedDraft, source: { title?: string | null; 
       : null
   return [
     source.title ? `Call: ${source.title}` : null,
-    source.url ? `Recording: ${source.url}` : null,
+    ...[...(source.urls ?? []), ...(source.url ? [source.url] : [])].map((url) => `Recording: ${url}`),
     '',
     draft.summary || null,
     '',

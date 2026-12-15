@@ -4,29 +4,17 @@ import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 
 import type { MatchedDraft } from '@/lib/transcript-draft'
+import type { CallSourceInfo } from '@/lib/fathom-calls'
 import { useStrings } from '@/lib/i18n/client'
-import { applyCallDeparture, dismissFathomCall, draftFromFathomCall, draftFromText } from './actions'
+import { FathomCallPicker, type FathomCallSummary } from '@/components/fathom-call-picker'
+import { applyCallDeparture, dismissFathomCall, draftFromFathomCalls, draftFromText } from './actions'
 
-export interface CallSource {
-  title: string | null
-  url: string | null
-  recordingId: number | null
-}
-
-export interface FathomCallSummary {
-  recordingId: number
-  title: string
-  date: string | null
-  /** The client(s) on the call. */
-  who: string
-  recordedBy: string | null
-  forThisTrip: boolean
-  mine: boolean
-}
+export type CallSource = CallSourceInfo
+export type { FathomCallSummary }
 
 /**
- * "Draft from a call": paste a transcript or notes, or pick a Fathom call the app could not build
- * on its own. The draft fills the Start-without-a-template form; nothing is written until Build days.
+ * "Draft from a call": tick one or more recent Fathom calls, or paste a transcript or notes. The
+ * draft fills the Start-without-a-template form; nothing is written until Build days.
  */
 export function CallDraftBox({
   tripId,
@@ -43,6 +31,7 @@ export function CallDraftBox({
   const [text, setText] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [hidden, setHidden] = useState<number[]>([])
+  const [selected, setSelected] = useState<number[]>([])
   const [pending, start] = useTransition()
 
   function draftPasted() {
@@ -50,29 +39,33 @@ export function CallDraftBox({
     start(async () => {
       const result = await draftFromText(tripId, text)
       if (result.ok) {
-        onDraft(result.draft, { title: null, url: null, recordingId: null })
+        onDraft(result.draft, { title: null, urls: [], recordingIds: [] })
         setOpen(false)
       } else setError(result.error === 'empty' ? t.tooShort : `${t.failed}${result.detail ? ` (${result.detail})` : ''}`)
     })
   }
 
-  function pickCall(recordingId: number) {
+  function draftCalls() {
     setError(null)
     start(async () => {
-      const result = await draftFromFathomCall(tripId, recordingId)
-      if (result.ok) onDraft(result.draft, result.source)
-      else setError(result.error === 'gone' ? t.gone : `${t.failed}${result.detail ? ` (${result.detail})` : ''}`)
+      const result = await draftFromFathomCalls(tripId, selected)
+      if (result.ok) {
+        onDraft(result.draft, result.source)
+        if (result.missing.length) setError(t.someMissing(result.missing.join(', ')))
+      } else setError(result.error === 'gone' ? t.gone : `${t.failed}${result.detail ? ` (${result.detail})` : ''}`)
     })
   }
 
   function dismiss(recordingId: number) {
     setHidden((current) => [...current, recordingId])
+    setSelected((current) => current.filter((id) => id !== recordingId))
     start(async () => {
       await dismissFathomCall(recordingId)
       router.refresh()
     })
   }
 
+  const toggle = (id: number) => setSelected((current) => (current.includes(id) ? current.filter((x) => x !== id) : [...current, id].slice(-5)))
   const shown = calls.filter((call) => !hidden.includes(call.recordingId))
 
   return (
@@ -109,30 +102,15 @@ export function CallDraftBox({
         </div>
       )}
 
-      {shown.length > 0 && (
-        <div className="mt-4">
-          <h4 className="text-xs font-semibold uppercase tracking-wide text-iwb-charcoal/70">{t.reviewTitle}</h4>
-          <ul className="mt-2 space-y-2">
-            {shown.map((call) => (
-              <li key={call.recordingId} className="flex flex-wrap items-center gap-3 rounded-2xl border border-iwb-sand bg-white px-4 py-2 text-sm">
-                <div className="min-w-40 flex-1">
-                  <div className="font-semibold text-iwb-green">
-                    {call.title}
-                    {call.forThisTrip && <span className="ml-2 text-xs font-normal text-iwb-apricot">{t.thisTrip}</span>}
-                  </div>
-                  <div className="text-xs text-iwb-charcoal/70">{[call.date, call.who, call.mine ? t.byYou : call.recordedBy ? t.recordedBy(call.recordedBy) : null].filter(Boolean).join(' · ')}</div>
-                </div>
-                <button type="button" className="iwb-button-secondary" onClick={() => pickCall(call.recordingId)} disabled={pending}>
-                  {t.use}
-                </button>
-                <button type="button" className="text-xs text-iwb-charcoal/60 underline" onClick={() => dismiss(call.recordingId)} disabled={pending}>
-                  {t.dismiss}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      <div className="mt-4">
+        <h4 className="text-xs font-semibold uppercase tracking-wide text-iwb-charcoal/70">{t.reviewTitle}</h4>
+        <FathomCallPicker calls={shown} selected={selected} onToggle={toggle} onDismiss={dismiss} disabled={pending} />
+        {shown.length > 0 && (
+          <button type="button" className="iwb-button mt-3" onClick={draftCalls} disabled={pending || selected.length === 0}>
+            {pending && selected.length ? t.reading : t.useSelected(selected.length)}
+          </button>
+        )}
+      </div>
 
       {error && <p className="mt-3 text-sm text-red-700">{error}</p>}
     </div>

@@ -61,12 +61,26 @@ export async function getRecordedCall(kv: KVLike | undefined, recordingId: numbe
   return { call, transcript }
 }
 
-/** Built from: remember which trip, so the list can say so. */
-export async function markCallUsed(kv: KVLike | undefined, recordingId: number, tripId: string, now = Date.now()): Promise<void> {
-  if (!kv) return
-  const calls = await listRecordedCalls(kv, now)
-  if (!calls.some((call) => call.recordingId === recordingId)) return
-  await saveIndex(kv, calls.map((call) => (call.recordingId === recordingId ? { ...call, usedOnTripId: tripId } : call)))
+const USED = 'fathom:used'
+
+/** Which trip each call was built on (recording id → trip id), for calls from the webhook or the API alike. */
+export async function usedCalls(kv: KVLike | undefined): Promise<Record<string, string>> {
+  if (!kv) return {}
+  try {
+    return JSON.parse((await kv.get(USED)) ?? '{}') as Record<string, string>
+  } catch {
+    return {}
+  }
+}
+
+/** Built from: remember which trip, so other trips' lists leave the call out. */
+export async function markCallsUsed(kv: KVLike | undefined, recordingIds: readonly number[], tripId: string): Promise<void> {
+  if (!kv || recordingIds.length === 0) return
+  const used = await usedCalls(kv)
+  for (const id of recordingIds) used[String(id)] = tripId
+  // Keep the newest 500; old ids drop off with their calls.
+  const entries = Object.entries(used).slice(-500)
+  await kv.put(USED, JSON.stringify(Object.fromEntries(entries)))
 }
 
 /** "Not a trip call": off the list (its transcript expires on its own). */
@@ -82,12 +96,21 @@ export async function removeRecordedCall(kv: KVLike | undefined, recordingId: nu
  * calls, then the rest of the team's, newest first within each; calls already used on another
  * trip are left out.
  */
-export function callsForTrip(calls: readonly RecordedCall[], trip: { id: string; clientEmail: string | null }, me: string, limit = 10) {
+export function callsForTrip(
+  calls: readonly RecordedCall[],
+  trip: { id: string | null; clientEmail: string | null },
+  me: string,
+  limit = 10,
+  used: Readonly<Record<string, string>> = {},
+) {
   const client = trip.clientEmail?.toLowerCase() ?? null
   const rank = (call: RecordedCall) =>
     client && call.clientEmails.includes(client) ? 0 : call.recordedBy?.toLowerCase() === me.toLowerCase() ? 1 : 2
   return calls
-    .filter((call) => !call.usedOnTripId || call.usedOnTripId === trip.id)
+    .filter((call) => {
+      const on = used[String(call.recordingId)] ?? call.usedOnTripId
+      return !on || on === trip.id
+    })
     .map((call, index) => ({ call, index, rank: rank(call) }))
     .sort((a, b) => a.rank - b.rank || a.index - b.index)
     .slice(0, limit)

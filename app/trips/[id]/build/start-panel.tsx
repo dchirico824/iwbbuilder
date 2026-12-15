@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState, useTransition } from 'react'
+import { useEffect, useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 
 import {
@@ -18,6 +18,7 @@ import { useWorking } from '@/components/working'
 import { buildBlankDays, buildDays, loadStartTemplate } from './actions'
 import type { MatchedDraft } from '@/lib/transcript-draft'
 import { CallDraftBox, CallFacts, type CallSource, type FathomCallSummary } from './call-draft'
+import { draftHandoffKey } from '@/components/fathom-call-picker'
 
 interface Props {
   tripId: string
@@ -61,6 +62,21 @@ export function StartPanel({ tripId, departureDate, templates, cities, calls }: 
     setPlan(draft.plan)
     setCallDraft({ draft, source })
   }
+
+  // Arrived from New trip with calls already read: use that draft once (components/fathom-call-picker.tsx).
+  useEffect(() => {
+    try {
+      const key = draftHandoffKey(tripId)
+      const saved = sessionStorage.getItem(key)
+      if (!saved) return
+      sessionStorage.removeItem(key)
+      const { draft, source } = JSON.parse(saved) as { draft: MatchedDraft; source: CallSource }
+      if (draft?.plan) fromCall(draft, source)
+    } catch {
+      // A broken handoff just leaves the form as it was.
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tripId])
 
   function startBlank() {
     setCallDraft(null)

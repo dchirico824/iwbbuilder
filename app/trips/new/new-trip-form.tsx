@@ -1,18 +1,23 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 
 import { useWorking } from '@/components/working'
 import { useStrings } from '@/lib/i18n/client'
 import { checkNewTrip, defaultTripName, type NewTripInput, type NewTripProblem } from '@/lib/new-trip'
 import type { ClientMatch } from '@/lib/salesforce/new-trip'
-import { createTripAction, findClients } from './actions'
+import { createTripAction, findClients, readCallsForNewTrip } from './actions'
+import { FathomCallPicker, draftHandoffKey, type FathomCallSummary } from '@/components/fathom-call-picker'
+import { addDays } from '@/lib/build-layout'
+import type { CallSourceInfo } from '@/lib/fathom-calls'
+import type { MatchedDraft } from '@/lib/transcript-draft'
 
 const input = 'mt-1 w-full rounded-full border border-iwb-sand px-4 py-1.5 text-sm'
 
-export function NewTripForm({ owners, me }: { owners: Array<{ id: string; name: string }>; me: string }) {
+export function NewTripForm({ owners, me, calls }: { owners: Array<{ id: string; name: string }>; me: string; calls: FathomCallSummary[] }) {
   const t = useStrings().newTrip
+  const tc = useStrings().build.start.call
   const router = useRouter()
   const working = useWorking()
 
@@ -29,6 +34,34 @@ export function NewTripForm({ owners, me }: { owners: Array<{ id: string; name: 
   const [cities, setCities] = useState('')
   const [ownerId, setOwnerId] = useState(me)
   const [problem, setProblem] = useState<NewTripProblem | null>(null)
+  // "From Fathom calls" (Peter, Dec 15 2026): pick calls, read them, and the form fills in.
+  const [selectedCalls, setSelectedCalls] = useState<number[]>([])
+  const [callDraft, setCallDraft] = useState<{ draft: MatchedDraft; source: CallSourceInfo } | null>(null)
+  const [callError, setCallError] = useState<string | null>(null)
+  const [reading, startReading] = useTransition()
+
+  function readCalls() {
+    setCallError(null)
+    startReading(async () => {
+      const result = await readCallsForNewTrip(selectedCalls)
+      if (!result.ok) {
+        setCallError(result.error === 'gone' ? tc.gone : `${tc.failed}${result.detail ? ` (${result.detail})` : ''}`)
+        return
+      }
+      const { draft } = result
+      setCallDraft({ draft: result.draft, source: result.source })
+      if (result.missing.length) setCallError(tc.someMissing(result.missing.join(', ')))
+      if (result.client) setChosen(result.client)
+      else if (result.newClient) setFresh((f) => ({ ...f, ...result.newClient }))
+      if (draft.departureDate) {
+        setDeparture(draft.departureDate)
+        setReturn(addDays(draft.departureDate, draft.plan.reduce((sum, city) => sum + city.nights, 0)))
+      }
+      if (draft.adults !== null) setAdults(Math.max(1, draft.adults))
+      if (draft.children !== null) setChildren(draft.children)
+      if (draft.plan.length) setCities(draft.plan.map((city) => city.whereToGoName).join(', '))
+    })
+  }
 
   // Search existing clients as the builder types (after a short pause).
   useEffect(() => {
@@ -72,6 +105,14 @@ export function NewTripForm({ owners, me }: { owners: Array<{ id: string; name: 
     void working.run(t.creating, async () => {
       const result = await createTripAction(form)
       if (result.ok) {
+        // The Build tab picks the calls' draft up from here, so the calls are not read twice.
+        if (callDraft) {
+          try {
+            sessionStorage.setItem(draftHandoffKey(result.tripId), JSON.stringify(callDraft))
+          } catch {
+            // No session storage: the builder can tick the calls again on the Build tab.
+          }
+        }
         working.toast(t.created)
         router.push(`/trips/${result.tripId}/build`)
       } else {
@@ -84,6 +125,28 @@ export function NewTripForm({ owners, me }: { owners: Array<{ id: string; name: 
 
   return (
     <div className="mt-6 space-y-6">
+      <section className="iwb-card">
+        <h2 className="font-display text-xl text-iwb-green">{t.fromCallsTitle}</h2>
+        <p className="mt-1 text-xs text-iwb-charcoal/70">{t.fromCallsHint}</p>
+        <FathomCallPicker
+          calls={calls}
+          selected={selectedCalls}
+          onToggle={(id) => setSelectedCalls((current) => (current.includes(id) ? current.filter((x) => x !== id) : [...current, id].slice(-5)))}
+          disabled={reading}
+        />
+        {calls.length > 0 && (
+          <button type="button" className="iwb-button-secondary mt-3" onClick={readCalls} disabled={reading || selectedCalls.length === 0}>
+            {reading ? tc.reading : t.readCalls(selectedCalls.length)}
+          </button>
+        )}
+        {callDraft && (
+          <p className="mt-3 rounded-2xl bg-iwb-canvas px-4 py-3 text-sm">
+            <span className="font-semibold text-iwb-green">{t.callsRead}</span> {callDraft.draft.summary}
+          </p>
+        )}
+        {callError && <p className="mt-3 text-sm text-red-700">{callError}</p>}
+      </section>
+
       <section className="iwb-card space-y-4">
         <h2 className="font-display text-xl text-iwb-green">{t.clientTitle}</h2>
         {chosen ? (

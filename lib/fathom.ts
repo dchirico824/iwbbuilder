@@ -120,3 +120,28 @@ export async function fetchTranscript(apiKey: string, recordingId: number, fetch
   const body = (await response.json()) as { transcript?: FathomTranscriptItem[] }
   return body.transcript ?? []
 }
+
+/**
+ * Recent client calls straight from Fathom's API (GET /meetings), so calls show even when the
+ * webhook has not delivered them. Only what the API key's owner can see: their calls and calls
+ * shared with them. Newest first; at most `pages` pages.
+ */
+export async function listRecentMeetings(
+  apiKey: string,
+  options: { createdAfter: string; pages?: number },
+  fetchImpl: typeof fetch = fetch,
+): Promise<FathomMeeting[]> {
+  const meetings: FathomMeeting[] = []
+  let cursor: string | null = null
+  for (let page = 0; page < (options.pages ?? 3); page++) {
+    const params = new URLSearchParams({ created_after: options.createdAfter, calendar_invitees_domains_type: 'one_or_more_external' })
+    if (cursor) params.set('cursor', cursor)
+    const response = await fetchImpl(`https://api.fathom.ai/external/v1/meetings?${params}`, { headers: { 'X-Api-Key': apiKey } })
+    if (!response.ok) throw new Error(`Fathom meetings: HTTP ${response.status}`)
+    const body = (await response.json()) as { items?: FathomMeeting[]; next_cursor?: string | null }
+    meetings.push(...(body.items ?? []))
+    cursor = body.next_cursor ?? null
+    if (!cursor) break
+  }
+  return meetings
+}

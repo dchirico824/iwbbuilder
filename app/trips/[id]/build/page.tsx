@@ -7,7 +7,8 @@ import { listLiveTemplates } from '@/lib/salesforce/templates'
 import { getTripHeader } from '@/lib/salesforce/trip'
 import { loadEnquiry, type Enquiry } from '@/lib/salesforce/enquiry'
 import { getStrings } from '@/lib/i18n/server'
-import { callsForTrip, listRecordedCalls } from '@/lib/call-queue'
+import { callsForTrip, usedCalls } from '@/lib/call-queue'
+import { recentCalls } from '@/lib/fathom-calls'
 import { tripClientEmail } from '@/lib/salesforce/call-draft'
 import { StartPanel } from './start-panel'
 import { DayView } from './day-view'
@@ -35,15 +36,16 @@ export default async function BuildPage({
 
   // An empty trip starts from a template (step 1). Only builders can lay one out.
   if (lines.length === 0 && session.can.build) {
-    const [trip, templates, enquiry, recorded, clientEmail] = await Promise.all([
+    const [trip, templates, enquiry, recorded, clientEmail, used] = await Promise.all([
       getTripHeader(client, id),
       listLiveTemplates(client),
       loadEnquiry(client, id),
-      listRecordedCalls(getEnv().SF_TOKENS),
+      recentCalls({ kv: getEnv().SF_TOKENS, apiKey: getEnv().FATHOM_API_KEY, companyDomain: getEnv().ALLOWED_EMAIL_DOMAIN }),
       tripClientEmail(client, id),
+      usedCalls(getEnv().SF_TOKENS),
     ])
     // Recent Fathom calls to build from: this trip's client first, then mine, then the team's.
-    const calls = callsForTrip(recorded, { id, clientEmail }, session.salesforceUsername).map((call) => ({
+    const calls = callsForTrip(recorded, { id, clientEmail }, session.salesforceUsername, 10, used).map((call) => ({
       recordingId: call.recordingId,
       title: call.title,
       date: call.date,
