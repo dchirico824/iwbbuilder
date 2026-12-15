@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache'
 
 import { getSession } from '@/lib/auth/session'
+import { AfterBookingError, type AfterBookingEdit } from '@/lib/after-booking'
 import { parseAmount, refusedBecause, ruleMessage, withAllergiesLine, withCancelLine, withCancelLineForced, withModifyLine } from '@/lib/booking-confirm'
 import { getLocale, getStrings } from '@/lib/i18n/server'
 import { strings } from '@/lib/i18n'
@@ -19,6 +20,7 @@ import {
   cancelTripLines,
   setTourDetails,
   setCarDetails,
+  setAfterBooking,
   startModify,
   type BookingDetail,
   type BookingStage,
@@ -54,6 +56,7 @@ async function drawerSave(bookingId: string, save: (session: Awaited<ReturnType<
     if (rule) return { ok: false, error: ruleMessage(rule, locale) }
     if (error instanceof NoteFullError) return { ok: false, error: strings(locale).booking.noteFull }
     if (error instanceof RangeError) return { ok: false, error: strings(locale).booking.tooLong }
+    if (error instanceof AfterBookingError) return { ok: false, error: strings(locale).booking.after.errors[error.reason] }
     console.error('[my-work] save failed', error instanceof Error ? error.message : error)
     return { ok: false, error: strings(locale).errors.saveFailed }
   }
@@ -120,6 +123,18 @@ export async function saveCarDetails(
   change: { pickupPoint: string; dropOffPoint: string; driverName: string; contactPhone: string },
 ): Promise<DrawerResult> {
   return drawerSave(bookingId, (session) => setCarDetails(session.sf, bookingId, change))
+}
+
+/**
+ * What the booker records after booking. The line's type is read here, not taken from the
+ * browser, so only that type's fields are written.
+ */
+export async function saveAfterBooking(bookingId: string, edit: AfterBookingEdit): Promise<DrawerResult> {
+  return drawerSave(bookingId, async (session) => {
+    const current = await getBookingDetail(session.sf, bookingId)
+    if (!current) throw new Error('not found')
+    await setAfterBooking(session.sf, bookingId, current.componentType || current.recordType, edit)
+  })
 }
 
 /**

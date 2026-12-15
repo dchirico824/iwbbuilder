@@ -113,4 +113,25 @@
         <editable>true</editable>
         <readable>true</readable>
     </fieldPermissions>
+    <!-- What the booker records after booking (Asana audit, Dec 15 2026). -->
+    <fieldPermissions>
+        <field>sugati__Supplier_Booking__c.IWB_Actual_Cost__c</field>
+        <editable>true</editable>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <field>sugati__Supplier_Booking__c.IWB_Actual_Cost_Currency__c</field>
+        <editable>true</editable>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <field>sugati__Supplier_Booking__c.IWB_Card_Used__c</field>
+        <editable>true</editable>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <field>sugati__Supplier_Booking__c.IWB_Seats__c</field>
+        <editable>true</editable>
+        <readable>true</readable>
+    </fieldPermissions>
 </PermissionSet>

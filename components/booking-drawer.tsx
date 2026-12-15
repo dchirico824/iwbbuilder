@@ -14,6 +14,7 @@ import type { BookerOption } from '@/lib/team-load'
 import type { TripHead } from '@/lib/by-trip'
 import { missingFor, recordUrl } from '@/lib/find-more'
 import { isCarService, lineDetails, showsSupplier } from '@/lib/line-details'
+import { ACTUAL_COST_CURRENCIES, afterBookingKeys, type AfterBookingEdit } from '@/lib/after-booking'
 import { digitalItineraryUrl } from '@/lib/workflow'
 import { dueChangedByHand, type StepDates } from '@/lib/salesforce/step-dates'
 
@@ -25,7 +26,7 @@ import { ComponentIconTile } from '@/components/component-icon'
 import { useLocale, useStrings } from '@/lib/i18n/client'
 import { partnerEmail } from '@/lib/partner-email'
 import { allergiesChecked, isRestaurant, showsTickets, voucherUrl, websiteFrom } from '@/lib/booking-confirm'
-import { cancelLine, changeDueDate, checkAllergies, emailedPartner, loadStepDatesAction, markConfirmed, markSupplierPaid, modify, moveStage, resume, saveConfirmation, saveNote, saveTourDetails, saveCarDetails, type DrawerResult } from '@/app/my-work/actions'
+import { cancelLine, changeDueDate, checkAllergies, emailedPartner, loadStepDatesAction, markConfirmed, markSupplierPaid, modify, moveStage, resume, saveConfirmation, saveNote, saveTourDetails, saveCarDetails, saveAfterBooking, type DrawerResult } from '@/app/my-work/actions'
 import { BookingChat } from '@/components/booking-chat'
 import { DATE_DETAIL_KEYS, taskDate, taskDateTime } from '@/lib/task-date'
 
@@ -78,6 +79,7 @@ export function BookingDrawer({
   })
   const [tour, setTour] = useState({ meetingPoint: booking.tourMeetingPoint ?? '', contactPhone: booking.tourContactPhone ?? '', guideName: booking.tourGuideName ?? '' })
   const [confirm, setConfirm] = useState({ reservationRef: booking.reservationRef ?? '', ticketNo: booking.ticketNo ?? '', pnr: booking.pnr ?? '' })
+  const [after, setAfter] = useState<AfterBookingEdit>(() => afterFrom(booking))
   const [error, setError] = useState<string | null>(null)
   /** A completion check that refused a stage move: shown in the drawer until the next save. */
   const [blocked, setBlocked] = useState<string | null>(null)
@@ -134,6 +136,7 @@ export function BookingDrawer({
         if (result.detail) {
           setCurrent(result.detail)
           setNote(result.detail.note ?? '')
+          setAfter(afterFrom(result.detail))
         }
         working.toast(t.working.saved)
       } catch {
@@ -184,6 +187,13 @@ export function BookingDrawer({
       car.contactPhone.trim() === (current.tourContactPhone ?? '')
     if (unchanged) return
     save(t.working.saving, () => saveCarDetails(current.id, car))
+  }
+
+  function commitAfter() {
+    const saved = afterFrom(current)
+    const changed = (Object.keys(after) as Array<keyof AfterBookingEdit>).some((key) => after[key].trim() !== saved[key])
+    if (!changed) return
+    save(t.working.saving, () => saveAfterBooking(current.id, after))
   }
 
   function commitConfirmation() {
@@ -658,6 +668,66 @@ export function BookingDrawer({
         </div>
       </section>
 
+      <section aria-labelledby="after-booking" className="text-sm">
+        <h3 id="after-booking" className="text-xs font-semibold uppercase tracking-wider text-iwb-charcoal/70">{b.after.title}</h3>
+        <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2">
+          {afterBookingKeys(current.componentType || current.recordType).map((key) => {
+            const input = 'mt-0.5 w-full rounded-full border border-iwb-sand px-3 py-1.5 disabled:opacity-50'
+            const label = 'text-[11px] uppercase tracking-wider text-iwb-charcoal/60'
+            if (key === 'actualCost')
+              return (
+                <div key={key} className="col-span-2 grid grid-cols-[1fr_6rem] gap-x-3">
+                  <label>
+                    <span className={label}>{b.after.actualCost}</span>
+                    <input
+                      value={after.actualCost}
+                      disabled={pending}
+                      inputMode="decimal"
+                      onChange={(event) => setAfter({ ...after, actualCost: event.target.value })}
+                      onBlur={commitAfter}
+                      className={input}
+                    />
+                  </label>
+                  <label>
+                    <span className={label}>{b.after.currency}</span>
+                    <select
+                      value={after.actualCostCurrency}
+                      disabled={pending}
+                      onChange={(event) => setAfter({ ...after, actualCostCurrency: event.target.value })}
+                      onBlur={commitAfter}
+                      className={input}
+                    >
+                      {ACTUAL_COST_CURRENCIES.map((code) => (
+                        <option key={code} value={code}>
+                          {code}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              )
+            const time = key === 'arrivalTime' || key === 'bookedTime'
+            const wide = key === 'seats' || key === 'cardUsed' || key === 'bookedTime'
+            return (
+              <label key={key} className={wide ? 'col-span-2' : 'col-span-2 sm:col-span-1'}>
+                <span className={label}>{b.after[key]}</span>
+                <input
+                  type={time ? 'time' : 'text'}
+                  value={after[key]}
+                  disabled={pending}
+                  maxLength={key === 'cardUsed' ? 20 : key === 'trainNumber' ? 50 : key === 'travelClass' ? 100 : 255}
+                  placeholder={key === 'seats' ? b.after.seatsPlaceholder : key === 'cardUsed' ? b.after.cardUsedPlaceholder : undefined}
+                  onChange={(event) => setAfter({ ...after, [key]: event.target.value })}
+                  onBlur={commitAfter}
+                  className={input}
+                />
+                {key === 'bookedTime' && <span className="mt-0.5 block text-xs text-iwb-charcoal/50">{b.after.bookedTimeHint}</span>}
+              </label>
+            )
+          })}
+        </div>
+      </section>
+
       {TOUR_TYPES.includes(current.recordType ?? '') && (
         <section aria-labelledby="tour-details" className="text-sm">
           <h3 id="tour-details" className="text-xs font-semibold uppercase tracking-wider text-iwb-charcoal/70">{b.tour.title}</h3>
@@ -887,4 +957,18 @@ export function BookingDrawer({
     )
   }
   return panel
+}
+
+/** The After booking form's values from the saved line. */
+function afterFrom(detail: BookingDetail): AfterBookingEdit {
+  return {
+    trainNumber: detail.trainNumber ?? '',
+    travelClass: detail.travelClass ?? '',
+    arrivalTime: detail.toTime ?? '',
+    seats: detail.seats ?? '',
+    bookedTime: detail.fromTime ?? '',
+    cardUsed: detail.cardUsed ?? '',
+    actualCost: detail.actualCost === null ? '' : String(detail.actualCost),
+    actualCostCurrency: detail.actualCostCurrency ?? 'EUR',
+  }
 }
