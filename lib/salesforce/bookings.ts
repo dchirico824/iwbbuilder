@@ -18,6 +18,7 @@ import { OPEN_BOOKING_STAGES, bookerOptions, type BookerOption, type BookerRow, 
 import { RESUME_FALLBACK, isPause, pausedFrom } from '../my-work'
 import { pickTime } from '../line-details'
 import { withoutContactSentences } from '../tour-contact'
+import { toAfterBookingFields, type AfterBookingEdit } from '../after-booking'
 
 export const SUPPLIER_BOOKING = 'sugati__Supplier_Booking__c'
 
@@ -172,7 +173,8 @@ const DETAIL_FIELDS = `${SUMMARY_FIELDS}, Booking_Note__c, Supplier_Contact_Deta
             sugati__SB_Booking_Status__c, sugati__SB_Cancellation_Amt__c,
             IWB_Deposit_Paid_On__c, IWB_Balance_Paid_On__c,
             sugati__SB_Supplier__c, sugati__SB_Supplier__r.sugati__S_Website__c,
-            sugati__SB_What_to_do__c, sugati__SB_What_to_do__r.Name`
+            sugati__SB_What_to_do__c, sugati__SB_What_to_do__r.Name,
+            IWB_Actual_Cost__c, IWB_Actual_Cost_Currency__c, IWB_Seats__c, IWB_Card_Used__c`
 
 export async function getBookingDetail(
   client: SalesforceClient,
@@ -274,6 +276,10 @@ function toDetail(row: Record<string, unknown>, ruleFor: Map<string, string | nu
     supplierWebsite: supplier?.sugati__S_Website__c ?? null,
     libraryId: (row.sugati__SB_What_to_do__c as string) ?? null,
     libraryName: place?.Name ?? null,
+    actualCost: (row.IWB_Actual_Cost__c as number) ?? null,
+    actualCostCurrency: (row.IWB_Actual_Cost_Currency__c as string) ?? null,
+    seats: (row.IWB_Seats__c as string) ?? null,
+    cardUsed: (row.IWB_Card_Used__c as string) ?? null,
   }
 }
 
@@ -468,6 +474,15 @@ export async function setCarDetails(
     sugati__SB_Name_Of_Driver__c: change.driverName.trim() || null,
     sugati__SB_Phone_No__c: change.contactPhone.trim() || null,
   })
+}
+
+/**
+ * What the booker records after booking: train number, class, arrival or booked time, coach and
+ * seats, card used, actual cost. Which of these a line takes comes from its type
+ * (lib/after-booking.ts); fields for boxes the line doesn't show are never written.
+ */
+export async function setAfterBooking(client: SalesforceClient, bookingId: string, componentType: string | null, edit: AfterBookingEdit): Promise<void> {
+  await write(client, bookingId, toAfterBookingFields(componentType, edit))
 }
 
 /**

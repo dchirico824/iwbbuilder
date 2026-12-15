@@ -107,6 +107,11 @@ export interface BookingDetail extends BookingSummary {
   supplierWebsite: string | null
   libraryId: string | null
   libraryName: string | null
+  /** After booking (lib/after-booking.ts): what the booker paid, coach and seats, card used (last 4). */
+  actualCost: number | null
+  actualCostCurrency: string | null
+  seats: string | null
+  cardUsed: string | null
 }
 
 /** A traveller as the booking drawer lists them. */

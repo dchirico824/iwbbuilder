@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>IWB_Seats__c</fullName>
+    <description>Coach and seat numbers on a booked train ("Coach 5, 3A Dennis, 3B Susan"), entered by the booker (Asana audit, Dec 15 2026).</description>
+    <externalId>false</externalId>
+    <label>Coach and Seats</label>
+    <length>255</length>
+    <required>false</required>
+    <trackTrending>false</trackTrending>
+    <type>Text</type>
+    <unique>false</unique>
+</CustomField>
