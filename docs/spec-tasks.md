@@ -490,3 +490,8 @@ From the team's feedback on the task app. No new fields: all existing Sugati fie
 - **Add task** on Tasks offers the trips in the list (a filtered trip first); By trip has an Add task per trip that offers the trip or one of its lines.
 - **Search** on Tasks (`lib/task-search.ts`): every word typed must match the client, trip, title, supplier, type or category label, stage, assignee, or a task's notes; accents ignored. A line stays with all its tasks when it or one of its tasks matches.
 - **Suppliers link** opens Peter's Supplier Directory tab (`/lightning/n/Supplier_Directory`).
+
+## Team notes (Dec 15 2026)
+
+- Tasks opens **By trip** by default (a choice of By due date is remembered per browser); each category (Lodging, Car services, Trains…) is its own spaced block with a header and count.
+- Saving a tour's confirmed details in the drawer also removes the builder's meeting point / guide sentences from the client text (see spec-trip-builder.md, Team notes Dec 15).

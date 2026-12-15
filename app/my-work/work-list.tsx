@@ -98,9 +98,11 @@ export function WorkList({
   }
   const overdueCount = (list: readonly { dueDate: string | null }[]) => list.filter((task) => bucketFor(task.dueDate, new Date()) === 'overdue').length
   /** By due date (buckets) or By trip (client projects with categories); remembered per browser. */
-  const [view, setViewState] = useState<'due' | 'trip'>('due')
+  // By trip is the default (team notes, Dec 15 2026: the client and category blocks were missed
+  // because the page opened By due date); a choice of By due date is remembered.
+  const [view, setViewState] = useState<'due' | 'trip'>('trip')
   useEffect(() => {
-    if (window.localStorage.getItem('iwb.tasksView') === 'trip') setViewState('trip')
+    if (window.localStorage.getItem('iwb.tasksView') === 'due') setViewState('due')
   }, [])
   const setView = (next: 'due' | 'trip') => {
     setViewState(next)
@@ -389,14 +391,20 @@ export function WorkList({
                     ))}
                   </ul>
                 )}
-                {tg.categories.map(({ category, groups: lines }) => (
-                  <div key={category}>
-                    <h3 className="border-b border-iwb-sand/60 bg-white px-4 pb-1 pt-3 text-xs font-semibold uppercase tracking-wider text-iwb-charcoal/70">
-                      {w.categories[category]} · {lines.length}
-                    </h3>
-                    <ul>{lines.map((g) => lineItem(g.line, g, true))}</ul>
+                {/* Each category its own block, spaced apart (team notes, Dec 15 2026: "like Asana"). */}
+                {tg.categories.length > 0 && (
+                  <div className="space-y-3 bg-iwb-canvas/40 p-3">
+                    {tg.categories.map(({ category, groups: lines }) => (
+                      <div key={category} className="overflow-hidden rounded-xl border border-iwb-sand bg-white shadow-sm">
+                        <h3 className="flex items-center justify-between border-b border-l-4 border-iwb-sand border-l-iwb-green bg-iwb-sand/40 px-4 py-2 text-sm font-bold text-iwb-green">
+                          <span>{w.categories[category]}</span>
+                          <span className="rounded-full bg-white px-2 text-xs font-semibold text-iwb-charcoal/70">{lines.length}</span>
+                        </h3>
+                        <ul>{lines.map((g) => lineItem(g.line, g, true))}</ul>
+                      </div>
+                    ))}
                   </div>
-                ))}
+                )}
               </section>
             ))}
             {tripView.noTrip.length > 0 && (

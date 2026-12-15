@@ -127,3 +127,21 @@ describe('times in the preview', () => {
     expect('time' in day.items[0]).toBe(false)
   })
 })
+
+describe('glanceRows', () => {
+  it('lists each shown line by day, the included stay only, and flags empty or bare text', async () => {
+    const { glanceRows } = await import('./preview')
+    const rows = glanceRows([
+      line('Accommodation', { day: 1, title: 'Hotel Artemide', supplierId: 'S1', choiceId: 'C1', optionNumber: 1, atAGlance: '<p>Hotel Artemide</p><p>Stay: 1 Oct – 4 Oct · 3 nights</p>' }),
+      line('Accommodation', { day: 1, title: 'Hotel Two', supplierId: 'S2', choiceId: 'C1', optionNumber: 2, atAGlance: '<p>Hotel Two</p>' }),
+      line('Tour', { day: 2, title: 'Vatican tour', activityId: 'A1', atAGlance: '<p>Vatican tour.</p>' }),
+      line('Transfer', { day: 2, title: 'Car to the station', atAGlance: null }),
+      line('Tour', { day: 3, title: 'Hidden', activityId: 'A2', hideAtAGlance: true }),
+    ])
+    expect(rows.map((r) => [r.day, r.label, r.problem])).toEqual([
+      [1, 'Hotel Artemide', null],
+      [2, 'Vatican tour', 'bare'],
+      [2, 'Car to the station', 'empty'],
+    ])
+  })
+})

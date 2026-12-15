@@ -715,3 +715,9 @@ All lines are written in one insert. Checked on TEST- New trip from app (Dec 12 
 No new Salesforce fields. Cost: one Claude Opus 5.5 call per transcript, roughly 5–10 cents for an hour-long call.
 
 Open: voice notes (needs a speech-to-text step, e.g. Workers AI Whisper); whether Fathom's webhook covers every consultant's calls (Team plan "shared team recordings").
+
+## Team notes (Dec 15 2026)
+
+- **At a glance for the whole trip:** the Preview tab lists every line's At a glance text day by day (`glanceRows` in `lib/preview.ts`), flags lines with no text or only their title, and lets builders edit a line in place (one paragraph per line of the box). Lines hidden from At a glance and non-included options are left out.
+- **New line title:** "+ Add line" for a stay or tour starts titled "Hotel in Rome" / "Private tour in Rome" (`newLineTitle`), and the panel's title box is now at the top, focused on an untitled line. Transfers and trains stay untitled: their At a glance comes from From/To.
+- **Tour details once:** when a booker saves a tour's confirmed meeting point, guide or phone, the builder's "Meeting point … Guide …" sentences come out of the client text (`withoutContactSentences`), since the itinerary shows the fields under "Your details". Before release, `IWBItineraryGlance` falls back to the line's Pickup Point and Guide Name fields for At a glance. Client text with `[placeholders]` gets a warning in Build.

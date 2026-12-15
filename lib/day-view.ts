@@ -74,6 +74,17 @@ export type RowKind = 'stay' | 'car' | 'tour' | 'lunch' | 'drinks' | 'gelato' | 
 export const PRICED_KINDS: readonly RowKind[] = ['stay', 'car', 'tour']
 export const PLACE_KINDS: readonly RowKind[] = ['lunch', 'drinks', 'gelato', 'dinner']
 
+/**
+ * The starting title of a stay or tour added with "+ Add line" (team notes, Dec 15 2026: a new
+ * stay read "Hotel – TBD", the placeholder supplier's name). Client text, so English. Transfers
+ * and trains keep no title: their At a glance is built from From/To, and a title would repeat it.
+ */
+export function newLineTitle(kind: RowKind, city: string | null): string | null {
+  const noun = kind === 'stay' ? 'Hotel' : kind === 'tour' ? 'Private tour' : null
+  if (!noun) return null
+  return city?.trim() ? `${noun} in ${city.trim()}` : noun
+}
+
 const KIND_BY_RECORD_TYPE: Record<string, RowKind> = {
   Accommodation: 'stay',
   'Private Road Transfer': 'car',

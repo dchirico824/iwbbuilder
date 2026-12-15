@@ -59,7 +59,14 @@ public class IWBItineraryGlance {
     text=p(join(String.isBlank(r.sugati__SB_Itinerary_Title__c)?sourceName:r.sugati__SB_Itinerary_Title__c,summary,' — '));
     // Before release, the meeting point and guide the builder put in the client text (the Build tab's
     // "Insert into client text") also show at a glance. After release the booked details below replace them.
-    if(!released&&new Set<String>{'Excursion','Tour'}.contains(type))text+=line('Meeting point',fromClientText(r.sugati__SB_Itinerary_Description__c,'Meeting point'))+line('Guide',fromClientText(r.sugati__SB_Itinerary_Description__c,'Guide'));
+    // Once the booker saves the confirmed details the app takes those sentences out of the client text
+    // (Dec 15 2026), so the line's own meeting point and guide fields stand in.
+    if(!released&&new Set<String>{'Excursion','Tour'}.contains(type)){
+     String meet=fromClientText(r.sugati__SB_Itinerary_Description__c,'Meeting point'),guideText=fromClientText(r.sugati__SB_Itinerary_Description__c,'Guide');
+     if(String.isBlank(meet))meet=r.sugati__SB_Pickup_Point__c;
+     if(String.isBlank(guideText))guideText=r.IWB_Guide_Name__c;
+     text+=line('Meeting point',meet)+line('Guide',guideText);
+    }
     if(released&&new Set<String>{'Excursion','Tour'}.contains(type)){
      String guide=pair('Guide',r.sugati__SB_Name_Of_Driver__c),phone=pair('Contact',r.sugati__SB_Phone_No__c);
      text+=wrap(join(guide,phone,' · '))+line('Meeting point',r.sugati__SB_Pickup_Point__c);

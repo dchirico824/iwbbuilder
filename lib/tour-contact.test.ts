@@ -21,3 +21,29 @@ describe('tour contact text', () => {
     expect(appendParagraph('A walk.', '')).toBe('A walk.')
   })
 })
+describe('withoutContactSentences', () => {
+  it("takes the builder's meeting point and guide out and keeps the rest", async () => {
+    const { withoutContactSentences } = await import('./tour-contact')
+    const html =
+      '<p>For a first encounter with Venice, there is no finer introduction.</p>' +
+      '<p>Meeting point: your hotel. Guide: Federica (WhatsApp +39 349 774 9484). Entrance tickets included.</p>'
+    expect(withoutContactSentences(html)).toBe(
+      '<p>For a first encounter with Venice, there is no finer introduction.</p><p>Entrance tickets included.</p>',
+    )
+  })
+  it('drops an emptied paragraph, keeps the tip, and leaves other text alone', async () => {
+    const { withoutContactSentences } = await import('./tour-contact')
+    expect(withoutContactSentences('<p>Intro.</p><p>Meeting point: St. Mark\'s Square. Contact: WhatsApp +39 1.</p>')).toBe('<p>Intro.</p>')
+    expect(withoutContactSentences('<p>Meeting point: Rialto. Suggested tip: €30 total.</p>')).toBe('<p>Suggested tip: €30 total.</p>')
+    expect(withoutContactSentences('<p>Your guide will meet you. Meeting point: hotel.</p>')).toBeNull()
+    expect(withoutContactSentences(null)).toBeNull()
+  })
+})
+
+describe('placeholdersIn', () => {
+  it('finds bracketed placeholders once each', async () => {
+    const { placeholdersIn } = await import('./tour-contact')
+    expect(placeholdersIn('Guide: Lucia · WhatsApp: [number]. Meeting point: [to be confirmed]. [number]')).toEqual(['[number]', '[to be confirmed]'])
+    expect(placeholdersIn('No gaps here')).toEqual([])
+  })
+})

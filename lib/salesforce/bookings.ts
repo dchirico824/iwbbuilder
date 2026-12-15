@@ -17,6 +17,7 @@ import type { BookingDetail, BookingStage, BookingSummary, ConfirmationEdit } fr
 import { OPEN_BOOKING_STAGES, bookerOptions, type BookerOption, type BookerRow, type OpenTripLoad } from '../team-load'
 import { RESUME_FALLBACK, isPause, pausedFrom } from '../my-work'
 import { pickTime } from '../line-details'
+import { withoutContactSentences } from '../tour-contact'
 
 export const SUPPLIER_BOOKING = 'sugati__Supplier_Booking__c'
 
@@ -426,10 +427,21 @@ export async function setTourDetails(
   change: { meetingPoint: string; contactPhone: string; guideName: string },
 ): Promise<void> {
   if (change.meetingPoint.trim().length > 255 || change.contactPhone.trim().length > 40 || change.guideName.trim().length > 120) throw new RangeError('too long')
+  // The confirmed details show under "Your details" on the client itinerary, so the builder's
+  // earlier "Meeting point … Guide …" sentences come out of the client text (team notes, Dec 15 2026).
+  const confirmed = Boolean(change.meetingPoint.trim() || change.guideName.trim() || change.contactPhone.trim())
+  let description: string | null = null
+  if (confirmed) {
+    const [row] = await client.soql<{ sugati__SB_Itinerary_Description__c: string | null }>(
+      `SELECT sugati__SB_Itinerary_Description__c FROM ${SUPPLIER_BOOKING} WHERE Id = ${soqlString(bookingId)}`,
+    )
+    description = withoutContactSentences(row?.sugati__SB_Itinerary_Description__c ?? null)
+  }
   await write(client, bookingId, {
     sugati__SB_Pickup_Point__c: change.meetingPoint.trim() || null,
     sugati__SB_Phone_No__c: change.contactPhone.trim() || null,
     IWB_Guide_Name__c: change.guideName.trim() || null,
+    ...(description !== null ? { sugati__SB_Itinerary_Description__c: description } : {}),
   })
 }
 
