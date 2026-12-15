@@ -167,7 +167,7 @@ export function draftSystemPrompt(
         standard.text.trim(),
         '=== END OF BUILD STANDARD ===',
         ...(standard.referenceTrip
-          ? ['', '=== REFERENCE TRIP: a well-built trip, for the shape, pacing and kinds of items only. Never copy its client facts, dates or choices. ===', standard.referenceTrip, '=== END OF REFERENCE TRIP ===']
+          ? ['', '=== REFERENCE TRIP: an example of what a well-built trip looks like, for its shape, pacing and the kinds of items each day has. It is not a list to reuse: never copy its hotels, suppliers, restaurants, client facts, dates or choices. ===', standard.referenceTrip, '=== END OF REFERENCE TRIP ===']
           : []),
         '',
         'This step only drafts the plan as JSON: the cities and nights, what was agreed, and what the builder still has to decide. Use the standard to read the call well, to choose what goes in experiences versus optionalExperiences, and to write openQuestions in its terms (Hotel choice needed, Supplier confirmation needed, Room selection needed, Schedule needed). The app adds the lines and checks every name against the library.',
