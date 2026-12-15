@@ -542,6 +542,7 @@ export const it: Strings = {
       internalNote: 'Nota interna',
       includedTextHint: 'Titolo e testo sono ciò che il cliente vede per l’opzione inclusa. I prezzi restano interni.',
       refreshText: 'Aggiorna il testo dalla libreria',
+      placeholders: (found: string) => `Completa o togli prima dell'invio: ${found}. Il cliente lo vedrebbe così.`,
       refreshEdited: 'Questo testo è stato modificato dopo la creazione della riga. Sostituirlo con il testo della libreria?',
       refreshNoText: 'Questo luogo non ha ancora un testo in libreria.',
       textScope: 'Salva questo testo in',

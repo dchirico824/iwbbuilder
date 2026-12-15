@@ -47,7 +47,7 @@ import { hasRichFormatting } from '@/lib/itinerary-text'
 import { PHOTO_ACCEPT, photoParent } from '@/lib/library-photo'
 import { EXTRA_CATEGORIES, NEW_ITEM_KINDS, PLACE_CATEGORY, checkNewItem, objectFor, type NewItemInput, type RankedSimilar } from '@/lib/new-library-item'
 import { distanceKm, formatDistance, mapEmbedUrl, mapPrecision, mapsUrl } from '@/lib/line-media'
-import { appendParagraph, tourContactText } from '@/lib/tour-contact'
+import { appendParagraph, placeholdersIn, tourContactText } from '@/lib/tour-contact'
 import { SUPPLIER_DIRECTORY_URL } from '@/lib/find-more'
 import { flagsForLine, type RaisedTravelerFlag } from '@/lib/traveler-flags'
 import { TravelerFlagRow } from '@/components/traveler-flag-row'
@@ -648,6 +648,14 @@ function StatusPill({ row }: { row: Row }) {
   return <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs ${tone}`}>{text}</span>
 }
 
+/** "[number]", "[to be confirmed]": gaps left in client text would reach the client (team notes, Dec 15 2026). */
+function PlaceholderWarning({ text }: { text: string }) {
+  const p = useStrings().dayView.panel
+  const found = placeholdersIn(text)
+  if (found.length === 0) return null
+  return <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800">{p.placeholders(found.join(', '))}</p>
+}
+
 function RoundButton({
   label,
   onClick,
@@ -1241,6 +1249,7 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
               <span className="text-xs text-iwb-charcoal/70">{p.text}</span>
               <textarea value={text} onChange={(e) => setText(e.target.value)} rows={5} className="mt-1 w-full rounded-2xl border border-iwb-sand px-4 py-2" />
             </label>
+            <PlaceholderWarning text={text} />
             {descriptionChanged && canSaveToLibrary && (
               <TextScope toLibrary={textToLibrary} onChange={setTextToLibrary} rich={hasRichFormatting(first?.description)} />
             )}
@@ -1549,6 +1558,7 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
               <span className="text-xs text-iwb-charcoal/70">{p.text}</span>
               <textarea value={text} onChange={(e) => setText(e.target.value)} rows={6} className="mt-1 w-full rounded-2xl border border-iwb-sand px-4 py-2" />
             </label>
+            <PlaceholderWarning text={text} />
             {descriptionChanged && canSaveToLibrary && (
               <TextScope toLibrary={textToLibrary} onChange={setTextToLibrary} rich={hasRichFormatting(textLine?.description)} />
             )}

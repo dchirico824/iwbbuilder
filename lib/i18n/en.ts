@@ -538,6 +538,7 @@ export const en = {
       internalNote: 'Internal note',
       includedTextHint: 'Title and text are what the client sees for the included option. Prices stay internal.',
       refreshText: 'Refresh text from library',
+      placeholders: (found: string) => `Fill in or remove before sending: ${found}. The client would see it as written.`,
       refreshEdited: 'This text was edited after the line was created. Replace it with the library text?',
       refreshNoText: 'This place has no library text yet.',
       textScope: 'Save this text to',
