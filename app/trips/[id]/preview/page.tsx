@@ -2,10 +2,11 @@ import Link from 'next/link'
 import { getSession } from '@/lib/auth/session'
 import { loadPreviewLines } from '@/lib/salesforce/day-lines'
 import { getTripHeader, listTravellers } from '@/lib/salesforce/trip'
-import { buildPreview, buildRecommendations, safeHtml, type PreviewItem } from '@/lib/preview'
+import { buildPreview, buildRecommendations, glanceRows, safeHtml, type PreviewItem } from '@/lib/preview'
 import { getStrings } from '@/lib/i18n/server'
 import { draftTripSummary, saveDraft } from '@/lib/salesforce/trip-summary'
 import { SummaryPanel } from './summary-panel'
+import { GlancePanel } from './glance-panel'
 
 export const dynamic = 'force-dynamic'
 
@@ -15,7 +16,8 @@ export const dynamic = 'force-dynamic'
  * Read-only: it shows only lines with Show in Itinerary on, as the client view does: day by
  * day, plus a Recommendations section for those with Hide In Itinerary Day By Day on (every
  * city's places, parked on day 1 by the templates). Writes nothing, except "Write trip summary"
- * (the journey summary, lib/trip-summary.ts), which trip builders press on purpose. Alternatives are named, never
+ * (the journey summary, lib/trip-summary.ts), which trip builders press on purpose, and a line's
+ * At a glance text edited in the At a glance list. Alternatives are named, never
  * priced (decision 16).
  *
  * The itinerary title can be stale after a date change — phase 0 found that
@@ -80,6 +82,8 @@ export default async function PreviewPage({ params }: { params: Promise<{ id: st
           canWrite={session.can.build}
         />
       )}
+
+      <GlancePanel tripId={id} rows={glanceRows(lines)} canWrite={session.can.build} />
 
       {days.map((day) => (
         <section key={day.day} className="mt-8 grid grid-cols-[5.5rem_minmax(0,1fr)] gap-5">

@@ -663,9 +663,10 @@ export async function setLineRoomType(
  */
 export async function setLineAtAGlance(client: SalesforceClient, tripId: string, lineId: string, text: string): Promise<void> {
   await ownedLines(client, tripId, [lineId])
-  const clean = text.replace(/\s+/g, ' ').trim()
+  // One paragraph per line, as the At a glance text Salesforce writes ("Hotel" / "Stay: …" / "Room type: …").
+  const paragraphs = text.split(/\n+/).map((part) => part.replace(/\s+/g, ' ').trim()).filter(Boolean)
   await client.update(SUPPLIER_BOOKING, lineId, {
-    sugati__SB_Itinerary_At_A_Glance__c: clean ? `<p>${escapeHtml(clean)}</p>` : null,
+    sugati__SB_Itinerary_At_A_Glance__c: paragraphs.length > 0 ? paragraphs.map((part) => `<p>${escapeHtml(part)}</p>`).join('') : null,
   })
 }
 

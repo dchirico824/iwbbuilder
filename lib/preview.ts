@@ -11,7 +11,7 @@
  */
 
 import { buildRows, dayTitleLine, lineLabel, PLACE_KINDS, PRICED_KINDS, type DayLine, type RowKind } from './day-view'
-import { decodeEntities } from './html-text'
+import { decodeEntities, stripHtml } from './html-text'
 
 export interface PreviewPlace {
   name: string
@@ -42,6 +42,45 @@ export interface PreviewLine extends DayLine {
    * section rather than on a day. Templates park every city's places on day 1 this way.
    */
   hideDayByDay: boolean
+  /** Hide In Itinerary At A Glance: left out of Journey's At a glance overview. */
+  hideAtAGlance?: boolean
+}
+
+/** One line of the trip's At a glance overview, for the Preview tab's list. */
+export interface GlanceRow {
+  lineId: string
+  day: number
+  label: string
+  text: string
+  /** empty: no At a glance text; bare: it only repeats the line's title. */
+  problem: 'empty' | 'bare' | null
+}
+
+/**
+ * The whole trip's At a glance, day by day (team notes, Dec 15 2026: "where can we see and edit
+ * itinerary at a glance"): every line the client sees on a day, a stay or tour by its included
+ * option only, minus lines hidden from At a glance.
+ */
+export function glanceRows(lines: readonly PreviewLine[]): GlanceRow[] {
+  const byDay = new Map<number, PreviewLine[]>()
+  for (const line of lines) {
+    if (line.day === null || line.hideDayByDay) continue
+    byDay.set(line.day, [...(byDay.get(line.day) ?? []), line])
+  }
+  const out: GlanceRow[] = []
+  for (const [day, dayLines] of [...byDay.entries()].sort((a, b) => a[0] - b[0])) {
+    for (const row of buildRows(dayLines, { glutenFree: false })) {
+      const shown = (PRICED_KINDS.includes(row.kind) && row.included ? [row.included] : row.lines) as PreviewLine[]
+      for (const line of shown) {
+        if (line.hideAtAGlance) continue
+        const label = lineLabel(line)
+        const text = stripHtml(line.atAGlance).trim()
+        const problem = !text ? 'empty' : text.replace(/[.\s]+$/, '').toLowerCase() === label.trim().toLowerCase() ? 'bare' : null
+        out.push({ lineId: line.id, day, label, text, problem })
+      }
+    }
+  }
+  return out
 }
 
 export interface RecommendationGroup {
