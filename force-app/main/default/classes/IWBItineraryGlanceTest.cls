@@ -31,8 +31,8 @@
  @IsTest static void excursionContactLayoutAndUnpublish(){
   sugati__Supplier_Booking__c r=make('Excursion');update new sugati__Supplier_Booking__c(Id=r.Id,sugati__SB_Name_Of_Driver__c='QA Guide',sugati__SB_Phone_No__c='+39 000 000000',sugati__SB_Pickup_Point__c='QA museum entrance',sugati__SB_From_Time__c='14:00',sugati__SB_To_Time__c='17:30');
   String view=read(r.Id).sugati__SB_Itinerary_At_A_Glance__c;System.assert(view.contains('Explore historic streets'));System.assert(!view.contains('QA Guide'));
-  approve(r.Id);view=read(r.Id).sugati__SB_Itinerary_At_A_Glance__c;System.assert(view.contains('Guide:</strong> QA Guide'));System.assert(view.contains('Contact:</strong> +39 000 000000'));System.assert(view.contains('Meeting point:</strong> QA museum entrance'));System.assert(view.contains('2:00 PM'));System.assert(view.contains('5:30 PM'));
-  update new sugati__Supplier_Booking__c(Id=r.Id,sugati__SB_Phone_No__c=null,sugati__SB_Name_Of_Driver__c=null);view=read(r.Id).sugati__SB_Itinerary_At_A_Glance__c;System.assert(!view.contains('Contact:'));System.assert(!view.contains('Guide:'));
+  approve(r.Id);view=read(r.Id).sugati__SB_Itinerary_At_A_Glance__c;System.assert(view.contains('Guide name:</strong> QA Guide'));System.assert(view.contains('Contact number:</strong> +39 000 000000'));System.assert(view.contains('Meeting point:</strong> QA museum entrance'));System.assert(view.contains('2:00 PM'));System.assert(view.contains('5:30 PM'));
+  update new sugati__Supplier_Booking__c(Id=r.Id,sugati__SB_Phone_No__c=null,sugati__SB_Name_Of_Driver__c=null);view=read(r.Id).sugati__SB_Itinerary_At_A_Glance__c;System.assert(!view.contains('Contact number:'));System.assert(!view.contains('Guide name:'));
   update new sugati__Supplier_Booking__c(Id=r.Id,Publish_Final_Details__c=false);System.assert(!read(r.Id).sugati__SB_Itinerary_At_A_Glance__c.contains('QA museum entrance'));
  }
  @IsTest static void templateAndOptionsNeverReleaseLogistics(){
@@ -118,13 +118,44 @@
   insert later;
   System.assertEquals('<p>Check out of your hotel.</p>',glanceOf(later.Id).sugati__SB_Itinerary_At_A_Glance__c,'No stay ends that day: never the line title.');
  }
- @IsTest static void tourShowsMeetingPointAndGuideFromClientText(){
+ @IsTest static void unreviewedClientTextDoesNotReleaseTourLogistics(){
   sugati__Supplier_Booking__c r=make('Excursion');
-  update new sugati__Supplier_Booking__c(Id=r.Id,sugati__SB_Itinerary_Description__c='<p>Complete selected experience.</p><p>Meeting point: your hotel lobby. Guide: Federica (WhatsApp +39 349 774 9484). Suggested tip: €10 per person.</p>');
+  String full='<p>Complete selected experience.</p><p>Meeting point: private QA lobby. Guide: QA private guide. Contact number: +1 202 555 0147. Suggested tip: QA amount.</p>';
+  update new sugati__Supplier_Booking__c(Id=r.Id,sugati__SB_Itinerary_Description__c=full);
   String view=glanceOf(r.Id).sugati__SB_Itinerary_At_A_Glance__c;
-  System.assert(view.contains('<strong>Meeting point:</strong> your hotel lobby</p>'),view);
-  System.assert(view.contains('<strong>Guide:</strong> Federica (WhatsApp +39 349 774 9484)</p>'),view);
-  System.assert(!view.contains('Suggested tip'),view);
+  System.assert(!view.contains('private QA lobby'),view);System.assert(!view.contains('QA private guide'),view);System.assert(!view.contains('202 555'),view);System.assert(!view.contains('Suggested tip'),view);
+  System.assertEquals(full,read(r.Id).sugati__SB_Itinerary_Description__c,'Preview changes must not rewrite full public descriptions.');
+ }
+ @IsTest static void teamAppGuideWinsAndOutlineTracksIt(){
+  sugati__Supplier_Booking__c r=make('Excursion');
+  update new sugati__Supplier_Booking__c(Id=r.Id,IWB_Guide_Name__c='App QA Guide',sugati__SB_Name_Of_Driver__c='Legacy QA Guide',sugati__SB_Phone_No__c='+12025550147',sugati__SB_Pickup_Point__c='QA north entrance',sugati__SB_From_Time__c='09:15',sugati__SB_To_Time__c='12:15');
+  String before=glanceOf(r.Id).sugati__SB_Itinerary_At_A_Glance__c;
+  System.assert(before.contains('Proposed time:</strong> 9:15 AM'));System.assert(before.contains('12:15 PM'));System.assert(!before.contains('App QA Guide'));System.assert(!before.contains('QA north entrance'));
+  approve(r.Id);String view=glanceOf(r.Id).sugati__SB_Itinerary_At_A_Glance__c;
+  System.assert(view.contains('<strong>Guide name:</strong> App QA Guide'),view);System.assert(!view.contains('Legacy QA Guide'),view);
+  System.assert(view.contains('<strong>Contact number:</strong> +12025550147'));System.assert(view.contains('<strong>Meeting point:</strong> QA north entrance'));
+  System.assert(!view.contains('Explore historic streets'),'Released outline should be compact rather than repeat experience copy.');
+  System.assertEquals('<p>Complete selected experience.</p>',read(r.Id).sugati__SB_Itinerary_Description__c);
+  update new sugati__Supplier_Booking__c(Id=r.Id,IWB_Guide_Name__c='Updated App QA Guide');
+  System.assert(glanceOf(r.Id).sugati__SB_Itinerary_At_A_Glance__c.contains('Updated App QA Guide'));
+  update new sugati__Supplier_Booking__c(Id=r.Id,IWB_Guide_Name__c=null);view=glanceOf(r.Id).sugati__SB_Itinerary_At_A_Glance__c;
+  System.assert(view.contains('Legacy QA Guide'),'Retain legacy excursion guide fallback.');
+  update new sugati__Supplier_Booking__c(Id=r.Id,sugati__SB_Name_Of_Driver__c=null,sugati__SB_Phone_No__c=null,sugati__SB_Pickup_Point__c=null);view=glanceOf(r.Id).sugati__SB_Itinerary_At_A_Glance__c;
+  System.assert(!view.contains('Guide name:'));System.assert(!view.contains('Contact number:'));System.assert(!view.contains('Meeting point:'));
+  update new sugati__Supplier_Booking__c(Id=r.Id,Publish_Final_Details__c=false);System.assert(!glanceOf(r.Id).sugati__SB_Itinerary_At_A_Glance__c.contains('Confirmation:'));
+ }
+ @IsTest static void tourCustomPreviewAndManualDraftRemainReviewed(){
+  sugati__Supplier_Booking__c r=make('Excursion');
+  update new sugati__Supplier_Booking__c(Id=r.Id,sugati__SB_Itinerary_At_A_Glance__c='<p>Custom approved outline.</p>',Final_Details_Manual__c=true,Final_Details_Draft__c='<p>Manually reviewed private details.</p>');
+  update new sugati__Supplier_Booking__c(Id=r.Id,IWB_Guide_Name__c='App QA Guide');
+  System.assertEquals('<p>Custom approved outline.</p>',glanceOf(r.Id).sugati__SB_Itinerary_At_A_Glance__c);
+  System.assertEquals('<p>Manually reviewed private details.</p>',[SELECT Final_Details_Draft__c FROM sugati__Supplier_Booking__c WHERE Id=:r.Id].Final_Details_Draft__c);
+ }
+ @IsTest static void appGuideDoesNotChangeTransferDriverRecipe(){
+  sugati__Supplier_Booking__c r=make('Private_Road_Transfer');
+  update new sugati__Supplier_Booking__c(Id=r.Id,IWB_Guide_Name__c='Tour-only QA Name',sugati__SB_Name_Of_Driver__c='QA Car Driver');
+  String draft=[SELECT Final_Details_Draft__c FROM sugati__Supplier_Booking__c WHERE Id=:r.Id].Final_Details_Draft__c;
+  System.assert(draft.contains('QA Car Driver'),draft);System.assert(!draft.contains('Tour-only QA Name'),draft);
  }
  @IsTest static void helpers(){
   System.assert(IWBItineraryGlance.oldDefault('<p>Transfer: Rome.</p>'));
