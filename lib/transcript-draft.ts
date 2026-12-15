@@ -155,7 +155,24 @@ export const DRAFT_SCHEMA = {
  * The instructions plus the city list. Stable for a given list, so it is the cacheable part of
  * the request; the transcript goes in the user message.
  */
-export function draftSystemPrompt(cityNames: readonly string[]): string {
+export function draftSystemPrompt(
+  cityNames: readonly string[],
+  standard?: { text: string; referenceTrip: string | null } | null,
+): string {
+  // Derek's full standard and a sample trip from Salesforce (lib/salesforce/build-standard.ts), when there.
+  const reference = standard
+    ? [
+        '',
+        '=== ITALY WITH BELLA BUILD STANDARD (the company\'s own guide; follow it where it applies to this draft) ===',
+        standard.text.trim(),
+        '=== END OF BUILD STANDARD ===',
+        ...(standard.referenceTrip
+          ? ['', '=== REFERENCE TRIP: a well-built trip, for the shape, pacing and kinds of items only. Never copy its client facts, dates or choices. ===', standard.referenceTrip, '=== END OF REFERENCE TRIP ===']
+          : []),
+        '',
+        'This step only drafts the plan as JSON: the cities and nights, what was agreed, and what the builder still has to decide. Use the standard to read the call well, to choose what goes in experiences versus optionalExperiences, and to write openQuestions in its terms (Hotel choice needed, Supplier confirmation needed, Room selection needed, Schedule needed). The app adds the lines and checks every name against the library.',
+      ]
+    : []
   return [
     'You help the trip builders at Italy With Bella, a travel company that plans private trips to Italy.',
     'You read the transcript or notes of a consultation call with a client and draft the trip they discussed, as JSON.',
@@ -178,6 +195,8 @@ export function draftSystemPrompt(cityNames: readonly string[]): string {
     '- interests: short phrases (e.g. "cooking class", "wine tasting in Chianti", "slow pace").',
     '- summary: 2 to 5 plain sentences for the trip builder: occasion, pace, hotel style, must-dos, budget, anything to watch for. No greeting.',
     '- Only use what is in the transcript. Do not invent details.',
+    '',
+    ...reference,
     '',
     'City list:',
     cityNames.join('\n'),

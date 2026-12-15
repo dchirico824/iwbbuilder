@@ -6,6 +6,7 @@
 import { claudeJson } from './ai/claude'
 import { getEnv } from './env'
 import { listCities } from './salesforce/library'
+import { loadBuildStandard } from './salesforce/build-standard'
 import type { SalesforceClient } from './salesforce/client'
 import { DRAFT_SCHEMA, draftSystemPrompt, draftUserMessage, matchDraft, type MatchedDraft } from './transcript-draft'
 
@@ -14,10 +15,10 @@ export async function draftFromTranscript(
   transcript: string,
   context: { title?: string | null; date?: string | null } = {},
 ): Promise<MatchedDraft> {
-  const cities = await listCities(client)
+  const [cities, standard] = await Promise.all([listCities(client), loadBuildStandard(client)])
   const raw = await claudeJson({
     apiKey: getEnv().ANTHROPIC_API_KEY,
-    system: draftSystemPrompt(cities.map((city) => city.name)),
+    system: draftSystemPrompt(cities.map((city) => city.name), standard),
     user: draftUserMessage(transcript, context),
     schema: DRAFT_SCHEMA as unknown as Record<string, unknown>,
   })

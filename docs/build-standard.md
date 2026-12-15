@@ -1,8 +1,13 @@
 # Italy With Bella — trip-planning prompt for the IWB app
 
-Derek's build standard, version December 14, 2026, as Peter shared it on Dec 14 2026. It is the
-standard the app's "Draft from a call" follows where the app can (see "What the app applies" at the
-end). Change it only with Derek's approval, and record the change here.
+Derek's build standard, version December 14, 2026, as Peter shared it on Dec 14 2026.
+
+**The live copy is in Salesforce** (Dec 15 2026): the File "IWB Build Standard" (first version
+068P100000mi7FSIAY, shared through the DEMO — Rome, Florence & Venice trip, 006P100000gT9pJIAS).
+Its first line names the reference trip. The app reads the latest version every time it drafts
+from a call and sends it, with a day-by-day outline of the reference trip, to the AI
+(`lib/salesforce/build-standard.ts`). Derek updates it with Upload New Version; this page is a copy
+for the repo and may fall behind.
 
 ---
 
