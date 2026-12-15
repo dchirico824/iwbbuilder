@@ -223,3 +223,14 @@ describe('clientTextLine', () => {
     expect(clientTextLine([])).toBeNull()
   })
 })
+
+describe('newLineTitle', () => {
+  it('names a new stay or tour by its city, and leaves transfers and trains untitled', async () => {
+    const { newLineTitle } = await import('./day-view')
+    expect(newLineTitle('stay', 'Rome')).toBe('Hotel in Rome')
+    expect(newLineTitle('tour', 'Venice')).toBe('Private tour in Venice')
+    expect(newLineTitle('stay', null)).toBe('Hotel')
+    expect(newLineTitle('car', 'Rome')).toBeNull()
+    expect(newLineTitle('rail', 'Rome')).toBeNull()
+  })
+})
