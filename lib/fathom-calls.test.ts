@@ -88,8 +88,20 @@ describe('finding calls (Derek, Dec 16 2026)', () => {
 
   it('lists only my calls and this client’s without a search', () => {
     const shown = callsForTrip(calls, { id: null, clientEmail: 'markcole80@gmail.com' }, 'derek@x')
-    expect(ownCalls(shown).map((c) => c.recordingId)).toEqual([3, 1, 2])
+    expect(ownCalls(shown).map((c) => c.recordingId)).toEqual([3, 1])
     expect(ownCalls(callsForTrip(calls, { id: null, clientEmail: null }, 'bella@x')).map((c) => c.recordingId)).toEqual([3])
     expect(callSummary(calls[0], 'DEREK@x')).toMatchObject({ mine: true, forThisTrip: false, who: 'Terry Milam' })
+  })
+})
+
+describe('looksLikeTripCall (Derek, Dec 16 2026)', () => {
+  it('keeps client trip calls and leaves out one-on-ones and partner meetings', async () => {
+    const { looksLikeTripCall } = await import('./call-queue')
+    expect(looksLikeTripCall('Italy With Bella Consultation: Terry W Milam')).toBe(true)
+    expect(looksLikeTripCall('Starr Family Itinerary Review (Zoom)')).toBe(true)
+    expect(looksLikeTripCall('Crummett- Anniversary Italy Trip Zoom Consult')).toBe(true)
+    expect(looksLikeTripCall('Derek / Mike Tutalo: client form & Salesforce API (Zoom)')).toBe(false)
+    expect(looksLikeTripCall('Dran Experience- Davide/Partner preso MANDATORY (ZOOM)')).toBe(false)
+    expect(looksLikeTripCall('Italy With Bella team sync')).toBe(false)
   })
 })

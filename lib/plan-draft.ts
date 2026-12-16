@@ -7,8 +7,8 @@ import { claudeJson } from './ai/claude'
 import { getEnv } from './env'
 import { loadBuildStandard } from './salesforce/build-standard'
 import type { SalesforceClient } from './salesforce/client'
-import { loadDayTripLibrary, loadPlanLibrary } from './salesforce/plan-library'
-import { libraryText, parsePlan, PLAN_SCHEMA, planSystemPrompt, planUserMessage, planWarnings, type TripPlan } from './trip-plan'
+import { loadPlanLibrary } from './salesforce/plan-library'
+import { libraryText, parsePlan, PLAN_SCHEMA, planAsText, planSystemPrompt, planUserMessage, planWarnings, type TripPlan } from './trip-plan'
 
 export interface PlannedTrip {
   plan: TripPlan
@@ -27,17 +27,24 @@ export async function planTrip(
     facts: string
     /** Places mentioned on the call that are not on the route: their tours are offered for day trips. */
     dayTrips?: ReadonlyArray<{ id: string; name: string }>
+    /** "Change the plan" (Derek, Dec 16 2026): the current plan and the builder's typed changes. */
+    revise?: { plan: TripPlan; instructions: string } | null
   },
 ): Promise<PlannedTrip> {
-  const [routeRefs, standard] = await Promise.all([
-    loadPlanLibrary(client, input.route.map((c) => ({ id: c.whereToGoId, name: c.name }))),
+  const [refs, standard] = await Promise.all([
+    loadPlanLibrary(client, input.route.map((c) => ({ id: c.whereToGoId, name: c.name })), input.dayTrips ?? []),
     loadBuildStandard(client),
   ])
-  const refs = [...routeRefs, ...(input.dayTrips?.length ? await loadDayTripLibrary(client, input.dayTrips, routeRefs) : [])]
   const raw = await claudeJson({
     apiKey: getEnv().ANTHROPIC_API_KEY,
     system: planSystemPrompt({ standard, library: libraryText(refs) }),
-    user: planUserMessage({ transcript: input.transcript, cities: input.route, departureDate: input.departureDate, facts: input.facts }),
+    user: planUserMessage({
+      transcript: input.transcript,
+      cities: input.route,
+      departureDate: input.departureDate,
+      facts: input.facts,
+      revision: input.revise ? { previous: planAsText(input.revise.plan, refs), instructions: input.revise.instructions } : null,
+    }),
     schema: PLAN_SCHEMA as unknown as Record<string, unknown>,
     // Planning a whole trip needs more thought than reading the route.
     effort: 'medium',

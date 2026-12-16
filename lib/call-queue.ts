@@ -129,9 +129,20 @@ export async function claimDelivery(kv: KVLike | undefined, deliveryId: string):
   return true
 }
 
-/** The calls a builder sees without searching (Derek, Dec 16 2026): this trip's client's and their own, never the team's. */
-export function ownCalls<T extends { forThisTrip: boolean; mine: boolean }>(calls: readonly T[]): T[] {
-  return calls.filter((call) => call.forThisTrip || call.mine)
+/** A client trip call by its title (consultation, itinerary review, trip planning), not a one-on-one or partner meeting. */
+const TRIP_CALL = /consult|itinerar|\btrip\b|italy|honeymoon|vacation|anniversary|travel|holiday/i
+const NOT_TRIP_CALL = /\b(team|sync|standup|stand-up|1:1|one[- ]on[- ]one|internal|partner|training|interview|onboarding|demo)\b/i
+export function looksLikeTripCall(title: string): boolean {
+  return TRIP_CALL.test(title) && !NOT_TRIP_CALL.test(title)
+}
+
+/**
+ * The calls a builder sees without searching (Derek, Dec 16 2026): this trip's client's, and their
+ * own client trip calls; never the team's, and not one-on-ones or partner meetings. "Find a call"
+ * still finds any call.
+ */
+export function ownCalls<T extends { forThisTrip: boolean; mine: boolean; title: string }>(calls: readonly T[]): T[] {
+  return calls.filter((call) => call.forThisTrip || (call.mine && looksLikeTripCall(call.title)))
 }
 
 /** "Find a call": every word of the search in the call's title, client names or emails. */

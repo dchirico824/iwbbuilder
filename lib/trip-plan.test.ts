@@ -59,8 +59,8 @@ describe('trip plan', () => {
     expect(planWarnings(plan, [{ name: 'Rome', nights: 3 }])).toEqual([
       'The plan has 2 hotel nights; the confirmed route has 3.',
       'Day 3 has 3 outings: check the pacing.',
-      'Day 3: “x” is not matched to the library.',
-      'Day 3: “Vatican tour” is not matched to the library.',
+      'Day 3: “x” is not in the library. It goes in flagged for research as Activity – TBD; pick a supplier below if you know it.',
+      'Day 3: “Vatican tour” is not in the library. It goes in flagged for research as Activity – TBD; pick a supplier below if you know it.',
     ])
     const gappy = parsePlan({ ...raw, days: raw.days.filter((d) => d.day !== 3) }, refs, ['Rome'])
     expect(planWarnings(gappy, [{ name: 'Rome', nights: 2 }])).toContain('Day 3 has nothing on it.')
@@ -69,7 +69,7 @@ describe('trip plan', () => {
   it('starts with the planner’s pick chosen, and the check follows the answers (Derek, Dec 16 2026)', () => {
     const plan = parsePlan(raw, refs, ['Rome'])
     expect(defaultAnswers(plan)).toEqual({ q1: 0 })
-    const noHotel = { ...plan, days: plan.days.map((d) => ({ ...d, items: d.items.map((i) => (i.kind === 'hotel' ? { ...i, libraryId: null } : i)) })) }
+    const noHotel = { ...plan, days: plan.days.map((d) => ({ ...d, items: d.items.map((i) => (i.kind === 'hotel' ? { ...i, libraryId: null, supplierId: null } : i)) })) }
     const route = [{ name: 'Rome', nights: 2 }]
     expect(planWarnings(noHotel, route)).toContain('Day 2: no hotel chosen in Rome.')
     expect(planWarnings(applyAnswers(noHotel, defaultAnswers(plan)), route)).not.toContain('Day 2: no hotel chosen in Rome.')
@@ -78,5 +78,15 @@ describe('trip plan', () => {
   it('marks day-trip places in the library', () => {
     const tour: LibraryRef = { ref: 'E2', id: 'a02000000000RAVAAA', name: 'Ravello Ape Tour', kind: 'experience', cityId: 'V', city: 'Ravello', supplierId: null, dayTrip: true }
     expect(libraryText([tour])).toBe('## Ravello (day trips from the route)\nExperiences and tours:\nE2 Ravello Ape Tour')
+  })
+
+  it('puts a supplier picked by name on the item (Derek, Dec 16 2026)', () => {
+    const plan = parsePlan(raw, refs, ['Rome'])
+    const picked = applyAnswers(plan, { q1: { supplierId: 'a23000000000NEWAAA', name: 'Hotel Artemide' } }, { '3:2': { supplierId: 'a23000000000EVAAAA', name: 'Eva Polino' } })
+    const hotel = picked.days[1].items[1]
+    expect([hotel.libraryId, hotel.title]).toEqual(['a23000000000NEWAAA', 'Hotel Artemide'])
+    const tour = picked.days[2].items[2]
+    expect([tour.title, tour.libraryId, tour.supplierId]).toEqual(['Vatican tour', null, 'a23000000000EVAAAA'])
+    expect(planWarnings(picked, [{ name: 'Rome', nights: 2 }]).some((w) => w.includes('Vatican tour'))).toBe(false)
   })
 })

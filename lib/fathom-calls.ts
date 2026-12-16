@@ -122,6 +122,9 @@ export async function callsByIds(
 ): Promise<RecordedCall[]> {
   const wanted = new Set(ids.filter((id) => Number.isInteger(id)).slice(0, 5))
   if (wanted.size === 0) return []
-  // Searched calls can be up to SEARCH_DAYS old.
+  // Most calls are recent: look back 30 days first, and SEARCH_DAYS only for a call found by
+  // "Find a call" that is older (fewer Fathom pages, inside the Workers subrequest limit).
+  const recent = (await recentCalls(env)).filter((call) => wanted.has(call.recordingId))
+  if (recent.length === wanted.size) return recent
   return (await recentCalls(env, Date.now(), SEARCH_DAYS)).filter((call) => wanted.has(call.recordingId))
 }
