@@ -300,6 +300,8 @@ export const en = {
         deferredTitle: 'Heard on the call, not placed',
         build: 'Build this plan',
         skipPlan: 'Skip the plan: build the cities with empty days',
+        built: (n: number) => `Trip built: ${n} line${n === 1 ? '' : 's'}. Opening the days…`,
+        buildFailed: 'The trip was not built',
         pickedHint: 'The planner’s pick is already chosen in each question. Change any you disagree with.',
         openQuestions: (n: number) => `${n} question${n === 1 ? '' : 's'} not answered: they go on the review task.`,
         ready: 'All questions answered.',

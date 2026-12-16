@@ -304,6 +304,8 @@ export const it: Strings = {
         deferredTitle: 'Detto in chiamata, non inserito',
         build: 'Crea questo piano',
         skipPlan: 'Salta il piano: crea le città con giorni vuoti',
+        built: (n: number) => `Viaggio creato: ${n} ${n === 1 ? 'riga' : 'righe'}. Apro i giorni…`,
+        buildFailed: 'Il viaggio non è stato creato',
         pickedHint: 'La scelta del pianificatore è già selezionata in ogni domanda. Cambia quelle su cui non sei d’accordo.',
         openQuestions: (n: number) => `${n} ${n === 1 ? 'domanda senza risposta' : 'domande senza risposta'}: vanno nell’attività di revisione.`,
         ready: 'Tutte le domande hanno una risposta.',

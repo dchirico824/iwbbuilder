@@ -13,7 +13,7 @@ import { addDays } from '../build-layout'
 import { defaultSupplierFor, dinnerTitle } from '../build-defaults'
 import { libraryTextFor, type TextSource } from '../itinerary-text'
 import { PLAN_KINDS, type PlanItem, type TripPlan } from '../trip-plan'
-import { lineToFields, type NewLine } from './build-save'
+import { BOOKING_NOTE_MAX, lineToFields, type NewLine } from './build-save'
 import { addCityBundle, countTripLines, PROPOSED_TABLE } from './call-draft'
 import { soqlString, type SalesforceClient } from './client'
 import { tbdSupplierId } from './day-lines'
@@ -116,13 +116,16 @@ export async function buildFromPlan(
             ...times,
           }
           const leg = [item.from, item.to].filter(Boolean).join(' → ')
+          const note = [leg, item.note].filter(Boolean).join(' — ')
+          // The line keeps the start of a long note; the review task keeps all of it.
+          if (note.length > BOOKING_NOTE_MAX) todos.push(`Note — day ${item.day}: ${item.title}: ${note}`)
           push(
             {
               ...base,
               ...(item.arranged && (fallback ?? tbd) ? { supplierId: (fallback ?? tbd)! } : {}),
               itineraryTitle: item.title,
               needsResearch: item.arranged && item.kind !== 'flight' && item.kind !== 'domestic_flight' ? true : undefined,
-              bookingNote: [leg, item.note].filter(Boolean).join(' — ') || undefined,
+              bookingNote: note || undefined,
             },
             transport,
           )

@@ -35,6 +35,7 @@ export function PlanReview({
   const [planned, setPlanned] = useState<{ result: PlannedTrip; sources: string[]; missing: string[] } | null>(null)
   const [answers, setAnswers] = useState<PlanAnswers>({})
   const [error, setError] = useState<string | null>(null)
+  const [buildError, setBuildError] = useState<string | null>(null)
   const [planning, start] = useTransition()
 
   function plan() {
@@ -51,17 +52,38 @@ export function PlanReview({
 
   function build() {
     if (!planned) return
-    setError(null)
+    setBuildError(null)
+    // Peter (Dec 16 2026): the build must say what happened, next to the button, and open the trip.
     void working.run(all.working.buildingDays, async () => {
-      const result = await buildPlannedTrip(tripId, {
-        plan: planned.result.plan,
-        answers,
-        route,
-        warnings,
-        call: { draft: call.draft, source: { title: call.source.title, urls: call.source.urls, recordingIds: call.source.recordingIds } },
-      })
-      if (result.ok) router.refresh()
-      else setError(result.error === 'notEmpty' ? all.build.start.notEmpty : result.detail === 'NO_DEPARTURE' ? all.build.start.blankNeedsDeparture : `${t.failed}${result.detail ? ` (${result.detail})` : ''}`)
+      let message: string
+      try {
+        const result = await buildPlannedTrip(tripId, {
+          plan: planned.result.plan,
+          answers,
+          route,
+          warnings,
+          call: { draft: call.draft, source: { title: call.source.title, urls: call.source.urls, recordingIds: call.source.recordingIds } },
+        })
+        if (result.ok) {
+          working.toast(t.built(result.created ?? 0))
+          router.push(`/trips/${tripId}/build`)
+          router.refresh()
+          return
+        }
+        message =
+          result.error === 'notEmpty'
+            ? all.build.start.notEmpty
+            : result.detail === 'NO_DEPARTURE'
+              ? all.build.start.blankNeedsDeparture
+              : `${t.buildFailed}${result.detail ? ` (${result.detail})` : ''}`
+      } catch (thrown) {
+        // The request itself died (a Worker limit, the network). Part of the trip may be written:
+        // reload so the lines show if they were.
+        message = `${t.buildFailed} (${thrown instanceof Error ? thrown.message : String(thrown)})`
+        router.refresh()
+      }
+      setBuildError(message)
+      working.toast(message, 'error')
     })
   }
 
@@ -179,6 +201,11 @@ export function PlanReview({
             </button>
             <span className="text-xs text-iwb-charcoal/70">{open > 0 ? t.openQuestions(open) : t.ready}</span>
           </div>
+          {buildError && (
+            <p role="alert" className="text-sm text-red-700">
+              {buildError}
+            </p>
+          )}
         </div>
       )}
     </div>
