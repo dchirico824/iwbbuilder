@@ -62,6 +62,12 @@ export interface NewLine {
   bookingNote?: string
 }
 
+/** Booking_Note__c holds 255 characters (Peter, Dec 16 2026: a long AI note failed the whole build). */
+export const BOOKING_NOTE_MAX = 255
+export function fitNote(note: string): string {
+  return note.length <= BOOKING_NOTE_MAX ? note : `${note.slice(0, BOOKING_NOTE_MAX - 1).trimEnd()}…`
+}
+
 export function lineToFields(line: NewLine, order: number): Record<string, unknown> {
   const fields: Record<string, unknown> = {
     RecordTypeId: line.recordTypeId,
@@ -81,7 +87,7 @@ export function lineToFields(line: NewLine, order: number): Record<string, unkno
   if (line.itineraryTitle) fields.sugati__SB_Itinerary_Title__c = line.itineraryTitle
   if (line.itineraryDescription) fields.sugati__SB_Itinerary_Description__c = line.itineraryDescription
   if (line.itineraryAtAGlance) fields.sugati__SB_Itinerary_At_A_Glance__c = line.itineraryAtAGlance
-  if (line.bookingNote) fields.Booking_Note__c = line.bookingNote
+  if (line.bookingNote) fields.Booking_Note__c = fitNote(line.bookingNote)
   return fields
 }
 
@@ -456,7 +462,7 @@ export async function updateLineText(
   }
   if (change.title !== undefined) fields.sugati__SB_Itinerary_Title__c = change.title
   if (change.description !== undefined) fields.sugati__SB_Itinerary_Description__c = change.description
-  if (change.bookingNote !== undefined) fields.Booking_Note__c = change.bookingNote.slice(0, 255)
+  if (change.bookingNote !== undefined) fields.Booking_Note__c = change.bookingNote.slice(0, BOOKING_NOTE_MAX)
   if (change.needsResearch !== undefined) fields.Needs_Research__c = change.needsResearch
   if (Object.keys(fields).length === 0) return
   assertNoPriceFields(fields)

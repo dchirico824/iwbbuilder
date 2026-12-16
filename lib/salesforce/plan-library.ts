@@ -1,39 +1,203 @@
 /**
  * The library the planning AI may choose from (lib/trip-plan.ts): for each city of the confirmed
- * route, its hotels, experiences and dinner restaurants, under short codes (H1, E1, R1…).
- * Archived duplicates are left out. Lists are capped so a big city does not crowd out the rest.
+ * route, its hotels, transfer suppliers, experiences and dinner restaurants, under short codes
+ * (H1, T1, E1, R1…), plus the tours of day-trip places mentioned on the call.
+ *
+ * Dec 16 2026 (Derek's testing):
+ * - Fetched in five queries for all cities together: one set of queries per city ran "Plan the
+ *   days" past the Workers subrequest limit.
+ * - It learns from use: how often the team booked each supplier or item in that city (past two
+ *   years, TEST trips left out) ranks it first and is shown to the AI as "booked N×", so the
+ *   suppliers the team always uses (Venice Water Taxi for Venice transfers) win by default.
+ *
+ * Archived duplicates and TBD placeholders are left out. Lists are capped so a big city does not
+ * crowd out the rest.
  */
 
 import type { LibraryRef } from '../trip-plan'
+import { normalise } from '../place-expansion'
 import { soqlString, type SalesforceClient } from './client'
-import { loadLibrary } from './day-lines'
+import { STAY_RECORD_TYPES, TRANSFER_RECORD_TYPES } from './library'
 
-const CAP = { hotel: 80, experience: 250, restaurant: 150 } as const
-const archived = (name: string) => /^z\s*archive\b/i.test(name) || /\bduplicate\b/i.test(name)
+const CAP = { hotel: 60, transfer: 15, experience: 200, restaurant: 100, dayTrip: 50 } as const
+export const MAX_DAY_TRIPS = 8
+const archived = (name: string) => /^z\s*archive\b/i.test(name) || /\bduplicate\b/i.test(name) || /\bTBD\b/i.test(name)
+const list = (values: readonly string[]) => values.map(soqlString).join(',')
+const short = (id: string | null | undefined) => (id ?? '').slice(0, 15)
 
-export async function loadPlanLibrary(client: SalesforceClient, cities: ReadonlyArray<{ id: string; name: string }>): Promise<LibraryRef[]> {
-  const unique = cities.filter((city, i) => cities.findIndex((c) => c.id === city.id) === i)
-  const loaded = await Promise.all(
-    unique.map(async (city) => {
-      const [hotels, experiences, restaurants] = await Promise.all([
-        loadLibrary(client, city.id, 'stay'),
-        loadLibrary(client, city.id, 'tour'),
-        loadLibrary(client, city.id, 'dinner'),
-      ])
-      return { city, hotels, experiences, restaurants }
-    }),
-  )
+/** Line record types that count as a transfer when learning which supplier the team uses ("Lodging to Airport", "Airport To Lodging", "Private Road Transfer"…). */
+const TRANSFER_LINE_TYPES = /transfer|taxi|boat|water|driver|airport|station|\bport\b/i
+
+export interface LibraryRows {
+  suppliers: Array<{ Id: string; Name: string; Rating: string | null; Label: string | null; CityId: string; Kind: 'hotel' | 'transfer' }>
+  activities: Array<{ Id: string; Name: string; Tags: string | null; SupplierId: string | null; CityId: string }>
+  picks: Array<{ ActivityId: string | null; ItemName: string | null; CityId: string | null }>
+  /** Lines booked: supplier, activity, city, line record type and how many. */
+  usage: Array<{ SupplierId: string | null; ActivityId: string | null; CityId: string | null; RecordType: string | null; Count: number }>
+  /** Supplier names for used suppliers not in `suppliers` (transfer companies of another record type). */
+  usedSuppliers: Array<{ Id: string; Name: string }>
+}
+
+/** Pure: the rows from Salesforce as coded library items, best first in each city and kind. */
+export function assembleLibrary(
+  rows: LibraryRows,
+  route: ReadonlyArray<{ id: string; name: string }>,
+  dayTrips: ReadonlyArray<{ id: string; name: string }> = [],
+): LibraryRef[] {
+  const used = new Map<string, number>() // "city|id" → times booked
+  const usedTransfers = new Map<string, Map<string, number>>() // city → supplier → times
+  for (const u of rows.usage) {
+    const city = short(u.CityId)
+    if (!city) continue
+    for (const id of [u.SupplierId, u.ActivityId]) if (id) used.set(`${city}|${short(id)}`, (used.get(`${city}|${short(id)}`) ?? 0) + u.Count)
+    if (u.SupplierId && TRANSFER_LINE_TYPES.test(u.RecordType ?? '')) {
+      const forCity = usedTransfers.get(city) ?? new Map<string, number>()
+      forCity.set(short(u.SupplierId), (forCity.get(short(u.SupplierId)) ?? 0) + u.Count)
+      usedTransfers.set(city, forCity)
+    }
+  }
+  const timesUsed = (cityId: string, id: string) => used.get(`${short(cityId)}|${short(id)}`) ?? 0
+  const pickRank = new Map<string, number>()
+  rows.picks.forEach((p, i) => {
+    const city = short(p.CityId)
+    if (p.ActivityId) pickRank.set(`${city}|${short(p.ActivityId)}`, pickRank.get(`${city}|${short(p.ActivityId)}`) ?? i + 1)
+    if (p.ItemName) pickRank.set(`${city}|name:${normalise(p.ItemName)}`, pickRank.get(`${city}|name:${normalise(p.ItemName)}`) ?? i + 1)
+  })
+  const isPick = (cityId: string, a: { Id: string; Name: string }) =>
+    pickRank.get(`${short(cityId)}|${short(a.Id)}`) ?? pickRank.get(`${short(cityId)}|name:${normalise(a.Name)}`) ?? null
+  const usedLabel = (n: number) => (n > 0 ? `booked ${n}×` : null)
+  const dedupe = <T extends { Id: string; Name: string }>(items: T[]) => {
+    const byName = new Map<string, T>()
+    for (const item of items) {
+      const key = normalise(item.Name)
+      const kept = byName.get(key)
+      if (!kept || item.Id < kept.Id) byName.set(key, item)
+    }
+    return [...byName.values()]
+  }
+
   const refs: LibraryRef[] = []
-  const counters = { H: 0, E: 0, R: 0 }
-  for (const { city, hotels, experiences, restaurants } of loaded) {
-    for (const h of hotels.filter((p) => !archived(p.name)).slice(0, CAP.hotel))
-      refs.push({ ref: `H${++counters.H}`, id: h.id, name: h.name, kind: 'hotel', cityId: city.id, city: city.name, supplierId: h.id, detail: [h.rating, ...h.tags].filter(Boolean).join(', ') || null })
-    for (const e of experiences.filter((p) => !archived(p.name)).slice(0, CAP.experience))
-      refs.push({ ref: `E${++counters.E}`, id: e.id, name: e.name, kind: 'experience', cityId: city.id, city: city.name, supplierId: e.supplierId, detail: e.iwbPick ? 'IWB pick' : null })
-    for (const r of restaurants.filter((p) => !archived(p.name)).slice(0, CAP.restaurant))
-      refs.push({ ref: `R${++counters.R}`, id: r.id, name: r.name, kind: 'restaurant', cityId: city.id, city: city.name, supplierId: r.supplierId, detail: r.detail })
+  const n = { H: 0, T: 0, E: 0, R: 0 }
+  const seen = new Set<string>()
+  const add = (ref: Omit<LibraryRef, 'ref'>, prefix: keyof typeof n) => {
+    if (seen.has(`${prefix}|${ref.id}`)) return
+    seen.add(`${prefix}|${ref.id}`)
+    refs.push({ ref: `${prefix}${++n[prefix]}`, ...ref })
+  }
+  const inCity = <T extends { CityId: string }>(items: T[], cityId: string) => items.filter((i) => short(i.CityId) === short(cityId))
+
+  for (const city of route) {
+    const hotels = dedupe(inCity(rows.suppliers, city.id).filter((s) => s.Kind === 'hotel' && !archived(s.Name)))
+      .sort((a, b) => timesUsed(city.id, b.Id) - timesUsed(city.id, a.Id))
+      .slice(0, CAP.hotel)
+    for (const h of hotels)
+      add({ id: h.Id, name: h.Name, kind: 'hotel', cityId: city.id, city: city.name, supplierId: h.Id, detail: [usedLabel(timesUsed(city.id, h.Id)), h.Rating, h.Label].filter(Boolean).join(', ') || null }, 'H')
+
+    const transferIds = new Map<string, { Id: string; Name: string }>()
+    for (const s of inCity(rows.suppliers, city.id).filter((s) => s.Kind === 'transfer' && !archived(s.Name))) transferIds.set(short(s.Id), s)
+    for (const id of usedTransfers.get(short(city.id))?.keys() ?? []) {
+      const known = rows.usedSuppliers.find((s) => short(s.Id) === id) ?? rows.suppliers.find((s) => short(s.Id) === id)
+      if (known && !archived(known.Name) && !transferIds.has(id)) transferIds.set(id, known)
+    }
+    const transferUse = (id: string) => usedTransfers.get(short(city.id))?.get(short(id)) ?? 0
+    for (const t of [...transferIds.values()].sort((a, b) => transferUse(b.Id) - transferUse(a.Id) || a.Name.localeCompare(b.Name)).slice(0, CAP.transfer))
+      add({ id: t.Id, name: t.Name, kind: 'transfer', cityId: city.id, city: city.name, supplierId: t.Id, detail: usedLabel(transferUse(t.Id)) }, 'T')
+
+    const ranked = (items: LibraryRows['activities']) =>
+      dedupe(items.filter((a) => !archived(a.Name))).sort(
+        (a, b) => (isPick(city.id, a) ?? Infinity) - (isPick(city.id, b) ?? Infinity) || timesUsed(city.id, b.Id) - timesUsed(city.id, a.Id) || a.Name.localeCompare(b.Name),
+      )
+    const activities = inCity(rows.activities, city.id)
+    for (const e of ranked(activities.filter((a) => a.SupplierId)).slice(0, CAP.experience))
+      add({ id: e.Id, name: e.Name, kind: 'experience', cityId: city.id, city: city.name, supplierId: e.SupplierId, detail: [isPick(city.id, e) ? 'IWB pick' : null, usedLabel(timesUsed(city.id, e.Id))].filter(Boolean).join(', ') || null }, 'E')
+    for (const r of ranked(activities.filter((a) => /\bdinner\b/i.test(a.Tags ?? ''))).slice(0, CAP.restaurant))
+      add({ id: r.Id, name: r.Name, kind: 'restaurant', cityId: city.id, city: city.name, supplierId: r.SupplierId, detail: usedLabel(timesUsed(city.id, r.Id)) }, 'R')
+  }
+
+  // Day-trip places (Dec 16 2026): their tours only, after the route's.
+  const routeIds = new Set(route.map((c) => short(c.id)))
+  for (const place of dayTrips.filter((p) => !routeIds.has(short(p.id))).slice(0, MAX_DAY_TRIPS)) {
+    const tours = dedupe(inCity(rows.activities, place.id).filter((a) => a.SupplierId && !archived(a.Name)))
+      .sort((a, b) => timesUsed(place.id, b.Id) - timesUsed(place.id, a.Id) || a.Name.localeCompare(b.Name))
+      .slice(0, CAP.dayTrip)
+    for (const e of tours)
+      add({ id: e.Id, name: e.Name, kind: 'experience', cityId: place.id, city: place.name, supplierId: e.SupplierId, detail: usedLabel(timesUsed(place.id, e.Id)), dayTrip: true }, 'E')
   }
   return refs
+}
+
+export async function loadPlanLibrary(
+  client: SalesforceClient,
+  cities: ReadonlyArray<{ id: string; name: string }>,
+  dayTrips: ReadonlyArray<{ id: string; name: string }> = [],
+): Promise<LibraryRef[]> {
+  const route = cities.filter((city, i) => cities.findIndex((c) => c.id === city.id) === i)
+  if (route.length === 0) return []
+  const trips = dayTrips.filter((p, i) => !route.some((c) => c.id === p.id) && dayTrips.findIndex((q) => q.id === p.id) === i).slice(0, MAX_DAY_TRIPS)
+  const routeIds = route.map((c) => c.id)
+  const allIds = [...routeIds, ...trips.map((p) => p.id)]
+  const [suppliers, activities, picks, usage] = await Promise.all([
+    client.soql<{ Id: string; Name: string; sugati__S_Rating__c: string | null; sugati__S_S_Recommended_Label__c: string | null; sugati__S_Where_to_go__c: string; RecordType: { Name: string } | null }>(
+      `SELECT Id, Name, sugati__S_Rating__c, sugati__S_S_Recommended_Label__c, sugati__S_Where_to_go__c, RecordType.Name
+       FROM sugati__Supplier__c
+       WHERE sugati__S_Where_to_go__c IN (${list(routeIds)}) AND RecordType.Name IN (${list([...STAY_RECORD_TYPES, ...TRANSFER_RECORD_TYPES])})
+       ORDER BY sugati__S_Rating__c DESC NULLS LAST, Name`,
+    ),
+    client.soql<{ Id: string; Name: string; Labels_Tags__c: string | null; sugati__WH_Supplier__c: string | null; sugati__WH_Where_to_go__c: string }>(
+      `SELECT Id, Name, Labels_Tags__c, sugati__WH_Supplier__c, sugati__WH_Where_to_go__c
+       FROM sugati__Activity__c
+       WHERE sugati__WH_Where_to_go__c IN (${list(allIds)}) AND (sugati__WH_Supplier__c != null OR Labels_Tags__c LIKE '%Dinner%')
+       ORDER BY Name`,
+    ),
+    client.soql<{ Activity_Id__c: string | null; Item_Name__c: string | null; City_Id__c: string | null }>(
+      `SELECT Activity_Id__c, Item_Name__c, City_Id__c FROM IWB_City_Bundle_Item__mdt
+       WHERE City_Id__c IN (${list([...routeIds, ...routeIds.map(short)])})
+       ORDER BY DeveloperName`,
+    ),
+    loadUsage(client, allIds),
+  ])
+  const known = new Set(suppliers.map((s) => short(s.Id)))
+  const missing = [...new Set(usage.map((u) => u.SupplierId).filter((id): id is string => Boolean(id) && !known.has(short(id))))].slice(0, 150)
+  const usedSuppliers = missing.length
+    ? await client.soql<{ Id: string; Name: string }>(`SELECT Id, Name FROM sugati__Supplier__c WHERE Id IN (${list(missing)})`).catch(() => [])
+    : []
+  const stays = new Set(STAY_RECORD_TYPES)
+  return assembleLibrary(
+    {
+      suppliers: suppliers.map((s) => ({
+        Id: s.Id,
+        Name: s.Name,
+        Rating: s.sugati__S_Rating__c,
+        Label: s.sugati__S_S_Recommended_Label__c,
+        CityId: s.sugati__S_Where_to_go__c,
+        Kind: stays.has(s.RecordType?.Name ?? '') ? 'hotel' : 'transfer',
+      })),
+      activities: activities.map((a) => ({ Id: a.Id, Name: a.Name, Tags: a.Labels_Tags__c, SupplierId: a.sugati__WH_Supplier__c, CityId: a.sugati__WH_Where_to_go__c })),
+      picks: picks.map((p) => ({ ActivityId: p.Activity_Id__c, ItemName: p.Item_Name__c, CityId: p.City_Id__c })),
+      usage,
+      usedSuppliers,
+    },
+    route,
+    trips,
+  )
+}
+
+/** How often each supplier and item was booked per city, on real trips of the past two years. Empty if the query fails. */
+async function loadUsage(client: SalesforceClient, cityIds: readonly string[]): Promise<LibraryRows['usage']> {
+  try {
+    const rows = await client.soql<{ sup: string | null; act: string | null; city: string | null; rt: string | null; n: number }>(
+      `SELECT sugati__SB_Supplier__c sup, sugati__SB_What_to_do__c act, sugati__SB_Where_to_go__c city, RecordType.Name rt, COUNT(Id) n
+       FROM sugati__Supplier_Booking__c
+       WHERE sugati__SB_Where_to_go__c IN (${list(cityIds)}) AND CreatedDate = LAST_N_DAYS:730
+         AND (NOT sugati__SB_Opportunity__r.Name LIKE 'TEST%')
+       GROUP BY sugati__SB_Supplier__c, sugati__SB_What_to_do__c, sugati__SB_Where_to_go__c, RecordType.Name
+       LIMIT 2000`,
+    )
+    return rows.map((r) => ({ SupplierId: r.sup, ActivityId: r.act, CityId: r.city, RecordType: r.rt, Count: Number(r.n) || 0 }))
+  } catch (error) {
+    console.error('library usage not loaded', error)
+    return []
+  }
 }
 
 /** Stations and airports by the names the plan uses ("Roma Termini", "FCO"). Unknown names are left out. */

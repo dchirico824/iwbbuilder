@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 
 import { useStrings } from '@/lib/i18n/client'
-import { WorkingController, type WorkingState } from '@/lib/working'
+import { currentStep, estimatedProgress, WorkingController, type Progress, type ProgressOptions, type WorkingState } from '@/lib/working'
 
 /**
  * One feedback pattern for every save, send and stage change: a dimmed, lightly blurred overlay
@@ -25,8 +25,11 @@ interface Toast {
 }
 
 interface WorkingApi {
-  /** Run `work` behind the overlay. Undefined when other work is still running (double click). */
-  run<T>(label: string, work: () => Promise<T>): Promise<T | undefined>
+  /**
+   * Run `work` behind the overlay. Undefined when other work is still running (double click).
+   * With `progress` (long work: reading calls, planning, building), a ring fills toward 100%.
+   */
+  run<T>(label: string, work: () => Promise<T>, progress?: ProgressOptions): Promise<T | undefined>
   busy: boolean
   toast(text: string, kind?: ToastKind, action?: ToastAction): void
 }
@@ -58,12 +61,16 @@ export function WorkingProvider({ children }: { children: React.ReactNode }) {
     [dismiss],
   )
 
-  const run = useCallback(async <T,>(label: string, work: () => Promise<T>): Promise<T | undefined> => {
+  const run = useCallback(async <T,>(label: string, work: () => Promise<T>, progress?: ProgressOptions): Promise<T | undefined> => {
     const working = controller.current!
-    if (!working.start(label)) return undefined
+    if (!working.start(label, progress)) return undefined
     try {
       return await work()
     } finally {
+      if (progress && working.current.visible) {
+        working.complete()
+        await new Promise((resolve) => setTimeout(resolve, 350))
+      }
       await new Promise<void>((resolve) => working.finish(resolve))
     }
   }, [])
@@ -73,7 +80,7 @@ export function WorkingProvider({ children }: { children: React.ReactNode }) {
   return (
     <WorkingContext.Provider value={api}>
       <div aria-busy={state.busy}>{children}</div>
-      {state.visible && <WorkingOverlay label={state.label} />}
+      {state.visible && <WorkingOverlay label={state.label} progress={state.progress ?? null} />}
       <div className="pointer-events-none fixed bottom-20 right-6 z-50 flex w-full max-w-sm flex-col items-end gap-2" aria-live="polite">
         {toasts.map((item) => (
           <div
@@ -108,8 +115,9 @@ export function WorkingProvider({ children }: { children: React.ReactNode }) {
 }
 
 /** Below the top bar: the working area dims and blurs, with the brand spinner and what is happening. */
-function WorkingOverlay({ label }: { label: string | null }) {
+function WorkingOverlay({ label, progress }: { label: string | null; progress: Progress | null }) {
   const t = useStrings()
+  if (progress) return <ProgressOverlay label={label ?? t.working.working} progress={progress} />
   return (
     <div
       className="fixed inset-x-0 bottom-0 top-11 z-40 flex items-center justify-center bg-[rgba(16,52,50,0.35)] backdrop-blur-[2px]"
@@ -119,6 +127,56 @@ function WorkingOverlay({ label }: { label: string | null }) {
       <div className="flex flex-col items-center gap-3 rounded-3xl bg-iwb-canvas/95 px-8 py-6 shadow-xl">
         <Spinner />
         <span className="font-button text-sm text-iwb-green">{label ?? t.working.working}</span>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * Long work (Peter, Dec 16 2026: "a percentage … that fills up as it's getting closer to the end"):
+ * a ring that fills with the estimated percentage, the step it is on, and a note that it takes a while.
+ */
+function ProgressOverlay({ label, progress }: { label: string; progress: Progress }) {
+  const t = useStrings()
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 250)
+    return () => clearInterval(timer)
+  }, [])
+  const percent = estimatedProgress(now - progress.startedAt, progress.expectedMs, progress.done)
+  const step = progress.done ? t.working.done : currentStep(percent, progress.steps)
+  const circumference = 2 * Math.PI * 34
+  return (
+    <div
+      className="fixed inset-x-0 bottom-0 top-11 z-40 flex items-center justify-center bg-[rgba(16,52,50,0.35)] backdrop-blur-[2px]"
+      role="progressbar"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={percent}
+      aria-label={label}
+    >
+      <div className="flex w-80 flex-col items-center gap-3 rounded-3xl bg-iwb-canvas/95 px-8 py-6 text-center shadow-xl">
+        <div className="relative h-24 w-24">
+          <svg viewBox="0 0 80 80" className="h-24 w-24 -rotate-90" aria-hidden>
+            <circle cx="40" cy="40" r="34" fill="none" stroke="#113433" strokeOpacity="0.15" strokeWidth="7" />
+            <circle
+              cx="40"
+              cy="40"
+              r="34"
+              fill="none"
+              stroke="#E1AF78"
+              strokeWidth="7"
+              strokeLinecap="round"
+              strokeDasharray={circumference}
+              strokeDashoffset={circumference * (1 - percent / 100)}
+              style={{ transition: 'stroke-dashoffset 250ms linear' }}
+            />
+          </svg>
+          <span className="absolute inset-0 flex items-center justify-center font-button text-lg font-bold text-iwb-green">{percent}%</span>
+        </div>
+        <span className="font-button text-sm font-bold text-iwb-green">{label}</span>
+        {step && <span className="text-xs text-iwb-charcoal/80">{step}</span>}
+        {!progress.done && <span className="text-xs text-iwb-charcoal/60">{t.working.takesAWhile(Math.round(progress.expectedMs / 1000))}</span>}
       </div>
     </div>
   )

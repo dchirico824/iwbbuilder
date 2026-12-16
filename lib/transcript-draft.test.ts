@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { draftNote, draftSystemPrompt, matchCity, matchDraft, normalizeCityName } from './transcript-draft'
+import { draftNote, draftSystemPrompt, matchCity, matchDraft, normalizeCityName, dayTripPlaces } from './transcript-draft'
 
 const cities = [
   { id: 'a0R000000000001AAA', name: 'Rome' },
@@ -82,5 +82,16 @@ describe('prompt and note', () => {
     expect(draftNote(draft, { title: 'Smith consult', url: 'https://fathom.video/share/x' })).toBe(
       'Call: Smith consult\nRecording: https://fathom.video/share/x\n\nAnniversary.\n\nCities: Rome (3)\nDates: May 2027\nTravellers: 2 adults\nInterests: wine',
     )
+  })
+})
+
+describe('dayTripPlaces (Derek, Dec 16 2026)', () => {
+  const cities = [
+    { id: 'S', name: 'Sorrento' },
+    { id: 'R', name: 'Ravello' },
+    { id: 'P', name: 'Positano' },
+  ]
+  it('finds the mentioned places on the city list that are not on the route', () => {
+    expect(dayTripPlaces(['Ravello', 'Sorrento', 'Atlantis', 'ravello', 'Positano'], cities, ['S']).map((c) => c.id)).toEqual(['R', 'P'])
   })
 })

@@ -7,7 +7,7 @@ import { listLiveTemplates } from '@/lib/salesforce/templates'
 import { getTripHeader } from '@/lib/salesforce/trip'
 import { loadEnquiry, type Enquiry } from '@/lib/salesforce/enquiry'
 import { getStrings } from '@/lib/i18n/server'
-import { callsForTrip, usedCalls } from '@/lib/call-queue'
+import { callsForTrip, callSummary, ownCalls, usedCalls } from '@/lib/call-queue'
 import { recentCalls } from '@/lib/fathom-calls'
 import { tripClientEmail } from '@/lib/salesforce/call-draft'
 import { StartPanel } from './start-panel'
@@ -44,16 +44,8 @@ export default async function BuildPage({
       tripClientEmail(client, id),
       usedCalls(getEnv().SF_TOKENS),
     ])
-    // Recent Fathom calls to build from: this trip's client first, then mine, then the team's.
-    const calls = callsForTrip(recorded, { id, clientEmail }, session.salesforceUsername, 10, used).map((call) => ({
-      recordingId: call.recordingId,
-      title: call.title,
-      date: call.date,
-      who: call.clientNames.length ? call.clientNames.join(', ') : call.clientEmails.join(', '),
-      recordedBy: call.recordedByName ?? call.recordedBy,
-      forThisTrip: call.forThisTrip,
-      mine: call.mine,
-    }))
+    // Recent Fathom calls to build from: this trip's client's, then mine; the team's only through "Find a call".
+    const calls = ownCalls(callsForTrip(recorded, { id, clientEmail }, session.salesforceUsername, 10, used)).map((call) => callSummary(call, session.salesforceUsername))
     return (
       <main className="mx-auto grid max-w-6xl gap-6 p-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         <EnquiryCard enquiry={enquiry} />

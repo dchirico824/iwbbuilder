@@ -22,6 +22,7 @@ import {
   reorderRows,
   setResearchFlag,
   slotOrders,
+  fitNote,
 } from './build-save'
 import { ensureChoiceGroup, nextOptionNumber, nextOrder } from './stamping'
 import type { StartLine } from './templates'
@@ -698,5 +699,14 @@ describe('setDayTitle', () => {
     const { client, writes } = fakeClient([[{ Id: 't1', RecordTypeId: RT, sugati__SB_Order__c: 1 }, { Id: 'a1', RecordTypeId: '012OTHER', sugati__SB_Order__c: 5 }]])
     await setDayTitle(client, '006TEST', 2, '   ', where)
     expect(writes).toEqual([{ kind: 'delete', sobject: '', id: 't1', fields: {} }])
+  })
+})
+
+describe('fitNote (Peter, Dec 16 2026)', () => {
+  it('keeps notes within Booking_Note__c’s 255 characters', () => {
+    expect(fitNote('short')).toBe('short')
+    const long = fitNote('x'.repeat(400))
+    expect(long.length).toBe(255)
+    expect(long.endsWith('…')).toBe(true)
   })
 })

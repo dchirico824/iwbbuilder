@@ -1,6 +1,9 @@
 'use client'
 
+import { useEffect, useRef, useState } from 'react'
+
 import { useStrings } from '@/lib/i18n/client'
+import { findCalls } from '@/app/trips/new/actions'
 
 export interface FathomCallSummary {
   recordingId: number
@@ -14,10 +17,84 @@ export interface FathomCallSummary {
 }
 
 /**
- * Recent Fathom calls with tick boxes (Peter, Dec 15 2026: a trip can take more than one call).
+ * Fathom calls with tick boxes (Peter, Dec 15 2026: a trip can take more than one call).
  * Used on New trip and on an empty trip's Build tab.
+ *
+ * Derek (Dec 16 2026): no list of everyone's meetings. Without a search it shows the builder's own
+ * recent calls (and this trip's client's); "Find a call" searches the team's by client name,
+ * email or title.
  */
 export function FathomCallPicker({
+  calls,
+  selected,
+  onToggle,
+  onDismiss,
+  disabled,
+  tripId = null,
+}: {
+  calls: FathomCallSummary[]
+  selected: number[]
+  onToggle: (recordingId: number) => void
+  onDismiss?: (recordingId: number) => void
+  disabled?: boolean
+  tripId?: string | null
+}) {
+  const t = useStrings().build.start.call
+  const [query, setQuery] = useState('')
+  const [found, setFound] = useState<FathomCallSummary[] | null>(null)
+  const [searching, setSearching] = useState(false)
+  // Every call the builder has seen, so a ticked call stays on screen when the search changes.
+  const known = useRef(new Map<number, FathomCallSummary>())
+  for (const call of [...calls, ...(found ?? [])]) known.current.set(call.recordingId, call)
+
+  useEffect(() => {
+    const text = query.trim()
+    if (text.length < 2) {
+      setFound(null)
+      return
+    }
+    let live = true
+    const timer = setTimeout(() => {
+      setSearching(true)
+      findCalls(text, tripId)
+        .then((result) => live && setFound(result))
+        .catch(() => live && setFound([]))
+        .finally(() => live && setSearching(false))
+    }, 350)
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
+  }, [query, tripId])
+
+  const listed = found ?? calls
+  const tickedElsewhere = selected
+    .filter((id) => !listed.some((call) => call.recordingId === id))
+    .map((id) => known.current.get(id))
+    .filter((call): call is FathomCallSummary => Boolean(call))
+  const shown = [...tickedElsewhere, ...listed]
+
+  return (
+    <div className="mt-2">
+      <label className="block text-sm">
+        <span className="text-xs text-iwb-charcoal/70">{t.searchLabel}</span>
+        <input
+          type="search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder={t.searchPlaceholder}
+          className="mt-1 w-full rounded-full border border-iwb-sand bg-white px-4 py-1.5 text-sm"
+        />
+      </label>
+      <h4 className="mt-3 text-xs font-semibold uppercase tracking-wide text-iwb-charcoal/70">{found ? t.searchResults : t.reviewTitle}</h4>
+      {searching && <p className="mt-2 text-xs text-iwb-charcoal/70">{t.searching}</p>}
+      {!searching && shown.length === 0 && <p className="mt-2 text-xs text-iwb-charcoal/70">{found ? t.noMatches : t.noCalls}</p>}
+      <CallList calls={shown} selected={selected} onToggle={onToggle} onDismiss={onDismiss} disabled={disabled} />
+    </div>
+  )
+}
+
+function CallList({
   calls,
   selected,
   onToggle,
@@ -31,7 +108,7 @@ export function FathomCallPicker({
   disabled?: boolean
 }) {
   const t = useStrings().build.start.call
-  if (calls.length === 0) return <p className="mt-2 text-xs text-iwb-charcoal/70">{t.noCalls}</p>
+  if (calls.length === 0) return null
   return (
     <ul className="mt-2 space-y-2">
       {calls.map((call) => {

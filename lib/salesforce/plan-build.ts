@@ -13,7 +13,7 @@ import { addDays } from '../build-layout'
 import { defaultSupplierFor, dinnerTitle } from '../build-defaults'
 import { libraryTextFor, type TextSource } from '../itinerary-text'
 import { PLAN_KINDS, type PlanItem, type TripPlan } from '../trip-plan'
-import { lineToFields, type NewLine } from './build-save'
+import { BOOKING_NOTE_MAX, lineToFields, type NewLine } from './build-save'
 import { addCityBundle, countTripLines, PROPOSED_TABLE } from './call-draft'
 import { soqlString, type SalesforceClient } from './client'
 import { tbdSupplierId } from './day-lines'
@@ -49,9 +49,10 @@ export async function buildFromPlan(
     const todos: string[] = []
 
     // Library ids from the browser are checked against Salesforce before they are written.
-    const [types, tbdHotel, stations, known, defaults] = await Promise.all([
+    const [types, tbdHotel, tbdTour, stations, known, defaults] = await Promise.all([
       recordTypeIds(client, [...kinds].map((k) => PLAN_KINDS[k])),
       kinds.has('hotel') ? tbdSupplierId(client, 'stay') : Promise.resolve(null),
+      kinds.has('tour') || kinds.has('dinner_reservation') ? tbdSupplierId(client, 'tour') : Promise.resolve(null),
       resolveStations(client, items.flatMap((i) => [i.from, i.to]).filter((n): n is string => Boolean(n))),
       knownLibraryIds(client, items),
       defaultSuppliers(client, items, route),
@@ -78,20 +79,29 @@ export async function buildFromPlan(
       switch (item.kind) {
         case 'hotel': {
           const nights = item.nights ?? 1
+          // A hotel picked with "Pick a supplier" comes as the supplier.
+          const hotelId = libraryId ?? supplierId
           // No title: Sugati names a stay from its hotel and nights ("Donna Camilla Savelli Hotel (3 nights)").
-          const line: NewLine = { ...base, toDate: addDays(date, nights), ...(libraryId ? { supplierId: libraryId } : tbdHotel ? { supplierId: tbdHotel } : {}) }
+          const line: NewLine = { ...base, toDate: addDays(date, nights), ...(hotelId ? { supplierId: hotelId } : tbdHotel ? { supplierId: tbdHotel } : {}) }
           const index = push(line)
-          if (libraryId) {
-            sources.push({ index, source: { recordTypeName: PLAN_KINDS.hotel, supplierId: libraryId, activityId: null } })
-            todos.push(`Room selection needed — ${city ?? ''} (${nights} night${nights === 1 ? '' : 's'}, from day ${item.day}): ${item.libraryName} is proposed. Pick the room type and rooms, subject to availability`)
+          if (hotelId) {
+            sources.push({ index, source: { recordTypeName: PLAN_KINDS.hotel, supplierId: hotelId, activityId: null } })
+            todos.push(`Room selection needed — ${city ?? ''} (${nights} night${nights === 1 ? '' : 's'}, from day ${item.day}): ${item.libraryName ?? item.title} is proposed. Pick the room type and rooms, subject to availability`)
           } else todos.push(`Hotel choice needed — ${city ?? ''} (${nights} night${nights === 1 ? '' : 's'}, from day ${item.day}): still Hotel – TBD.${item.note ? ` ${item.note}` : ''}`)
           break
         }
         case 'tour':
         case 'dinner_reservation': {
           if (!libraryId) {
-            if (item.arranged)
-              todos.push(`Missing library item — day ${item.day}${city ? `, ${city}` : ''}: “${item.title}” is not in the library, so it was not added.${item.note ? ` ${item.note}` : ''}`)
+            if (!item.arranged) break
+            // Derek (Dec 16 2026): don't hold the build up. It goes in with the planner's title,
+            // flagged for research, with the supplier the builder picked or Activity – TBD.
+            const chosen = supplierId ?? tbdTour
+            const title = item.kind === 'dinner_reservation' ? dinnerTitle(item.title) : item.title
+            push({ ...base, ...(chosen ? { supplierId: chosen } : {}), itineraryTitle: title, needsResearch: true, bookingNote: item.note || undefined }, times)
+            todos.push(
+              `Not in the library — day ${item.day}${city ? `, ${city}` : ''}: “${title}” was added ${supplierId ? 'with the supplier picked at review' : 'as Activity – TBD'}. Add it to the library and confirm the supplier.${item.note ? ` ${item.note}` : ''}`,
+            )
             break
           }
           const title = item.kind === 'dinner_reservation' ? dinnerTitle(item.libraryName ?? item.title) : (item.libraryName ?? item.title)
@@ -116,20 +126,24 @@ export async function buildFromPlan(
             ...times,
           }
           const leg = [item.from, item.to].filter(Boolean).join(' → ')
+          const note = [leg, item.note].filter(Boolean).join(' — ')
+          // The line keeps the start of a long note; the review task keeps all of it.
+          if (note.length > BOOKING_NOTE_MAX) todos.push(`Note — day ${item.day}: ${item.title}: ${note}`)
           push(
             {
               ...base,
-              ...(item.arranged && (fallback ?? tbd) ? { supplierId: (fallback ?? tbd)! } : {}),
+              // The supplier picked or learned (most booked in the city) first, then the company default.
+              ...(item.arranged && (supplierId ?? fallback ?? tbd) ? { supplierId: (supplierId ?? fallback ?? tbd)! } : {}),
               itineraryTitle: item.title,
               needsResearch: item.arranged && item.kind !== 'flight' && item.kind !== 'domestic_flight' ? true : undefined,
-              bookingNote: [leg, item.note].filter(Boolean).join(' — ') || undefined,
+              bookingNote: note || undefined,
             },
             transport,
           )
           if (item.arranged && (item.kind === 'rail' || item.kind === 'ferry') && (!from || !to))
             todos.push(`Schedule needed — day ${item.day}: ${item.title}. Set the ${!from ? 'departure' : 'arrival'} station${leg ? ` (${leg})` : ''} and the time`)
           else if (item.arranged && item.kind !== 'flight' && item.kind !== 'domestic_flight')
-            todos.push(`${fallback ? 'Schedule needed' : 'Supplier confirmation needed'} — day ${item.day}: ${item.title}${leg ? ` (${leg})` : ''}. ${fallback ? 'Set the time' : 'Pick the supplier'}`)
+            todos.push(`${supplierId ?? fallback ? 'Schedule needed' : 'Supplier confirmation needed'} — day ${item.day}: ${item.title}${leg ? ` (${leg})` : ''}. ${supplierId ?? fallback ? 'Set the time' : 'Pick the supplier'}`)
           else if (item.kind === 'flight' || item.kind === 'domestic_flight') todos.push(`Add flight details — day ${item.day}: ${item.title}${leg ? ` (${leg})` : ''}`)
           break
         }

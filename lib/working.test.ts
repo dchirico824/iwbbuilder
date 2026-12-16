@@ -83,3 +83,18 @@ describe('WorkingController', () => {
     expect(working.start('Saving…')).toBe(true)
   })
 })
+
+describe('estimatedProgress (Peter, Dec 16 2026)', () => {
+  it('fills fast, reaches about 85% at the expected time, never 100 before done', async () => {
+    const { estimatedProgress, currentStep } = await import('./working')
+    expect(estimatedProgress(0, 60_000)).toBe(0)
+    expect(estimatedProgress(60_000, 60_000)).toBeGreaterThanOrEqual(80)
+    expect(estimatedProgress(60_000, 60_000)).toBeLessThan(90)
+    expect(estimatedProgress(10 * 60_000, 60_000)).toBe(97)
+    expect(estimatedProgress(1_000, 60_000, true)).toBe(100)
+    expect(currentStep(0, ['a', 'b'])).toBe('a')
+    expect(currentStep(60, ['a', 'b'])).toBe('b')
+    expect(currentStep(100, ['a', 'b'])).toBe('b')
+    expect(currentStep(50, undefined)).toBeNull()
+  })
+})

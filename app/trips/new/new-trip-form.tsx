@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState, useTransition } from 'react'
+import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 
 import { useWorking } from '@/components/working'
@@ -10,14 +10,16 @@ import type { ClientMatch } from '@/lib/salesforce/new-trip'
 import { createTripAction, findClients, readCallsForNewTrip } from './actions'
 import { FathomCallPicker, draftHandoffKey, type FathomCallSummary } from '@/components/fathom-call-picker'
 import { addDays } from '@/lib/build-layout'
+import { EXPECTED_MS } from '@/lib/work-timing'
 import type { CallSourceInfo } from '@/lib/fathom-calls'
 import type { MatchedDraft } from '@/lib/transcript-draft'
 
 const input = 'mt-1 w-full rounded-full border border-iwb-sand px-4 py-1.5 text-sm'
 
 export function NewTripForm({ owners, me, calls }: { owners: Array<{ id: string; name: string }>; me: string; calls: FathomCallSummary[] }) {
-  const t = useStrings().newTrip
-  const tc = useStrings().build.start.call
+  const all = useStrings()
+  const t = all.newTrip
+  const tc = all.build.start.call
   const router = useRouter()
   const working = useWorking()
 
@@ -29,6 +31,9 @@ export function NewTripForm({ owners, me, calls }: { owners: Array<{ id: string;
   const [nameTouched, setNameTouched] = useState(false)
   const [departureDate, setDeparture] = useState('')
   const [returnDate, setReturn] = useState('')
+  // Derek (Dec 16 2026): when the call gives no exact first day, the return follows the departure
+  // by the drafted nights until the builder sets it.
+  const [returnTouched, setReturnTouched] = useState(false)
   const [adults, setAdults] = useState(2)
   const [children, setChildren] = useState(0)
   const [cities, setCities] = useState('')
@@ -38,12 +43,12 @@ export function NewTripForm({ owners, me, calls }: { owners: Array<{ id: string;
   const [selectedCalls, setSelectedCalls] = useState<number[]>([])
   const [callDraft, setCallDraft] = useState<{ draft: MatchedDraft; source: CallSourceInfo } | null>(null)
   const [callError, setCallError] = useState<string | null>(null)
-  const [reading, startReading] = useTransition()
+  const reading = working.busy
 
   function readCalls() {
     setCallError(null)
-    startReading(async () => {
-      const result = await readCallsForNewTrip(selectedCalls)
+    void working.run(all.working.readingCalls, async () => {
+      const result = await readCallsForNewTrip(selectedCalls).catch((thrown) => ({ ok: false as const, error: 'failed' as const, detail: thrown instanceof Error ? thrown.message : String(thrown) }))
       if (!result.ok) {
         setCallError(result.error === 'gone' ? tc.gone : `${tc.failed}${result.detail ? ` (${result.detail})` : ''}`)
         return
@@ -53,14 +58,23 @@ export function NewTripForm({ owners, me, calls }: { owners: Array<{ id: string;
       if (result.missing.length) setCallError(tc.someMissing(result.missing.join(', ')))
       if (result.client) setChosen(result.client)
       else if (result.newClient) setFresh((f) => ({ ...f, ...result.newClient }))
-      if (draft.departureDate) {
-        setDeparture(draft.departureDate)
-        setReturn(addDays(draft.departureDate, draft.plan.reduce((sum, city) => sum + city.nights, 0)))
+      const nights = draft.plan.reduce((sum, city) => sum + city.nights, 0)
+      const start = draft.departureDate ?? departureDate
+      if (draft.departureDate) setDeparture(draft.departureDate)
+      if (start && nights > 0) {
+        setReturn(addDays(start, nights))
+        setReturnTouched(false)
       }
       if (draft.adults !== null) setAdults(Math.max(1, draft.adults))
       if (draft.children !== null) setChildren(draft.children)
       if (draft.plan.length) setCities(draft.plan.map((city) => city.whereToGoName).join(', '))
-    })
+    }, { expectedMs: EXPECTED_MS.readCalls, steps: all.working.steps.read })
+  }
+
+  const callNights = callDraft ? callDraft.draft.plan.reduce((sum, city) => sum + city.nights, 0) : 0
+  function changeDeparture(value: string) {
+    setDeparture(value)
+    if (value && callNights > 0 && !returnTouched) setReturn(addDays(value, callNights))
   }
 
   // Search existing clients as the builder types (after a short pause).
@@ -134,11 +148,9 @@ export function NewTripForm({ owners, me, calls }: { owners: Array<{ id: string;
           onToggle={(id) => setSelectedCalls((current) => (current.includes(id) ? current.filter((x) => x !== id) : [...current, id].slice(-5)))}
           disabled={reading}
         />
-        {calls.length > 0 && (
-          <button type="button" className="iwb-button-secondary mt-3" onClick={readCalls} disabled={reading || selectedCalls.length === 0}>
-            {reading ? tc.reading : t.readCalls(selectedCalls.length)}
-          </button>
-        )}
+        <button type="button" className="iwb-button-secondary mt-3" onClick={readCalls} disabled={reading || selectedCalls.length === 0}>
+          {reading ? tc.reading : t.readCalls(selectedCalls.length)}
+        </button>
         {callDraft && (
           <p className="mt-3 rounded-2xl bg-iwb-canvas px-4 py-3 text-sm">
             <span className="font-semibold text-iwb-green">{t.callsRead}</span> {callDraft.draft.summary}
@@ -214,13 +226,23 @@ export function NewTripForm({ owners, me, calls }: { owners: Array<{ id: string;
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block text-sm">
             <span className="text-xs text-iwb-charcoal/70">{t.departure}</span>
-            <input type="date" required value={departureDate} onChange={(e) => setDeparture(e.target.value)} className={input} />
+            <input type="date" required value={departureDate} onChange={(e) => changeDeparture(e.target.value)} className={input} />
           </label>
           <label className="block text-sm">
             <span className="text-xs text-iwb-charcoal/70">{t.return}</span>
-            <input type="date" required value={returnDate} min={departureDate || undefined} onChange={(e) => setReturn(e.target.value)} className={input} />
+            <input type="date" required value={returnDate} min={departureDate || undefined} onChange={(e) => {
+                setReturn(e.target.value)
+                setReturnTouched(true)
+              }}
+              className={input}
+            />
           </label>
         </div>
+        {callDraft && callNights > 0 && (
+          <p className="-mt-2 rounded-2xl bg-iwb-canvas px-4 py-2 text-xs text-iwb-charcoal">
+            {t.callDates(callDraft.draft.datesAsSaid ?? callDraft.draft.departureDate ?? '', callNights)}
+          </p>
+        )}
         <p className="-mt-2 text-xs text-iwb-charcoal/60">{t.datesHint}</p>
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block text-sm">

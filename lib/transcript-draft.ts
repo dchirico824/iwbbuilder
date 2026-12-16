@@ -397,3 +397,21 @@ function matchFacts(raw: unknown): CallFacts {
     rejected: strings(facts.rejected, 8),
   }
 }
+
+/**
+ * The places mentioned on the call that are on the city list but not on the route, for the
+ * planner's day-trip tours (Derek, Dec 16 2026). Unknown names are left out.
+ */
+export function dayTripPlaces<T extends { id: string; name: string }>(
+  mentioned: readonly string[],
+  cities: readonly T[],
+  routeIds: readonly string[],
+  limit = 8,
+): T[] {
+  const found: T[] = []
+  for (const name of mentioned) {
+    const city = matchCity(name, cities)
+    if (city && !routeIds.includes(city.id) && !found.some((c) => c.id === city.id)) found.push(city)
+  }
+  return found.slice(0, limit)
+}

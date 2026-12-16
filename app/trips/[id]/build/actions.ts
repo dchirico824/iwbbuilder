@@ -51,12 +51,13 @@ import type { NewItemInput, RankedSimilar } from '@/lib/new-library-item'
 import { DuplicateItemError, createLibraryItem, findSimilar } from '@/lib/salesforce/new-library-item'
 import { addCityBundle, buildBlankTrip, createReviewTask, setDepartureIfEmpty } from '@/lib/salesforce/call-draft'
 import { draftFromTranscript } from '@/lib/draft-transcript'
-import { callTodos, draftNote, MAX_TRANSCRIPT_CHARS, type MatchedDraft } from '@/lib/transcript-draft'
+import { callTodos, dayTripPlaces, draftNote, MAX_TRANSCRIPT_CHARS, type MatchedDraft } from '@/lib/transcript-draft'
+import { listCities } from '@/lib/salesforce/library'
 import { markCallsUsed, removeRecordedCall } from '@/lib/call-queue'
 import { callsByIds, callsTranscript, draftFromCalls, type CallSourceInfo } from '@/lib/fathom-calls'
 import { planTrip, type PlannedTrip } from '@/lib/plan-draft'
 import { buildFromPlan } from '@/lib/salesforce/plan-build'
-import { applyAnswers, type PlanAnswers, type TripPlan } from '@/lib/trip-plan'
+import { applyAnswers, type ItemPicks, type PlanAnswers, type TripPlan } from '@/lib/trip-plan'
 import { getEnv } from '@/lib/env'
 
 const SF_ID = /^[a-zA-Z0-9]{15,18}$/
@@ -718,7 +719,13 @@ export type PlanResult =
 /** Plan the confirmed route day by day from the call(s) or pasted notes. Writes nothing. */
 export async function planFromCall(
   tripId: string,
-  input: { source: CallSourceInfo & { text?: string }; route: PlanCity[]; draft: MatchedDraft },
+  input: {
+    source: CallSourceInfo & { text?: string }
+    route: PlanCity[]
+    draft: MatchedDraft
+    /** "Change the plan": the current plan (with the builder's answers applied) and their typed changes. */
+    revise?: { plan: TripPlan; instructions: string } | null
+  },
 ): Promise<PlanResult> {
   const session = await getSession()
   if (!session.can.build || !SF_ID.test(tripId) || !Array.isArray(input?.route) || input.route.length === 0) return { ok: false, error: 'invalid' }
@@ -739,12 +746,18 @@ export async function planFromCall(
       sources = ['Pasted notes or transcript']
     }
     if (!transcript) return { ok: false, error: 'gone' }
-    const trip = await getTripHeader(session.sf, tripId)
+    const [trip, cities] = await Promise.all([getTripHeader(session.sf, tripId), listCities(session.sf)])
+    const route = input.route.filter((c) => SF_ID.test(c.whereToGoId)).map((c) => ({ whereToGoId: c.whereToGoId, name: c.whereToGoName, nights: c.nights }))
     const planned = await planTrip(session.sf, {
       transcript: transcript.slice(0, MAX_TRANSCRIPT_CHARS),
-      route: input.route.filter((c) => SF_ID.test(c.whereToGoId)).map((c) => ({ whereToGoId: c.whereToGoId, name: c.whereToGoName, nights: c.nights })),
+      route,
       departureDate: trip?.departureDate ?? null,
       facts: draftNote(input.draft, {}),
+      revise:
+        input.revise && Array.isArray(input.revise.plan?.days) && String(input.revise.instructions ?? '').trim()
+          ? { plan: input.revise.plan, instructions: String(input.revise.instructions).trim().slice(0, 2000) }
+          : null,
+      dayTrips: dayTripPlaces(Array.isArray(input.draft?.otherPlaces) ? input.draft.otherPlaces.map(String) : [], cities, route.map((c) => c.whereToGoId)),
     })
     if (transcript.length > MAX_TRANSCRIPT_CHARS) missing.push(`the end of the transcript (read ${MAX_TRANSCRIPT_CHARS.toLocaleString()} of ${transcript.length.toLocaleString()} characters)`)
     return { ok: true, planned, sources, missing }
@@ -757,15 +770,20 @@ export async function planFromCall(
 /** "Build this plan": the confirmed plan as lines, the review task, and the calls marked as used. */
 export async function buildPlannedTrip(
   tripId: string,
-  input: { plan: TripPlan; answers: PlanAnswers; route: PlanCity[]; warnings: string[]; call: { draft: MatchedDraft; source: CallSourceInfo } },
+  input: { plan: TripPlan; answers: PlanAnswers; picks?: ItemPicks; route: PlanCity[]; warnings: string[]; call: { draft: MatchedDraft; source: CallSourceInfo } },
 ): Promise<BuildDaysResult> {
   const session = await getSession()
   if (!session.can.build || !SF_ID.test(tripId)) return { ok: false, error: 'invalid' }
   const route = input.route.filter((c) => SF_ID.test(c.whereToGoId)).map((c) => ({ whereToGoId: c.whereToGoId, name: c.whereToGoName }))
-  const plan = applyAnswers(input.plan, input.answers ?? {})
+  const plan = applyAnswers(input.plan, input.answers ?? {}, input.picks ?? {})
   const result = await buildFromPlan(session.sf, tripId, plan, route)
   if (!result.ok) return result
-  const later = input.plan.questions.filter((q) => (input.answers ?? {})[q.id] === undefined || input.answers[q.id] === 'later').map((q) => `Decision left for later: ${q.text}`)
+  const later = input.plan.questions
+    .filter((q) => {
+      const answer = (input.answers ?? {})[q.id]
+      return answer === undefined || answer === 'later' || (typeof answer === 'object' && !answer?.supplierId)
+    })
+    .map((q) => `Decision left for later: ${q.text}`)
   const urls = (input.call.source.urls ?? []).filter((url) => /^https:\/\/([a-z0-9-]+\.)*fathom\.(video|ai)\//.test(url)).slice(0, 5)
   try {
     await createReviewTask(session.sf, {

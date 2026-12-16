@@ -15,6 +15,7 @@ import {
 import type { StartLine } from '@/lib/salesforce/templates'
 import { useStrings } from '@/lib/i18n/client'
 import { useWorking } from '@/components/working'
+import { EXPECTED_MS } from '@/lib/work-timing'
 import { buildBlankDays, buildDays, loadStartTemplate } from './actions'
 import type { MatchedDraft } from '@/lib/transcript-draft'
 import { CallDraftBox, CallFacts, type CallSource, type FathomCallSummary } from './call-draft'
@@ -48,6 +49,8 @@ export function StartPanel({ tripId, departureDate, templates, cities, calls }: 
   const [loading, startLoading] = useTransition()
   // "Draft from a call" (Peter, Dec 12 2026): what the call said, kept to note on the trip after Build days.
   const [callDraft, setCallDraft] = useState<{ draft: MatchedDraft; source: CallSource } | null>(null)
+  // Derek (Dec 16 2026): once the call is read, don't offer the calls and the transcript box again.
+  const [otherCalls, setOtherCalls] = useState(false)
   const working = useWorking()
   const building = working.busy
 
@@ -62,6 +65,7 @@ export function StartPanel({ tripId, departureDate, templates, cities, calls }: 
     startBlank()
     setPlan(draft.plan)
     setCallDraft({ draft, source })
+    setOtherCalls(false)
   }
 
   // Arrived from New trip with calls already read: use that draft once (components/fathom-call-picker.tsx).
@@ -150,7 +154,7 @@ export function StartPanel({ tripId, departureDate, templates, cities, calls }: 
         setError(`${t.failed} (${thrown instanceof Error ? thrown.message : String(thrown)})`)
         router.refresh()
       }
-    })
+    }, { expectedMs: EXPECTED_MS.buildDays, steps: all.working.steps.build.slice(0, 3) })
   }
 
   return (
@@ -187,7 +191,13 @@ export function StartPanel({ tripId, departureDate, templates, cities, calls }: 
       </div>
       {blank && !callDraft && <p className="mt-2 text-xs text-iwb-charcoal/70">{t.blankHint}</p>}
 
-      <CallDraftBox tripId={tripId} calls={calls} onDraft={fromCall} />
+      {callDraft && !otherCalls ? (
+        <button type="button" className="mt-4 text-xs text-iwb-green underline" onClick={() => setOtherCalls(true)}>
+          {t.call.otherCalls}
+        </button>
+      ) : (
+        <CallDraftBox tripId={tripId} calls={calls} onDraft={fromCall} />
+      )}
       {blank && callDraft && <CallFacts tripId={tripId} draft={callDraft.draft} hasDeparture={Boolean(departureDate)} />}
 
       {loading && <p className="mt-4 text-sm text-iwb-charcoal/70">{t.loading}</p>}
@@ -272,17 +282,29 @@ export function StartPanel({ tripId, departureDate, templates, cities, calls }: 
 
           {!departureDate && <p className="mt-3 text-xs text-iwb-charcoal/70">{blank ? t.blankNeedsDeparture : t.noDeparture}</p>}
 
-          <div className="mt-5 flex items-center justify-between gap-4">
-            <span className="text-sm text-iwb-charcoal">{t.summary(lineCount, days)}</span>
+          {blank && callDraft && plan.length > 0 ? (
+            // Derek (Dec 16 2026): from a call, "Build this plan" is the one build button.
             <button
               type="button"
-              className="iwb-button"
+              className="mt-4 text-xs text-iwb-charcoal/70 underline"
               onClick={() => setConfirming(true)}
-              disabled={building || lineCount === 0 || (blank && !departureDate)}
+              disabled={building || lineCount === 0 || !departureDate}
             >
-              {t.buildDays}
+              {t.plan.skipPlan}
             </button>
-          </div>
+          ) : (
+            <div className="mt-5 flex items-center justify-between gap-4">
+              <span className="text-sm text-iwb-charcoal">{t.summary(lineCount, days)}</span>
+              <button
+                type="button"
+                className="iwb-button"
+                onClick={() => setConfirming(true)}
+                disabled={building || lineCount === 0 || (blank && !departureDate)}
+              >
+                {t.buildDays}
+              </button>
+            </div>
+          )}
 
           {confirming && (
             <div className="mt-4 rounded-2xl border border-iwb-apricot bg-white p-4">
