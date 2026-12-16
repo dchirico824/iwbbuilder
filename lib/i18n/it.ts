@@ -714,6 +714,17 @@ export const it: Strings = {
     buildingDays: 'Creazione delle righe del viaggio…',
     dismiss: 'Chiudi',
     saved: 'Salvato',
+    done: 'Fatto',
+    takesAWhile: (seconds: number) => (seconds >= 60 ? `Di solito ci vuole circa ${Math.round(seconds / 60)} minut${seconds >= 90 ? 'i' : 'o'}.` : `Di solito ci vogliono circa ${seconds} secondi.`),
+    readingCalls: 'Lettura della chiamata…',
+    planningDays: 'Pianificazione dei giorni…',
+    changingPlan: 'Modifica del piano…',
+    creatingTrip: 'Creazione del viaggio…',
+    steps: {
+      read: ['Recupero della trascrizione da Fathom', 'Lettura della chiamata', 'Abbinamento delle città alla libreria', 'Compilazione del viaggio'],
+      plan: ['Rilettura della chiamata', 'Caricamento di hotel, tour e ristoranti', 'Pianificazione di ogni giorno', 'Scelta dei fornitori', 'Controllo del piano'],
+      build: ['Scrittura dei giorni', 'Descrizioni di hotel e tour', 'Raccomandazioni per città', 'Creazione del task di revisione'],
+    },
   },  workflow: {
     steps: {
       build: 'Costruzione',

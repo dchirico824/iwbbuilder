@@ -6,6 +6,8 @@ import { useRouter } from 'next/navigation'
 import type { MatchedDraft } from '@/lib/transcript-draft'
 import type { CallSourceInfo } from '@/lib/fathom-calls'
 import { useStrings } from '@/lib/i18n/client'
+import { useWorking } from '@/components/working'
+import { EXPECTED_MS } from '@/lib/work-timing'
 import { FathomCallPicker, type FathomCallSummary } from '@/components/fathom-call-picker'
 import { applyCallDeparture, dismissFathomCall, draftFromFathomCalls, draftFromText } from './actions'
 
@@ -25,8 +27,10 @@ export function CallDraftBox({
   calls: FathomCallSummary[]
   onDraft: (draft: MatchedDraft, source: CallSource) => void
 }) {
-  const t = useStrings().build.start.call
+  const all = useStrings()
+  const t = all.build.start.call
   const router = useRouter()
+  const working = useWorking()
   const [open, setOpen] = useState(false)
   const [text, setText] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -34,26 +38,28 @@ export function CallDraftBox({
   const [selected, setSelected] = useState<number[]>([])
   const [pending, start] = useTransition()
 
+  const failed = (thrown: unknown) => ({ ok: false as const, error: 'failed' as const, detail: thrown instanceof Error ? thrown.message : String(thrown) })
+
   function draftPasted() {
     setError(null)
-    start(async () => {
-      const result = await draftFromText(tripId, text)
+    void working.run(all.working.readingCalls, async () => {
+      const result = await draftFromText(tripId, text).catch(failed)
       if (result.ok) {
         onDraft(result.draft, { title: null, urls: [], recordingIds: [], text })
         setOpen(false)
       } else setError(result.error === 'empty' ? t.tooShort : `${t.failed}${result.detail ? ` (${result.detail})` : ''}`)
-    })
+    }, { expectedMs: EXPECTED_MS.readCalls, steps: all.working.steps.read.slice(1) })
   }
 
   function draftCalls() {
     setError(null)
-    start(async () => {
-      const result = await draftFromFathomCalls(tripId, selected)
+    void working.run(all.working.readingCalls, async () => {
+      const result = await draftFromFathomCalls(tripId, selected).catch(failed)
       if (result.ok) {
         onDraft(result.draft, result.source)
         if (result.missing.length) setError(t.someMissing(result.missing.join(', ')))
       } else setError(result.error === 'gone' ? t.gone : `${t.failed}${result.detail ? ` (${result.detail})` : ''}`)
-    })
+    }, { expectedMs: EXPECTED_MS.readCalls, steps: all.working.steps.read })
   }
 
   function dismiss(recordingId: number) {
@@ -92,7 +98,7 @@ export function CallDraftBox({
             className="w-full rounded-2xl border border-iwb-sand bg-white px-4 py-3 text-sm"
           />
           <div className="mt-2 flex gap-2">
-            <button type="button" className="iwb-button" onClick={draftPasted} disabled={pending || text.trim().length === 0}>
+            <button type="button" className="iwb-button" onClick={draftPasted} disabled={pending || working.busy || text.trim().length === 0}>
               {pending ? t.reading : t.draft}
             </button>
             <button type="button" className="iwb-button-secondary" onClick={() => setOpen(false)} disabled={pending}>
@@ -104,7 +110,7 @@ export function CallDraftBox({
 
       <div className="mt-4">
         <FathomCallPicker calls={shown} selected={selected} onToggle={toggle} onDismiss={dismiss} disabled={pending} tripId={tripId} />
-        <button type="button" className="iwb-button mt-3" onClick={draftCalls} disabled={pending || selected.length === 0}>
+        <button type="button" className="iwb-button mt-3" onClick={draftCalls} disabled={pending || working.busy || selected.length === 0}>
           {pending && selected.length ? t.reading : t.useSelected(selected.length)}
         </button>
       </div>

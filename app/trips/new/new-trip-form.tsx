@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState, useTransition } from 'react'
+import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 
 import { useWorking } from '@/components/working'
@@ -10,14 +10,16 @@ import type { ClientMatch } from '@/lib/salesforce/new-trip'
 import { createTripAction, findClients, readCallsForNewTrip } from './actions'
 import { FathomCallPicker, draftHandoffKey, type FathomCallSummary } from '@/components/fathom-call-picker'
 import { addDays } from '@/lib/build-layout'
+import { EXPECTED_MS } from '@/lib/work-timing'
 import type { CallSourceInfo } from '@/lib/fathom-calls'
 import type { MatchedDraft } from '@/lib/transcript-draft'
 
 const input = 'mt-1 w-full rounded-full border border-iwb-sand px-4 py-1.5 text-sm'
 
 export function NewTripForm({ owners, me, calls }: { owners: Array<{ id: string; name: string }>; me: string; calls: FathomCallSummary[] }) {
-  const t = useStrings().newTrip
-  const tc = useStrings().build.start.call
+  const all = useStrings()
+  const t = all.newTrip
+  const tc = all.build.start.call
   const router = useRouter()
   const working = useWorking()
 
@@ -41,12 +43,12 @@ export function NewTripForm({ owners, me, calls }: { owners: Array<{ id: string;
   const [selectedCalls, setSelectedCalls] = useState<number[]>([])
   const [callDraft, setCallDraft] = useState<{ draft: MatchedDraft; source: CallSourceInfo } | null>(null)
   const [callError, setCallError] = useState<string | null>(null)
-  const [reading, startReading] = useTransition()
+  const reading = working.busy
 
   function readCalls() {
     setCallError(null)
-    startReading(async () => {
-      const result = await readCallsForNewTrip(selectedCalls)
+    void working.run(all.working.readingCalls, async () => {
+      const result = await readCallsForNewTrip(selectedCalls).catch((thrown) => ({ ok: false as const, error: 'failed' as const, detail: thrown instanceof Error ? thrown.message : String(thrown) }))
       if (!result.ok) {
         setCallError(result.error === 'gone' ? tc.gone : `${tc.failed}${result.detail ? ` (${result.detail})` : ''}`)
         return
@@ -66,7 +68,7 @@ export function NewTripForm({ owners, me, calls }: { owners: Array<{ id: string;
       if (draft.adults !== null) setAdults(Math.max(1, draft.adults))
       if (draft.children !== null) setChildren(draft.children)
       if (draft.plan.length) setCities(draft.plan.map((city) => city.whereToGoName).join(', '))
-    })
+    }, { expectedMs: EXPECTED_MS.readCalls, steps: all.working.steps.read })
   }
 
   const callNights = callDraft ? callDraft.draft.plan.reduce((sum, city) => sum + city.nights, 0) : 0

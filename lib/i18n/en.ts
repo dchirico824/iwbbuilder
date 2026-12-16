@@ -709,6 +709,17 @@ export const en = {
     updatingStage: 'Updating stage…',
     buildingDays: 'Creating the trip’s lines…',
     dismiss: 'Dismiss',
+    done: 'Done',
+    takesAWhile: (seconds: number) => (seconds >= 60 ? `This usually takes about ${Math.round(seconds / 60)} minute${seconds >= 90 ? 's' : ''}.` : `This usually takes about ${seconds} seconds.`),
+    readingCalls: 'Reading the call…',
+    planningDays: 'Planning the days…',
+    changingPlan: 'Changing the plan…',
+    creatingTrip: 'Creating the trip…',
+    steps: {
+      read: ['Getting the transcript from Fathom', 'Reading the call', 'Matching cities to the library', 'Filling in the trip'],
+      plan: ['Reading the call again', 'Loading hotels, tours and restaurants', 'Planning each day', 'Picking suppliers', 'Checking the plan'],
+      build: ['Writing the days', 'Adding hotel and tour descriptions', 'Adding city recommendations', 'Creating the review task'],
+    },
     saved: 'Saved',
   },  workflow: {
     steps: {

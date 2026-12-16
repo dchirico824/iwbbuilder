@@ -15,6 +15,7 @@ import {
 import type { StartLine } from '@/lib/salesforce/templates'
 import { useStrings } from '@/lib/i18n/client'
 import { useWorking } from '@/components/working'
+import { EXPECTED_MS } from '@/lib/work-timing'
 import { buildBlankDays, buildDays, loadStartTemplate } from './actions'
 import type { MatchedDraft } from '@/lib/transcript-draft'
 import { CallDraftBox, CallFacts, type CallSource, type FathomCallSummary } from './call-draft'
@@ -153,7 +154,7 @@ export function StartPanel({ tripId, departureDate, templates, cities, calls }: 
         setError(`${t.failed} (${thrown instanceof Error ? thrown.message : String(thrown)})`)
         router.refresh()
       }
-    })
+    }, { expectedMs: EXPECTED_MS.buildDays, steps: all.working.steps.build.slice(0, 3) })
   }
 
   return (

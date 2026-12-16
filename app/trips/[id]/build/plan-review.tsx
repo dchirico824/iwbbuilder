@@ -12,6 +12,7 @@ import type { MatchedDraft } from '@/lib/transcript-draft'
 import { addDays } from '@/lib/build-layout'
 import { useStrings } from '@/lib/i18n/client'
 import { useWorking } from '@/components/working'
+import { EXPECTED_MS } from '@/lib/work-timing'
 import { buildPlannedTrip, planFromCall, suppliersFor } from './actions'
 
 /**
@@ -40,12 +41,12 @@ export function PlanReview({
   const [changes, setChanges] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [buildError, setBuildError] = useState<string | null>(null)
-  const [planning, start] = useTransition()
+  const planning = working.busy
 
   /** Plan the days, or with `revise` plan again with the builder's typed changes ("Change the plan"). */
   function plan(revise = false) {
     setError(null)
-    start(async () => {
+    void working.run(revise ? all.working.changingPlan : all.working.planningDays, async () => {
       try {
         const current = revise && planned ? applyAnswers(planned.result.plan, answers, picks) : null
         const result = await planFromCall(tripId, {
@@ -64,7 +65,7 @@ export function PlanReview({
       } catch (thrown) {
         setError(`${t.failed} (${thrown instanceof Error ? thrown.message : String(thrown)})`)
       }
-    })
+    }, { expectedMs: EXPECTED_MS.planDays, steps: all.working.steps.plan })
   }
 
   function build() {
@@ -102,7 +103,7 @@ export function PlanReview({
       }
       setBuildError(message)
       working.toast(message, 'error')
-    })
+    }, { expectedMs: EXPECTED_MS.buildPlan, steps: all.working.steps.build })
   }
 
   const p = planned?.result
