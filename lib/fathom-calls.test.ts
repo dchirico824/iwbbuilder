@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { KVLike } from './env'
-import { callsForTrip, markCallsUsed, recordCall, usedCalls, type RecordedCall } from './call-queue'
+import { callsForTrip, callSummary, ownCalls, searchCalls, markCallsUsed, recordCall, usedCalls, type RecordedCall } from './call-queue'
 
 const seen: string[] = []
 vi.mock('./draft-transcript', () => ({
@@ -66,5 +66,30 @@ describe('draftFromCalls', () => {
     const result = await draftFromCalls({} as never, [call(1, '2026-12-05'), call(9, '2026-12-06', { title: 'Lost call' })], { kv, apiKey: '' })
     expect(result?.missing).toEqual(['Lost call'])
     expect(await draftFromCalls({} as never, [call(9, '2026-12-06')], { kv, apiKey: '' })).toBeNull()
+  })
+})
+
+describe('finding calls (Derek, Dec 16 2026)', () => {
+  const call = (recordingId: number, title: string, names: string[], emails: string[], recordedBy = 'derek@x'): RecordedCall => ({
+    recordingId, title, date: '2026-12-08', url: null, recordedBy, recordedByName: null, clientEmails: emails, clientNames: names, receivedAt: '2026-12-08T00:00:00Z',
+  })
+  const calls = [
+    call(1, 'Italy With Bella Consultation: Terry W Milam', ['Terry Milam'], ['ttmilam90@gmail.com']),
+    call(2, 'Derek / Mike Tutalo: client form', ['Michael Tutalo'], ['mike@dev.com']),
+    call(3, 'Italy With Bella Consultation: Mark Cole', ['Mark Cole'], ['markcole80@gmail.com'], 'bella@x'),
+  ]
+
+  it('matches every word in the title, names or emails', () => {
+    expect(searchCalls(calls, 'milam').map((c) => c.recordingId)).toEqual([1])
+    expect(searchCalls(calls, 'consultation cole').map((c) => c.recordingId)).toEqual([3])
+    expect(searchCalls(calls, 'markcole80').map((c) => c.recordingId)).toEqual([3])
+    expect(searchCalls(calls, 'x')).toEqual([])
+  })
+
+  it('lists only my calls and this client’s without a search', () => {
+    const shown = callsForTrip(calls, { id: null, clientEmail: 'markcole80@gmail.com' }, 'derek@x')
+    expect(ownCalls(shown).map((c) => c.recordingId)).toEqual([3, 1, 2])
+    expect(ownCalls(callsForTrip(calls, { id: null, clientEmail: null }, 'bella@x')).map((c) => c.recordingId)).toEqual([3])
+    expect(callSummary(calls[0], 'DEREK@x')).toMatchObject({ mine: true, forThisTrip: false, who: 'Terry Milam' })
   })
 })

@@ -51,7 +51,8 @@ import type { NewItemInput, RankedSimilar } from '@/lib/new-library-item'
 import { DuplicateItemError, createLibraryItem, findSimilar } from '@/lib/salesforce/new-library-item'
 import { addCityBundle, buildBlankTrip, createReviewTask, setDepartureIfEmpty } from '@/lib/salesforce/call-draft'
 import { draftFromTranscript } from '@/lib/draft-transcript'
-import { callTodos, draftNote, MAX_TRANSCRIPT_CHARS, type MatchedDraft } from '@/lib/transcript-draft'
+import { callTodos, dayTripPlaces, draftNote, MAX_TRANSCRIPT_CHARS, type MatchedDraft } from '@/lib/transcript-draft'
+import { listCities } from '@/lib/salesforce/library'
 import { markCallsUsed, removeRecordedCall } from '@/lib/call-queue'
 import { callsByIds, callsTranscript, draftFromCalls, type CallSourceInfo } from '@/lib/fathom-calls'
 import { planTrip, type PlannedTrip } from '@/lib/plan-draft'
@@ -739,12 +740,14 @@ export async function planFromCall(
       sources = ['Pasted notes or transcript']
     }
     if (!transcript) return { ok: false, error: 'gone' }
-    const trip = await getTripHeader(session.sf, tripId)
+    const [trip, cities] = await Promise.all([getTripHeader(session.sf, tripId), listCities(session.sf)])
+    const route = input.route.filter((c) => SF_ID.test(c.whereToGoId)).map((c) => ({ whereToGoId: c.whereToGoId, name: c.whereToGoName, nights: c.nights }))
     const planned = await planTrip(session.sf, {
       transcript: transcript.slice(0, MAX_TRANSCRIPT_CHARS),
-      route: input.route.filter((c) => SF_ID.test(c.whereToGoId)).map((c) => ({ whereToGoId: c.whereToGoId, name: c.whereToGoName, nights: c.nights })),
+      route,
       departureDate: trip?.departureDate ?? null,
       facts: draftNote(input.draft, {}),
+      dayTrips: dayTripPlaces(Array.isArray(input.draft?.otherPlaces) ? input.draft.otherPlaces.map(String) : [], cities, route.map((c) => c.whereToGoId)),
     })
     if (transcript.length > MAX_TRANSCRIPT_CHARS) missing.push(`the end of the transcript (read ${MAX_TRANSCRIPT_CHARS.toLocaleString()} of ${transcript.length.toLocaleString()} characters)`)
     return { ok: true, planned, sources, missing }

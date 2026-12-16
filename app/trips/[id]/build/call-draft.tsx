@@ -103,13 +103,10 @@ export function CallDraftBox({
       )}
 
       <div className="mt-4">
-        <h4 className="text-xs font-semibold uppercase tracking-wide text-iwb-charcoal/70">{t.reviewTitle}</h4>
-        <FathomCallPicker calls={shown} selected={selected} onToggle={toggle} onDismiss={dismiss} disabled={pending} />
-        {shown.length > 0 && (
-          <button type="button" className="iwb-button mt-3" onClick={draftCalls} disabled={pending || selected.length === 0}>
-            {pending && selected.length ? t.reading : t.useSelected(selected.length)}
-          </button>
-        )}
+        <FathomCallPicker calls={shown} selected={selected} onToggle={toggle} onDismiss={dismiss} disabled={pending} tripId={tripId} />
+        <button type="button" className="iwb-button mt-3" onClick={draftCalls} disabled={pending || selected.length === 0}>
+          {pending && selected.length ? t.reading : t.useSelected(selected.length)}
+        </button>
       </div>
 
       {error && <p className="mt-3 text-sm text-red-700">{error}</p>}

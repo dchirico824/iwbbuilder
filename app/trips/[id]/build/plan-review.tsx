@@ -1,12 +1,12 @@
 'use client'
 
-import { useState, useTransition } from 'react'
+import { useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 
 import type { PlanCity } from '@/lib/build-layout'
 import type { CallSourceInfo } from '@/lib/fathom-calls'
 import type { PlannedTrip } from '@/lib/plan-draft'
-import type { PlanAnswers } from '@/lib/trip-plan'
+import { applyAnswers, defaultAnswers, planWarnings, type PlanAnswers } from '@/lib/trip-plan'
 import type { MatchedDraft } from '@/lib/transcript-draft'
 import { addDays } from '@/lib/build-layout'
 import { useStrings } from '@/lib/i18n/client'
@@ -43,7 +43,8 @@ export function PlanReview({
       const result = await planFromCall(tripId, { source: call.source, route, draft: call.draft })
       if (result.ok) {
         setPlanned({ result: result.planned, sources: result.sources, missing: result.missing })
-        setAnswers({})
+        // The planner's pick is the first option: start with it chosen (Derek, Dec 16 2026).
+        setAnswers(defaultAnswers(result.planned.plan))
       } else setError(result.error === 'gone' ? t.noSource : `${t.failed}${result.detail ? ` (${result.detail})` : ''}`)
     })
   }
@@ -56,7 +57,7 @@ export function PlanReview({
         plan: planned.result.plan,
         answers,
         route,
-        warnings: planned.result.warnings,
+        warnings,
         call: { draft: call.draft, source: { title: call.source.title, urls: call.source.urls, recordingIds: call.source.recordingIds } },
       })
       if (result.ok) router.refresh()
@@ -65,6 +66,11 @@ export function PlanReview({
   }
 
   const p = planned?.result
+  // The completion check follows the answers, so a chosen hotel is no longer "no hotel chosen".
+  const warnings = useMemo(
+    () => (p ? planWarnings(applyAnswers(p.plan, answers), route.map((c) => ({ name: c.whereToGoName, nights: c.nights }))) : []),
+    [p, answers, route],
+  )
   const open = p ? p.plan.questions.filter((q) => answers[q.id] === undefined).length : 0
 
   return (
@@ -83,11 +89,11 @@ export function PlanReview({
             {planned.missing.length > 0 && <span className="text-red-700"> {t.missing(planned.missing.join('; '))}</span>}
           </p>
 
-          {p.warnings.length > 0 && (
+          {warnings.length > 0 && (
             <div className="rounded-2xl border border-iwb-apricot bg-iwb-canvas p-3">
               <h4 className="text-xs font-semibold uppercase tracking-wide text-iwb-charcoal/70">{t.checkTitle}</h4>
               <ul className="mt-1 list-disc pl-5">
-                {p.warnings.map((w) => (
+                {warnings.map((w) => (
                   <li key={w}>{w}</li>
                 ))}
               </ul>
@@ -97,6 +103,7 @@ export function PlanReview({
           {p.plan.questions.length > 0 && (
             <div>
               <h4 className="text-xs font-semibold uppercase tracking-wide text-iwb-charcoal/70">{t.questionsTitle}</h4>
+              <p className="mt-1 text-xs text-iwb-charcoal/70">{t.pickedHint}</p>
               <ol className="mt-2 space-y-3">
                 {p.plan.questions.map((q) => (
                   <li key={q.id} className="rounded-2xl border border-iwb-sand p-3">

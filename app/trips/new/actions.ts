@@ -4,7 +4,9 @@ import { getSession } from '@/lib/auth/session'
 import { checkNewTrip, type NewTripInput } from '@/lib/new-trip'
 import { createTrip, searchClients, type ClientMatch } from '@/lib/salesforce/new-trip'
 import { getEnv } from '@/lib/env'
-import { callsByIds, draftFromCalls, type CallSourceInfo } from '@/lib/fathom-calls'
+import { callsByIds, draftFromCalls, recentCalls, SEARCH_DAYS, type CallSourceInfo } from '@/lib/fathom-calls'
+import { callSummary, searchCalls, usedCalls } from '@/lib/call-queue'
+import type { FathomCallSummary } from '@/components/fathom-call-picker'
 import type { MatchedDraft } from '@/lib/transcript-draft'
 
 export async function findClients(text: string): Promise<ClientMatch[]> {
@@ -77,4 +79,24 @@ export async function readCallsForNewTrip(recordingIds: number[]): Promise<Calls
     console.error('readCallsForNewTrip failed', error)
     return { ok: false, error: 'failed', detail: error instanceof Error ? error.message : String(error) }
   }
+}
+
+/**
+ * "Find a call" (Derek, Dec 16 2026): search the team's Fathom calls by client name, email or
+ * title, instead of listing everyone's meetings. Calls already built on another trip are left out.
+ */
+export async function findCalls(query: string, tripId: string | null = null): Promise<FathomCallSummary[]> {
+  const session = await getSession()
+  const text = String(query ?? '').trim().slice(0, 80)
+  if (!session.can.build || text.length < 2) return []
+  const env = getEnv()
+  const [calls, used] = await Promise.all([
+    recentCalls({ kv: env.SF_TOKENS, apiKey: env.FATHOM_API_KEY, companyDomain: env.ALLOWED_EMAIL_DOMAIN }, Date.now(), SEARCH_DAYS),
+    usedCalls(env.SF_TOKENS),
+  ])
+  const open = calls.filter((call) => {
+    const on = used[String(call.recordingId)] ?? call.usedOnTripId
+    return !on || on === tripId
+  })
+  return searchCalls(open, text).map((call) => callSummary(call, session.salesforceUsername))
 }

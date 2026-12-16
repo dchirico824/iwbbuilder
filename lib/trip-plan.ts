@@ -44,6 +44,8 @@ export interface LibraryRef {
   city: string
   /** Experiences and restaurants: the activity's own supplier. */
   supplierId: string | null
+  /** A place mentioned on the call that is not on the route: its tours, for day trips. */
+  dayTrip?: boolean
   detail?: string | null
 }
 
@@ -172,7 +174,7 @@ export function libraryText(refs: readonly LibraryRef[]): string {
   const cities = [...new Set(refs.map((r) => r.city))]
   const label = { hotel: 'Hotels', experience: 'Experiences and tours', restaurant: 'Restaurants (dinner)' } as const
   for (const city of cities) {
-    out.push(`## ${city}`)
+    out.push(refs.some((r) => r.city === city && r.dayTrip) ? `## ${city} (day trips from the route)` : `## ${city}`)
     for (const kind of ['hotel', 'experience', 'restaurant'] as const) {
       const items = refs.filter((r) => r.city === city && r.kind === kind)
       if (items.length === 0) continue
@@ -213,7 +215,9 @@ export function planSystemPrompt(input: {
     '- Every change of place has the full chain: check-out, transfer to the station or port when needed, the train/ferry/car with real endpoints (e.g. Roma Termini → Napoli Centrale, then a private transfer to Sorrento), and hotel arrival. Put a stop on the way (e.g. Pompeii between Naples and Sorrento) on that travel day.',
     '- Usually one main experience a day. Add lunch_options when lunch is not included in an experience, a dinner_reservation on the first night in each city (company defaults: Rome Evo Hosteria, Florence Vini e Vecchi Sapori, Cortona Osteria del Teatro, Sorrento Casa Tua) unless dinner is included, walk_in_dinner on other evenings, and city_info / aperitivo / free_time for useful independent time. Never two dinners or two main outings competing on one day.',
     '- Use library items by their code in ref. Match by meaning, not spelling: transcripts mishear names ("Forty 14" is Horti 14 Borgo; "Michaela\'s home dinner" is a Michela dinner). Experiences keep their own supplier: never move a different supplier onto them.',
-    '- When you are not sure which library item fits (a hotel not chosen, two possible tours, a supplier to confirm), add a question with 2–4 library options (their codes in ref) and put its id in the item\'s questionId. Use ref null for an item only when nothing in the library fits; say so in its note.',
+    '- Always choose: every hotel, tour and dinner reservation gets the library item that best fits what the client asked for (style, budget, location, who is travelling) in ref, even when nothing was named on the call. The builder expects a hotel picked in every city, not a blank.',
+    '- When other library items are close (another hotel that fits, two possible tours, a supplier to confirm), also add a question whose FIRST option is your pick (the same code as the item\'s ref), then 1–3 library alternatives, and put its id in the item\'s questionId. Use ref null only when nothing in the library fits; say so in its note.',
+    '- Tours can come from the library of a day-trip place (listed under "day trips"): use them on the day the client visits that place from their base.',
     '- arranged: false for what the client does independently (their own flights if they book them, free time).',
     '- startTime/endTime "HH:mm" only when the call or the library gives a time; otherwise null.',
     '- deferred: every requirement heard on the call that the plan does not place, and why. Nothing heard on the call may disappear silently.',
@@ -312,6 +316,16 @@ export function parsePlan(raw: unknown, refs: readonly LibraryRef[], cityNames: 
 
 /** The builder's answers: question id → option index, or "later". */
 export type PlanAnswers = Record<string, number | 'later'>
+
+/**
+ * The answers to start with (Derek, Dec 16 2026): the planner's own pick, its first option, for
+ * every question that has a library option first; the builder changes what they disagree with.
+ */
+export function defaultAnswers(plan: TripPlan): PlanAnswers {
+  const answers: PlanAnswers = {}
+  for (const q of plan.questions) if (q.options[0]?.libraryId) answers[q.id] = 0
+  return answers
+}
 
 /** Fill in the items the answered questions decide. "Decide later" leaves the item as it is. */
 export function applyAnswers(plan: TripPlan, answers: PlanAnswers): TripPlan {

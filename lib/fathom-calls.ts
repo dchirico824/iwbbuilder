@@ -44,17 +44,21 @@ export function meetingToCall(meeting: FathomMeeting, companyDomain: string, rec
   }
 }
 
+/** How far back "Find a call" looks in Fathom. */
+export const SEARCH_DAYS = 90
+
 /** The webhook's calls plus Fathom's recent ones, newest first, one entry per recording. */
 export async function recentCalls(
   env: { kv: KVLike | undefined; apiKey: string; companyDomain: string },
   now = Date.now(),
+  days = 30,
 ): Promise<RecordedCall[]> {
   const recorded = await listRecordedCalls(env.kv, now)
   let fromApi: RecordedCall[] = []
   if (env.apiKey) {
     try {
-      const createdAfter = new Date(now - 30 * 24 * 60 * 60 * 1000).toISOString()
-      fromApi = (await listRecentMeetings(env.apiKey, { createdAfter }))
+      const createdAfter = new Date(now - days * 24 * 60 * 60 * 1000).toISOString()
+      fromApi = (await listRecentMeetings(env.apiKey, { createdAfter, pages: days > 30 ? 6 : 3 }))
         .map((meeting) => meetingToCall(meeting, env.companyDomain, meeting.created_at ?? new Date(now).toISOString()))
         .filter((call): call is RecordedCall => call !== null)
     } catch (error) {
@@ -118,5 +122,6 @@ export async function callsByIds(
 ): Promise<RecordedCall[]> {
   const wanted = new Set(ids.filter((id) => Number.isInteger(id)).slice(0, 5))
   if (wanted.size === 0) return []
-  return (await recentCalls(env)).filter((call) => wanted.has(call.recordingId))
+  // Searched calls can be up to SEARCH_DAYS old.
+  return (await recentCalls(env, Date.now(), SEARCH_DAYS)).filter((call) => wanted.has(call.recordingId))
 }

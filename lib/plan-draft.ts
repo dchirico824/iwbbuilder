@@ -7,7 +7,7 @@ import { claudeJson } from './ai/claude'
 import { getEnv } from './env'
 import { loadBuildStandard } from './salesforce/build-standard'
 import type { SalesforceClient } from './salesforce/client'
-import { loadPlanLibrary } from './salesforce/plan-library'
+import { loadDayTripLibrary, loadPlanLibrary } from './salesforce/plan-library'
 import { libraryText, parsePlan, PLAN_SCHEMA, planSystemPrompt, planUserMessage, planWarnings, type TripPlan } from './trip-plan'
 
 export interface PlannedTrip {
@@ -25,12 +25,15 @@ export async function planTrip(
     route: ReadonlyArray<{ whereToGoId: string; name: string; nights: number }>
     departureDate: string | null
     facts: string
+    /** Places mentioned on the call that are not on the route: their tours are offered for day trips. */
+    dayTrips?: ReadonlyArray<{ id: string; name: string }>
   },
 ): Promise<PlannedTrip> {
-  const [refs, standard] = await Promise.all([
+  const [routeRefs, standard] = await Promise.all([
     loadPlanLibrary(client, input.route.map((c) => ({ id: c.whereToGoId, name: c.name }))),
     loadBuildStandard(client),
   ])
+  const refs = [...routeRefs, ...(input.dayTrips?.length ? await loadDayTripLibrary(client, input.dayTrips, routeRefs) : [])]
   const raw = await claudeJson({
     apiKey: getEnv().ANTHROPIC_API_KEY,
     system: planSystemPrompt({ standard, library: libraryText(refs) }),

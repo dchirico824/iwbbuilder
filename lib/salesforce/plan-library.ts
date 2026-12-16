@@ -36,6 +36,33 @@ export async function loadPlanLibrary(client: SalesforceClient, cities: Readonly
   return refs
 }
 
+/** Day-trip places get their tours only, fewer of them: the hotels and dinners come from the route. */
+const DAY_TRIP_CAP = 60
+export const MAX_DAY_TRIPS = 8
+
+/**
+ * Tours of the places mentioned on the call that are not on the route (Derek, Dec 16 2026: Ravello,
+ * Positano, Capri, Umbria… tours were "not in the library" because only the overnight cities were
+ * offered). Codes carry on from the route's (E…).
+ */
+export async function loadDayTripLibrary(
+  client: SalesforceClient,
+  places: ReadonlyArray<{ id: string; name: string }>,
+  after: readonly LibraryRef[],
+): Promise<LibraryRef[]> {
+  const taken = new Set(after.map((r) => r.cityId))
+  const unique = places.filter((p, i) => !taken.has(p.id) && places.findIndex((q) => q.id === p.id) === i).slice(0, MAX_DAY_TRIPS)
+  const loaded = await Promise.all(unique.map(async (city) => ({ city, experiences: await loadLibrary(client, city.id, 'tour') })))
+  const seenIds = new Set(after.map((r) => r.id))
+  let n = after.filter((r) => r.ref.startsWith('E')).length
+  const refs: LibraryRef[] = []
+  for (const { city, experiences } of loaded) {
+    for (const e of experiences.filter((p) => !archived(p.name) && !seenIds.has(p.id)).slice(0, DAY_TRIP_CAP))
+      refs.push({ ref: `E${++n}`, id: e.id, name: e.name, kind: 'experience', cityId: city.id, city: city.name, supplierId: e.supplierId, detail: e.iwbPick ? 'IWB pick' : null, dayTrip: true })
+  }
+  return refs
+}
+
 /** Stations and airports by the names the plan uses ("Roma Termini", "FCO"). Unknown names are left out. */
 export async function resolveStations(client: SalesforceClient, names: readonly string[]): Promise<Map<string, string>> {
   const wanted = [...new Set(names.map((n) => n.trim()).filter((n) => n.length >= 3))].slice(0, 30)

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { applyAnswers, libraryText, parsePlan, planWarnings, type LibraryRef } from './trip-plan'
+import { applyAnswers, defaultAnswers, libraryText, parsePlan, planWarnings, type LibraryRef } from './trip-plan'
 
 const refs: LibraryRef[] = [
   { ref: 'H1', id: 'a23000000000H14AAA', name: 'Horti 14 Borgo', kind: 'hotel', cityId: 'R', city: 'Rome', supplierId: 'a23000000000H14AAA' },
@@ -64,5 +64,19 @@ describe('trip plan', () => {
     ])
     const gappy = parsePlan({ ...raw, days: raw.days.filter((d) => d.day !== 3) }, refs, ['Rome'])
     expect(planWarnings(gappy, [{ name: 'Rome', nights: 2 }])).toContain('Day 3 has nothing on it.')
+  })
+
+  it('starts with the planner’s pick chosen, and the check follows the answers (Derek, Dec 16 2026)', () => {
+    const plan = parsePlan(raw, refs, ['Rome'])
+    expect(defaultAnswers(plan)).toEqual({ q1: 0 })
+    const noHotel = { ...plan, days: plan.days.map((d) => ({ ...d, items: d.items.map((i) => (i.kind === 'hotel' ? { ...i, libraryId: null } : i)) })) }
+    const route = [{ name: 'Rome', nights: 2 }]
+    expect(planWarnings(noHotel, route)).toContain('Day 2: no hotel chosen in Rome.')
+    expect(planWarnings(applyAnswers(noHotel, defaultAnswers(plan)), route)).not.toContain('Day 2: no hotel chosen in Rome.')
+  })
+
+  it('marks day-trip places in the library', () => {
+    const tour: LibraryRef = { ref: 'E2', id: 'a02000000000RAVAAA', name: 'Ravello Ape Tour', kind: 'experience', cityId: 'V', city: 'Ravello', supplierId: null, dayTrip: true }
+    expect(libraryText([tour])).toBe('## Ravello (day trips from the route)\nExperiences and tours:\nE2 Ravello Ape Tour')
   })
 })
