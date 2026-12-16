@@ -9,7 +9,7 @@ import { useStrings } from '@/lib/i18n/client'
 import { FathomCallPicker, type FathomCallSummary } from '@/components/fathom-call-picker'
 import { applyCallDeparture, dismissFathomCall, draftFromFathomCalls, draftFromText } from './actions'
 
-export type CallSource = CallSourceInfo
+export type CallSource = CallSourceInfo & { text?: string }
 export type { FathomCallSummary }
 
 /**
@@ -39,7 +39,7 @@ export function CallDraftBox({
     start(async () => {
       const result = await draftFromText(tripId, text)
       if (result.ok) {
-        onDraft(result.draft, { title: null, urls: [], recordingIds: [] })
+        onDraft(result.draft, { title: null, urls: [], recordingIds: [], text })
         setOpen(false)
       } else setError(result.error === 'empty' ? t.tooShort : `${t.failed}${result.detail ? ` (${result.detail})` : ''}`)
     })

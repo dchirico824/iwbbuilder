@@ -53,7 +53,10 @@ import { addCityBundle, buildBlankTrip, createReviewTask, setDepartureIfEmpty } 
 import { draftFromTranscript } from '@/lib/draft-transcript'
 import { callTodos, draftNote, MAX_TRANSCRIPT_CHARS, type MatchedDraft } from '@/lib/transcript-draft'
 import { markCallsUsed, removeRecordedCall } from '@/lib/call-queue'
-import { callsByIds, draftFromCalls, type CallSourceInfo } from '@/lib/fathom-calls'
+import { callsByIds, callsTranscript, draftFromCalls, type CallSourceInfo } from '@/lib/fathom-calls'
+import { planTrip, type PlannedTrip } from '@/lib/plan-draft'
+import { buildFromPlan } from '@/lib/salesforce/plan-build'
+import { applyAnswers, type PlanAnswers, type TripPlan } from '@/lib/trip-plan'
 import { getEnv } from '@/lib/env'
 
 const SF_ID = /^[a-zA-Z0-9]{15,18}$/
@@ -701,4 +704,81 @@ export async function applyCallDeparture(tripId: string, date: string): Promise<
   const done = await setDepartureIfEmpty(session.sf, tripId, date)
   if (done) revalidatePath(`/trips/${tripId}`, 'layout')
   return done
+}
+
+// ---------------------------------------------------------------------------------------
+// "Review the plan" (Peter, Dec 16 2026, from Derek's audit): plan every day with the library,
+// answer the questions, then build. Nothing is written until "Build this plan".
+// ---------------------------------------------------------------------------------------
+
+export type PlanResult =
+  | { ok: true; planned: PlannedTrip; sources: string[]; missing: string[] }
+  | { ok: false; error: 'invalid' | 'gone' | 'failed'; detail?: string }
+
+/** Plan the confirmed route day by day from the call(s) or pasted notes. Writes nothing. */
+export async function planFromCall(
+  tripId: string,
+  input: { source: CallSourceInfo & { text?: string }; route: PlanCity[]; draft: MatchedDraft },
+): Promise<PlanResult> {
+  const session = await getSession()
+  if (!session.can.build || !SF_ID.test(tripId) || !Array.isArray(input?.route) || input.route.length === 0) return { ok: false, error: 'invalid' }
+  const env = getEnv()
+  const keys = { kv: env.SF_TOKENS, apiKey: env.FATHOM_API_KEY, companyDomain: env.ALLOWED_EMAIL_DOMAIN }
+  try {
+    let transcript = ''
+    let sources: string[] = []
+    let missing: string[] = []
+    const ids = (input.source.recordingIds ?? []).filter((id) => Number.isInteger(id)).slice(0, 5)
+    if (ids.length > 0) {
+      const read = await callsTranscript(await callsByIds(ids, keys), keys)
+      transcript = read.text
+      sources = read.used.map((call) => `${call.title}${call.date ? ` (${call.date})` : ''}`)
+      missing = read.missing
+    } else if (typeof input.source.text === 'string' && input.source.text.trim().length >= 40) {
+      transcript = input.source.text.slice(0, MAX_TRANSCRIPT_CHARS)
+      sources = ['Pasted notes or transcript']
+    }
+    if (!transcript) return { ok: false, error: 'gone' }
+    const trip = await getTripHeader(session.sf, tripId)
+    const planned = await planTrip(session.sf, {
+      transcript: transcript.slice(0, MAX_TRANSCRIPT_CHARS),
+      route: input.route.filter((c) => SF_ID.test(c.whereToGoId)).map((c) => ({ whereToGoId: c.whereToGoId, name: c.whereToGoName, nights: c.nights })),
+      departureDate: trip?.departureDate ?? null,
+      facts: draftNote(input.draft, {}),
+    })
+    if (transcript.length > MAX_TRANSCRIPT_CHARS) missing.push(`the end of the transcript (read ${MAX_TRANSCRIPT_CHARS.toLocaleString()} of ${transcript.length.toLocaleString()} characters)`)
+    return { ok: true, planned, sources, missing }
+  } catch (error) {
+    console.error('planFromCall failed', error)
+    return { ok: false, error: 'failed', detail: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+/** "Build this plan": the confirmed plan as lines, the review task, and the calls marked as used. */
+export async function buildPlannedTrip(
+  tripId: string,
+  input: { plan: TripPlan; answers: PlanAnswers; route: PlanCity[]; warnings: string[]; call: { draft: MatchedDraft; source: CallSourceInfo } },
+): Promise<BuildDaysResult> {
+  const session = await getSession()
+  if (!session.can.build || !SF_ID.test(tripId)) return { ok: false, error: 'invalid' }
+  const route = input.route.filter((c) => SF_ID.test(c.whereToGoId)).map((c) => ({ whereToGoId: c.whereToGoId, name: c.whereToGoName }))
+  const plan = applyAnswers(input.plan, input.answers ?? {})
+  const result = await buildFromPlan(session.sf, tripId, plan, route)
+  if (!result.ok) return result
+  const later = input.plan.questions.filter((q) => (input.answers ?? {})[q.id] === undefined || input.answers[q.id] === 'later').map((q) => `Decision left for later: ${q.text}`)
+  const urls = (input.call.source.urls ?? []).filter((url) => /^https:\/\/([a-z0-9-]+\.)*fathom\.(video|ai)\//.test(url)).slice(0, 5)
+  try {
+    await createReviewTask(session.sf, {
+      tripId,
+      ownerId: session.salesforceUserId,
+      title: input.call.source.title?.slice(0, 200) || 'call notes',
+      note: draftNote(input.call.draft, { title: input.call.source.title, urls }),
+      todos: [...later, ...result.todos, ...(input.warnings ?? []).map((w) => `Check: ${w}`).slice(0, 15), ...callTodos(input.call.draft, true)],
+    })
+  } catch (error) {
+    console.error('call review task not saved', tripId, error)
+  }
+  await markCallsUsed(getEnv().SF_TOKENS, (input.call.source.recordingIds ?? []).filter((id) => Number.isInteger(id)).slice(0, 5), tripId)
+  revalidatePath(`/trips/${tripId}`, 'layout')
+  return { ok: true, created: result.created }
 }

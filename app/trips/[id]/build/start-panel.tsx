@@ -19,6 +19,7 @@ import { buildBlankDays, buildDays, loadStartTemplate } from './actions'
 import type { MatchedDraft } from '@/lib/transcript-draft'
 import { CallDraftBox, CallFacts, type CallSource, type FathomCallSummary } from './call-draft'
 import { draftHandoffKey } from '@/components/fathom-call-picker'
+import { PlanReview } from './plan-review'
 
 interface Props {
   tripId: string
@@ -266,6 +267,8 @@ export function StartPanel({ tripId, departureDate, templates, cities, calls }: 
               ))}
             </select>
           )}
+
+          {blank && callDraft && plan.length > 0 && <PlanReview tripId={tripId} route={plan} departureDate={departureDate} call={callDraft} />}
 
           {!departureDate && <p className="mt-3 text-xs text-iwb-charcoal/70">{blank ? t.blankNeedsDeparture : t.noDeparture}</p>}
 

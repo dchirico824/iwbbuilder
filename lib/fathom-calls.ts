@@ -67,14 +67,13 @@ export async function recentCalls(
 }
 
 /**
- * Read several calls together, oldest first, so the AI can let a later call change an earlier
- * plan (Derek's standard, section 1). Returns null when no transcript could be found.
+ * Several calls' transcripts as one text, oldest first, each headed "Call n of m", so the AI can
+ * let a later call change an earlier plan (Derek's standard, section 1).
  */
-export async function draftFromCalls(
-  client: SalesforceClient,
+export async function callsTranscript(
   calls: readonly RecordedCall[],
   env: { kv: KVLike | undefined; apiKey: string },
-): Promise<{ draft: MatchedDraft; source: CallSourceInfo; missing: string[] } | null> {
+): Promise<{ text: string; used: RecordedCall[]; missing: string[] }> {
   const ordered = [...calls].sort((a, b) => (a.date ?? a.receivedAt).localeCompare(b.date ?? b.receivedAt))
   const parts: string[] = []
   const used: RecordedCall[] = []
@@ -89,9 +88,19 @@ export async function draftFromCalls(
     used.push(call)
     parts.push(ordered.length > 1 ? `=== Call ${used.length} of ${ordered.length}: ${call.title}${call.date ? ` (${call.date})` : ''} ===\n${transcript}` : transcript)
   }
+  return { text: parts.join('\n\n'), used, missing }
+}
+
+/** Read one or several calls into the route draft. Returns null when no transcript could be found. */
+export async function draftFromCalls(
+  client: SalesforceClient,
+  calls: readonly RecordedCall[],
+  env: { kv: KVLike | undefined; apiKey: string },
+): Promise<{ draft: MatchedDraft; source: CallSourceInfo; missing: string[] } | null> {
+  const { text, used, missing } = await callsTranscript(calls, env)
   if (used.length === 0) return null
   const title = used.length === 1 ? used[0].title : used.map((call) => call.title).join(' + ')
-  const draft = await draftFromTranscript(client, parts.join('\n\n'), {
+  const draft = await draftFromTranscript(client, text, {
     title: used.length > 1 ? `${used.length} calls, oldest first; where they differ, the later call wins` : used[0].title,
     date: used[used.length - 1].date,
   })

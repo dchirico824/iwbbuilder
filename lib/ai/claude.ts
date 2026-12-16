@@ -31,6 +31,8 @@ export async function claudeJson(input: {
   schema: Record<string, unknown>
   /** Thinking depth; extraction needs little. */
   effort?: 'low' | 'medium' | 'high'
+  /** Room for the answer; a whole trip plan needs more than a route. */
+  maxTokens?: number
   fetchImpl?: typeof fetch
 }): Promise<unknown> {
   if (!input.apiKey) throw new ClaudeError('ANTHROPIC_API_KEY is not set', null)
@@ -46,7 +48,7 @@ export async function claudeJson(input: {
     },
     body: JSON.stringify({
       model: DRAFT_MODEL,
-      max_tokens: 16000,
+      max_tokens: input.maxTokens ?? 16000,
       fallbacks: 'default',
       output_config: { effort: input.effort ?? 'low', format: { type: 'json_schema', schema: input.schema } },
       // The instructions and city list repeat call to call: cache them.

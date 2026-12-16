@@ -1,0 +1,45 @@
+/**
+ * The planning AI call (lib/trip-plan.ts): the confirmed route, the call(s), Derek's standard,
+ * the sample trip and the route cities' library → a day-by-day plan with questions. Writes nothing.
+ */
+
+import { claudeJson } from './ai/claude'
+import { getEnv } from './env'
+import { loadBuildStandard } from './salesforce/build-standard'
+import type { SalesforceClient } from './salesforce/client'
+import { loadPlanLibrary } from './salesforce/plan-library'
+import { libraryText, parsePlan, PLAN_SCHEMA, planSystemPrompt, planUserMessage, planWarnings, type TripPlan } from './trip-plan'
+
+export interface PlannedTrip {
+  plan: TripPlan
+  warnings: string[]
+  /** How much of the source was read (Derek's audit, point 1). */
+  sourceChars: number
+  libraryItems: number
+}
+
+export async function planTrip(
+  client: SalesforceClient,
+  input: {
+    transcript: string
+    route: ReadonlyArray<{ whereToGoId: string; name: string; nights: number }>
+    departureDate: string | null
+    facts: string
+  },
+): Promise<PlannedTrip> {
+  const [refs, standard] = await Promise.all([
+    loadPlanLibrary(client, input.route.map((c) => ({ id: c.whereToGoId, name: c.name }))),
+    loadBuildStandard(client),
+  ])
+  const raw = await claudeJson({
+    apiKey: getEnv().ANTHROPIC_API_KEY,
+    system: planSystemPrompt({ standard, library: libraryText(refs) }),
+    user: planUserMessage({ transcript: input.transcript, cities: input.route, departureDate: input.departureDate, facts: input.facts }),
+    schema: PLAN_SCHEMA as unknown as Record<string, unknown>,
+    // Planning a whole trip needs more thought than reading the route.
+    effort: 'medium',
+    maxTokens: 32000,
+  })
+  const plan = parsePlan(raw, refs, input.route.map((c) => c.name))
+  return { plan, warnings: planWarnings(plan, input.route), sourceChars: input.transcript.length, libraryItems: refs.length }
+}
