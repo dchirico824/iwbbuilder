@@ -25,8 +25,8 @@ const archived = (name: string) => /^z\s*archive\b/i.test(name) || /\bduplicate\
 const list = (values: readonly string[]) => values.map(soqlString).join(',')
 const short = (id: string | null | undefined) => (id ?? '').slice(0, 15)
 
-/** Line record types that count as a transfer when learning which supplier the team uses. */
-const TRANSFER_LINE_TYPES = /transfer|taxi|boat|water|driver/i
+/** Line record types that count as a transfer when learning which supplier the team uses ("Lodging to Airport", "Airport To Lodging", "Private Road Transfer"…). */
+const TRANSFER_LINE_TYPES = /transfer|taxi|boat|water|driver|airport|station|\bport\b/i
 
 export interface LibraryRows {
   suppliers: Array<{ Id: string; Name: string; Rating: string | null; Label: string | null; CityId: string; Kind: 'hotel' | 'transfer' }>

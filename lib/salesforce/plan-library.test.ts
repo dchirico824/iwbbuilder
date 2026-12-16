@@ -21,7 +21,8 @@ const rows: LibraryRows = {
   picks: [],
   usage: [
     { SupplierId: 'a23000000000BBBAAA', ActivityId: null, CityId: VENICE, RecordType: 'Accommodation', Count: 7 },
-    { SupplierId: 'a23000000000WTXAAA', ActivityId: null, CityId: VENICE, RecordType: 'Private Road Transfer', Count: 12 },
+    { SupplierId: 'a23000000000WTXAAA', ActivityId: null, CityId: VENICE, RecordType: 'Lodging to Airport', Count: 7 },
+    { SupplierId: 'a23000000000WTXAAA', ActivityId: null, CityId: VENICE, RecordType: 'Airport To Lodging', Count: 5 },
     { SupplierId: 'a23000000000ARTAAA', ActivityId: 'a02000000000E02AAA', CityId: VENICE, RecordType: 'Excursion', Count: 3 },
   ],
   usedSuppliers: [{ Id: 'a23000000000WTXAAA', Name: 'Venice Water Taxi' }],
