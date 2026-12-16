@@ -23,10 +23,11 @@ import { stripHtml } from '@/lib/html-text'
 import { RESUME_FALLBACK, SIDE_STAGES, componentIcon, isPause, isTbdSupplier, showsPayments, stepper } from '@/lib/my-work'
 import { ComponentIconTile } from '@/components/component-icon'
 import { useLocale, useStrings } from '@/lib/i18n/client'
-import { intlLocale } from '@/lib/i18n'
 import { partnerEmail } from '@/lib/partner-email'
 import { allergiesChecked, isRestaurant, showsTickets, voucherUrl, websiteFrom } from '@/lib/booking-confirm'
 import { cancelLine, changeDueDate, checkAllergies, emailedPartner, loadStepDatesAction, markConfirmed, markSupplierPaid, modify, moveStage, resume, saveConfirmation, saveNote, saveTourDetails, saveCarDetails, type DrawerResult } from '@/app/my-work/actions'
+import { BookingChat } from '@/components/booking-chat'
+import { DATE_DETAIL_KEYS, taskDate, taskDateTime } from '@/lib/task-date'
 
 /**
  * The booking drawer: where a booker moves a line through its stages. A side panel beside
@@ -48,6 +49,7 @@ export function BookingDrawer({
   travellers = [],
   reassignOptions,
   tripHead,
+  meId = null,
 }: {
   booking: BookingDetail
   onClose: () => void
@@ -59,6 +61,8 @@ export function BookingDrawer({
   reassignOptions?: readonly BookerOption[]
   /** Client and travel dates, shown at the top. */
   tripHead?: TripHead
+  /** The signed-in Salesforce user, to tell own messages in the conversation. */
+  meId?: string | null
 }) {
   const t = useStrings()
   const locale = useLocale()
@@ -194,7 +198,7 @@ export function BookingDrawer({
   const tickets = showsTickets(current.recordType)
   const restaurant = isRestaurant(current.recordType)
   const confirmedWhen = current.reservationConfirmed
-    ? new Date(current.reservationConfirmed).toLocaleString(intlLocale(locale), { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+    ? taskDateTime(current.reservationConfirmed)
     : null
 
   // The line's booking details by type (dates, times, room, route, class), from existing Sugati fields.
@@ -203,7 +207,7 @@ export function BookingDrawer({
     [t.booking.stage, current.stage],
     // Restaurants: the restaurant is the place itself, no separate supplier (team notes, Dec 12 2026).
     [t.booking.supplier, showsSupplier(current.componentType || current.recordType) ? current.supplierName : null],
-    ...(details.length ? details.map(([key, value]): [string, string] => [b.details[key] ?? key, value]) : [[t.booking.serviceDate, current.serviceDate] as [string, string | null]]),
+    ...(details.length ? details.map(([key, value]): [string, string] => [b.details[key] ?? key, DATE_DETAIL_KEYS.has(key) ? taskDate(value) : value]) : [[t.booking.serviceDate, current.serviceDate ? taskDate(current.serviceDate) : null] as [string, string | null]]),
     [w.city, current.whereToGoName],
     // The raw "Phone = …, Email = …" text only when there are no email / phone links below.
     [t.booking.contact, current.supplierEmail || current.supplierPhone ? null : current.supplierContact],
@@ -829,6 +833,8 @@ export function BookingDrawer({
           { id: null, label: t.tasks.relatedNone },
         ]}
       />
+
+      <BookingChat bookingId={current.id} meId={meId} />
 
       <div>
         <label htmlFor="note" className="text-xs font-semibold uppercase tracking-wider text-iwb-charcoal/70">

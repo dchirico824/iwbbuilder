@@ -495,3 +495,8 @@ From the team's feedback on the task app. No new fields: all existing Sugati fie
 
 - Tasks opens **By trip** by default (a choice of By due date is remembered per browser); each category (Lodging, Car services, Trains…) is its own spaced block with a header and count.
 - Saving a tour's confirmed details in the drawer also removes the builder's meeting point / guide sentences from the client text (see spec-trip-builder.md, Team notes Dec 15).
+- Dates on the task side (Tasks list, task drawer, trip headers, files, dates of birth) read "Jan 5, 2027": short month, day, year, the same in Italian (Peter, Dec 15 2026; `lib/task-date.ts`). Date inputs stay the browser's own picker.
+
+## Booking conversation (Dec 15 2026, Peter)
+
+The task drawer has a **Conversation** box. Bookers and the trip builder use it for questions and issues about a line. Messages are Chatter text posts on the Supplier Booking (feed tracking is on), so they stay with the booking and also show in Salesforce. Sending a message pings the other side by Slack DM: the trip owner when the booker writes, otherwise the booker. The DM comes from the "IWB Team App" Slack bot (Worker secret `SLACK_BOT_TOKEN`, scopes chat:write, users:read, users:read.email; people are matched by email). It links to `/my-work?scope=all&line=<id>`, which opens that drawer. Without the token, messages still save and the drawer says the ping didn't go out. This replaces the "Slack thread" planned in the drawer (roles.md).

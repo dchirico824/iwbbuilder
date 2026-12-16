@@ -21,6 +21,7 @@ import { useStrings } from '@/lib/i18n/client'
 import { BookingDrawer } from '@/components/booking-drawer'
 import { useWorking } from '@/components/working'
 import { loadBookingDetail } from './actions'
+import { taskDate } from '@/lib/task-date'
 
 /**
  * The queue, after the task app prototype: filter chips, stat cards, rows grouped by when
@@ -169,6 +170,13 @@ export function WorkList({
     })
   }
   const openDetail = openId ? detailFor(openId) : undefined
+  // "?line=<id>" opens that line's drawer: the link in a booking conversation's Slack ping.
+  useEffect(() => {
+    const line = new URLSearchParams(window.location.search).get('line')
+    if (line && /^[a-zA-Z0-9]{15}(?:[a-zA-Z0-9]{3})?$/.test(line)) open(line)
+    // Once, on arrival.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   /** One booking line row with its nested tasks (both views). `group` is null for the Research list. */
   const lineItem = (booking: BookingSummary, group: LineGroup | null | undefined, hideTrip = false) => {
@@ -225,7 +233,7 @@ export function WorkList({
                         <span
                           className={`shrink-0 whitespace-nowrap text-xs font-semibold ${STATUS_CLASS[statusColour(booking.dueDate, amberDays)]}`}
                         >
-                          {booking.dueDate}
+                          {taskDate(booking.dueDate)}
                         </span>
                       ) : (
                         <span className="shrink-0 whitespace-nowrap text-xs text-iwb-charcoal/50">{t.booking.noDueDate}</span>
@@ -469,6 +477,7 @@ export function WorkList({
           travellers={openDetail.tripId ? (travellersByTrip[openDetail.tripId] ?? []) : []}
           reassignOptions={reassignOptions}
           tripHead={openDetail.tripId ? tripHeads[openDetail.tripId] : undefined}
+          meId={userId ?? null}
         />
       )}
     </div>

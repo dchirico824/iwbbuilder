@@ -6,7 +6,8 @@
 
 import type { DrawerTraveller } from './salesforce/booking-types'
 import type { FlaggableTraveler } from './traveler-flags'
-import { intlLocale, type Locale } from './i18n'
+import type { Locale } from './i18n'
+import { taskDate } from './task-date'
 
 export function toDrawerTravellers(travelers: readonly FlaggableTraveler[]): DrawerTraveller[] {
   return travelers.map((t) => ({
@@ -26,12 +27,7 @@ export function missingDobs(travellers: readonly DrawerTraveller[]): number {
   return travellers.filter((t) => !t.dob).length
 }
 
-/** "1980-05-01" → "1 May 1980" / "1 mag 1980". */
-export function formatDob(iso: string, locale: Locale): string {
-  return new Date(`${iso.slice(0, 10)}T12:00:00Z`).toLocaleDateString(intlLocale(locale), {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    timeZone: 'UTC',
-  })
+/** A date of birth in the task-side form, "May 1, 1980" (Peter, Dec 15 2026: one date form on the task side). */
+export function formatDob(iso: string, _locale?: Locale): string {
+  return taskDate(iso.slice(0, 10))
 }

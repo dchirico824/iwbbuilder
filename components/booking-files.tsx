@@ -5,9 +5,9 @@ import { useEffect, useRef, useState } from 'react'
 import { deleteBookingFile, loadBookingFiles } from '@/app/my-work/actions'
 import { useWorking } from '@/components/working'
 import { ACCEPT_ATTRIBUTE, formatSize, uploadProblem, type UploadProblem } from '@/lib/booking-files'
-import { intlLocale } from '@/lib/i18n'
-import { useLocale, useStrings } from '@/lib/i18n/client'
+import { useStrings } from '@/lib/i18n/client'
 import type { BookingFile } from '@/lib/salesforce/booking-files'
+import { taskDate } from '@/lib/task-date'
 
 /**
  * Documents on a booking: supplier confirmations, tickets, vouchers. Uploaded as Salesforce
@@ -16,7 +16,6 @@ import type { BookingFile } from '@/lib/salesforce/booking-files'
  */
 export function BookingFiles({ bookingId }: { bookingId: string }) {
   const t = useStrings().booking.files
-  const locale = useLocale()
   const working = useWorking()
   const input = useRef<HTMLInputElement>(null)
   const [files, setFiles] = useState<BookingFile[] | null>(null)
@@ -79,7 +78,7 @@ export function BookingFiles({ bookingId }: { bookingId: string }) {
     })
   }
 
-  const when = (iso: string) => new Date(iso).toLocaleDateString(intlLocale(locale), { day: 'numeric', month: 'short', year: 'numeric' })
+  const when = (iso: string) => taskDate(iso)
 
   return (
     <section aria-labelledby={`files-${bookingId}`} className="text-sm">

@@ -23,6 +23,10 @@ export interface AppEnv {
   /** Fathom webhook signing secret (whsec_…) and API key. */
   FATHOM_WEBHOOK_SECRET: string
   FATHOM_API_KEY: string
+  /** The IWB Slack app's bot token (xoxb-…), for booking conversation pings. Optional. */
+  SLACK_BOT_TOKEN: string
+  /** The app's public address, for links in Slack. */
+  APP_URL: string
 }
 
 /** The slice of KV we use, so tests can pass a Map-backed fake. */
@@ -73,5 +77,7 @@ export function getEnv(): AppEnv {
     ANTHROPIC_API_KEY: pick('ANTHROPIC_API_KEY'),
     FATHOM_WEBHOOK_SECRET: pick('FATHOM_WEBHOOK_SECRET'),
     FATHOM_API_KEY: pick('FATHOM_API_KEY'),
+    SLACK_BOT_TOKEN: pick('SLACK_BOT_TOKEN'),
+    APP_URL: pick('APP_URL') || 'https://iwb-team-app.dc-073.workers.dev',
   }
 }
