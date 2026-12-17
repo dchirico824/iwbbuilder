@@ -182,3 +182,31 @@ async function templateSummary(client: SalesforceClient, lines: readonly Summary
   return null
 }
 
+
+/**
+ * Fill a blank journey summary (Peter, Dec 17 2026: "Your Journey" empty). The site creates the
+ * itinerary settings only when the link is first opened, after the app's write at build time was
+ * skipped, and copies the default settings' summary, which has been blank since Dec 15. So each
+ * trip page load checks, in one read, whether the settings exist with a blank or default
+ * summary, and only then writes the app's summary. A hand-edited summary is never touched.
+ */
+export async function fillBlankSummary(client: SalesforceClient, tripId: string): Promise<SummaryWriteStatus | 'notBlank'> {
+  const [row] = await client.soql<Record<string, unknown>>(
+    `SELECT sugati_journey__Itinerary_Configuration__c, sugati_journey__Itinerary_Configuration__r.sugati_journey__Trip_Summary_Content__c
+     FROM Opportunity WHERE Id = ${soqlString(tripId)}`,
+  )
+  if (!row?.sugati_journey__Itinerary_Configuration__c) return 'noConfig'
+  const stored = (row.sugati_journey__Itinerary_Configuration__r as { sugati_journey__Trip_Summary_Content__c?: string | null } | null)?.sugati_journey__Trip_Summary_Content__c ?? null
+  // Ours or hand-edited: nothing to do here (Build and Send keep ours current).
+  if (stored?.trim() && (MARKED.test(stored) || !(await isDefaultSummary(client, stored)))) return 'notBlank'
+  return (await writeTripSummary(client, tripId)).status
+}
+
+const MARKED = /^\s*<!--\s*iwb/i
+
+async function isDefaultSummary(client: SalesforceClient, stored: string): Promise<boolean> {
+  const [fallback] = await client.soql<{ sugati_journey__Trip_Summary_Content__c: string | null }>(
+    `SELECT sugati_journey__Trip_Summary_Content__c FROM ${CONFIG} WHERE sugati_journey__Is_Default__c = true LIMIT 1`,
+  )
+  return summaryState(stored, fallback?.sugati_journey__Trip_Summary_Content__c ?? null) === 'default'
+}
