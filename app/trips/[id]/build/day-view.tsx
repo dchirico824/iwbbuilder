@@ -921,6 +921,7 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
     return km === null || !stopBefore ? null : p.mapFromStop(formatDistance(km), stopBefore.name)
   }
 
+  const onLine = new Set(placeKind ? existingPlaces.map((line) => line.activityId!) : [])
   const visible = (library ?? [])
     .filter((place) => !query || place.name.toLowerCase().includes(query.toLowerCase()))
     .filter((place) =>
@@ -931,6 +932,9 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
         ? (distanceKm(stopBefore.query, a.mapQuery) ?? 1e9) - (distanceKm(stopBefore.query, b.mapQuery) ?? 1e9)
         : 0,
     )
+    // What the line already has comes first, ticked (Peter, Dec 17 2026: no scrolling to find it).
+    // Only what was on the line when the panel opened, so rows don't jump while ticking.
+    .sort((a, b) => Number(onLine.has(b.id)) - Number(onLine.has(a.id)))
     .slice(0, 80)
 
   const included = row?.included ?? null
