@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { assembleLibrary, type LibraryRows } from './plan-library'
+import { airportCity, assembleLibrary, type LibraryRows } from './plan-library'
 
 const VENICE = 'a0V000000000VENAAA'
 const MURANO = 'a0V000000000MURAAA'
@@ -50,5 +50,16 @@ describe('plan library (Derek, Dec 16 2026)', () => {
   it('adds dinner restaurants for the route and tours for day-trip places', () => {
     expect(refs.filter((r) => r.kind === 'restaurant').map((r) => r.name)).toEqual(['Antiche Carampane'])
     expect(refs.filter((r) => r.dayTrip).map((r) => [r.ref, r.name, r.city])).toEqual([['E3', 'Murano Glass Tour', 'Murano']])
+  })
+})
+
+describe('airportCity (Derek, Dec 17 2026)', () => {
+  it('knows airports by code and by name, and ignores stations and towns', () => {
+    expect(airportCity('MXP')).toBe('Milan')
+    expect(airportCity('Milan Malpensa Airport')).toBe('Milan')
+    expect(airportCity('Rome Fiumicino')).toBe('Rome')
+    expect(airportCity('Roma Termini')).toBeNull()
+    expect(airportCity('La Morra')).toBeNull()
+    expect(airportCity(null)).toBeNull()
   })
 })

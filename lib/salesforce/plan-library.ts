@@ -217,3 +217,86 @@ export async function resolveStations(client: SalesforceClient, names: readonly 
   }
   return found
 }
+
+/** Airports to the city whose drivers meet clients there (Derek, Dec 17 2026: Milan airport → La Morra uses a Milan driver). */
+const AIRPORT_CITY: Record<string, string> = {
+  MXP: 'Milan', LIN: 'Milan', BGY: 'Milan', FCO: 'Rome', CIA: 'Rome', VCE: 'Venice', TSF: 'Venice', NAP: 'Naples', FLR: 'Florence',
+  PSA: 'Pisa', BLQ: 'Bologna', TRN: 'Turin', VRN: 'Verona', GOA: 'Genoa', CTA: 'Catania', PMO: 'Palermo', BRI: 'Bari', OLB: 'Olbia', CAG: 'Cagliari',
+}
+const AIRPORT_NAMES: Array<[RegExp, string]> = [
+  [/malpensa|linate|bergamo|orio al serio|milan|milano/i, 'Milan'],
+  [/fiumicino|ciampino|rome|roma/i, 'Rome'],
+  [/marco polo|treviso|venice|venezia/i, 'Venice'],
+  [/naples|napoli|capodichino/i, 'Naples'],
+  [/florence|firenze|peretola/i, 'Florence'],
+  [/pisa/i, 'Pisa'],
+  [/bologna/i, 'Bologna'],
+  [/turin|torino/i, 'Turin'],
+  [/catania/i, 'Catania'],
+  [/palermo/i, 'Palermo'],
+]
+
+/** The city of an airport the plan names ("MXP", "Milan Malpensa Airport"), or null when it is not an airport. */
+export function airportCity(place: string | null): string | null {
+  const text = (place ?? '').trim()
+  if (!text) return null
+  const code = text.toUpperCase().match(/\b([A-Z]{3})\b/)?.[1]
+  if (code && AIRPORT_CITY[code]) return AIRPORT_CITY[code]
+  if (!/airport|aeroporto|malpensa|linate|fiumicino|ciampino|marco polo|capodichino|peretola/i.test(text)) return null
+  return AIRPORT_NAMES.find(([pattern]) => pattern.test(text))?.[1] ?? null
+}
+
+/**
+ * Arrival and departure transfers from or to an airport: a transfer company the team uses in the
+ * airport's city, the most-booked one unless the AI already picked one of them. Returns the changes made, for the review task.
+ */
+export async function useAirportDrivers(
+  client: SalesforceClient,
+  items: Array<{ kind: string; from: string | null; to: string | null; city: string | null; supplierId: string | null; libraryId: string | null; libraryName: string | null; note: string | null; arranged: boolean }>,
+): Promise<number> {
+  const wanted = items
+    .filter((i) => i.kind === 'transfer' && i.arranged)
+    .map((i) => ({ item: i, city: airportCity(i.from) ?? airportCity(i.to) }))
+    .filter((w): w is { item: (typeof items)[number]; city: string } => Boolean(w.city))
+  if (wanted.length === 0) return 0
+  const ITALIAN: Record<string, string> = { Milan: 'Milano', Rome: 'Roma', Venice: 'Venezia', Naples: 'Napoli', Florence: 'Firenze', Turin: 'Torino', Genoa: 'Genova' }
+  const canonical = new Map<string, string>()
+  for (const w of wanted) {
+    canonical.set(w.city.toLowerCase(), w.city)
+    if (ITALIAN[w.city]) canonical.set(ITALIAN[w.city].toLowerCase(), w.city)
+  }
+  const found = await client.soql<{ Id: string; Name: string }>(
+    `SELECT Id, Name FROM sugati__Where_to_go__c WHERE Name IN (${list([...canonical.keys()])})`,
+  )
+  const cities = found.map((c) => ({ Id: c.Id, Name: canonical.get(c.Name.toLowerCase()) ?? c.Name }))
+  if (cities.length === 0) return 0
+  const usage = await loadUsage(client, cities.map((c) => c.Id))
+  const best = new Map<string, string>() // city name (lower) → supplier id
+  const usedThere = new Map<string, Set<string>>() // city name (lower) → transfer suppliers booked there
+  for (const city of cities) {
+    const counts = new Map<string, number>()
+    for (const u of usage)
+      if (u.SupplierId && short(u.CityId) === short(city.Id) && TRANSFER_LINE_TYPES.test(u.RecordType ?? ''))
+        counts.set(u.SupplierId, (counts.get(u.SupplierId) ?? 0) + u.Count)
+    const top = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]
+    if (top) best.set(city.Name.toLowerCase(), top[0])
+    usedThere.set(city.Name.toLowerCase(), new Set([...counts.keys()].map(short)))
+  }
+  const ids = [...new Set(best.values())]
+  if (ids.length === 0) return 0
+  const suppliers = await client.soql<{ Id: string; Name: string }>(`SELECT Id, Name FROM sugati__Supplier__c WHERE Id IN (${list(ids)})`)
+  const nameOf = new Map(suppliers.map((s) => [short(s.Id), s.Name]))
+  let changed = 0
+  for (const { item, city } of wanted) {
+    const id = best.get(city.toLowerCase())
+    const name = id ? nameOf.get(short(id)) : undefined
+    // A company the team already uses in that city (picked by the AI or heard on the call) stays.
+    if (!id || !name || archived(name) || usedThere.get(city.toLowerCase())?.has(short(item.supplierId))) continue
+    item.supplierId = id
+    item.libraryId = id
+    item.libraryName = name
+    item.note = [item.note, `Driver from ${city}, where the client lands or starts.`].filter(Boolean).join(' ')
+    changed++
+  }
+  return changed
+}

@@ -318,7 +318,7 @@ export const en = {
         pickedHint: 'The planner’s pick is already chosen in each question. Change any you disagree with.',
         openQuestions: (n: number) => `${n} question${n === 1 ? '' : 's'} not answered: they go on the review task.`,
         ready: 'All questions answered.',
-        kinds: { flight: 'Flight', domestic_flight: 'Flight', transfer: 'Transfer', rail: 'Train', ferry: 'Ferry', car_hire: 'Rental car', hotel: 'Hotel', checkout: 'Check-out', tour: 'Experience', lunch_options: 'Lunch', dinner_reservation: 'Dinner', walk_in_dinner: 'Dinner', city_info: 'City info', aperitivo: 'Aperitivo', free_time: 'Free time' },
+        kinds: { flight: 'Flight', domestic_flight: 'Flight', transfer: 'Private car', local_transfer: 'Walk or taxi', rail: 'Train', ferry: 'Ferry', car_hire: 'Rental car', hotel: 'Hotel', checkout: 'Check-out', tour: 'Experience', lunch_options: 'Lunch', dinner_reservation: 'Dinner', walk_in_dinner: 'Dinner', city_info: 'City info', aperitivo: 'Aperitivo', free_time: 'Free time' },
       },
       call: {
         title: 'Draft from a call',

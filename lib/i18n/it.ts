@@ -322,7 +322,7 @@ export const it: Strings = {
         pickedHint: 'La scelta del pianificatore è già selezionata in ogni domanda. Cambia quelle su cui non sei d’accordo.',
         openQuestions: (n: number) => `${n} ${n === 1 ? 'domanda senza risposta' : 'domande senza risposta'}: vanno nell’attività di revisione.`,
         ready: 'Tutte le domande hanno una risposta.',
-        kinds: { flight: 'Volo', domestic_flight: 'Volo', transfer: 'Transfer', rail: 'Treno', ferry: 'Traghetto', car_hire: 'Auto a noleggio', hotel: 'Hotel', checkout: 'Check-out', tour: 'Esperienza', lunch_options: 'Pranzo', dinner_reservation: 'Cena', walk_in_dinner: 'Cena', city_info: 'Info città', aperitivo: 'Aperitivo', free_time: 'Tempo libero' },
+        kinds: { flight: 'Volo', domestic_flight: 'Volo', transfer: 'Auto privata', local_transfer: 'A piedi o taxi', rail: 'Treno', ferry: 'Traghetto', car_hire: 'Auto a noleggio', hotel: 'Hotel', checkout: 'Check-out', tour: 'Esperienza', lunch_options: 'Pranzo', dinner_reservation: 'Cena', walk_in_dinner: 'Cena', city_info: 'Info città', aperitivo: 'Aperitivo', free_time: 'Tempo libero' },
       },
       call: {
         title: 'Bozza da una chiamata',
