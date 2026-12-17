@@ -28,6 +28,15 @@ export function isRestaurant(recordType: string | null): boolean {
   return RESTAURANT_TYPES.includes(recordType ?? '')
 }
 
+/**
+ * Tours where the client eats or drinks (Derek, Dec 17 2026: "a lot with food"): they need the
+ * same allergies check as a restaurant.
+ */
+export function isFoodTour(recordType: string | null, names: ReadonlyArray<string | null | undefined>): boolean {
+  if (!['Tour', 'Excursion'].includes(recordType ?? '')) return false
+  return /food|cook|wine|tasting|pasta|pizza|gelato|market|lunch|dinner|truffle|cheese|olive oil|limoncello|aperitivo|winery|culinary|chef|street food|balsamic/i.test(names.filter(Boolean).join(' '))
+}
+
 export function allergiesChecked(note: string | null): boolean {
   return (note ?? '').includes(ALLERGIES_MARKER)
 }

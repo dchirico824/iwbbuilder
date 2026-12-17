@@ -14,7 +14,8 @@ import type { BookerOption } from '@/lib/team-load'
 import type { TripHead } from '@/lib/by-trip'
 import { missingFor, recordUrl } from '@/lib/find-more'
 import { isCarService, lineDetails, showsSupplier } from '@/lib/line-details'
-import { ACTUAL_COST_CURRENCIES, afterBookingKeys, type AfterBookingEdit } from '@/lib/after-booking'
+import { ACTUAL_COST_CURRENCIES, afterBookingKeys, bookedTimeKind, parseCost, type AfterBookingEdit } from '@/lib/after-booking'
+import { textMismatch } from '@/lib/booking-changes'
 import { digitalItineraryUrl } from '@/lib/workflow'
 import { dueChangedByHand, type StepDates } from '@/lib/salesforce/step-dates'
 
@@ -25,7 +26,7 @@ import { RESUME_FALLBACK, SIDE_STAGES, componentIcon, isPause, isTbdSupplier, sh
 import { ComponentIconTile } from '@/components/component-icon'
 import { useLocale, useStrings } from '@/lib/i18n/client'
 import { partnerEmail } from '@/lib/partner-email'
-import { allergiesChecked, isRestaurant, showsTickets, voucherUrl, websiteFrom } from '@/lib/booking-confirm'
+import { allergiesChecked, isFoodTour, isRestaurant, showsTickets, voucherUrl, websiteFrom } from '@/lib/booking-confirm'
 import { cancelLine, changeDueDate, checkAllergies, emailedPartner, loadStepDatesAction, markConfirmed, markSupplierPaid, modify, moveStage, resume, saveConfirmation, saveNote, saveTourDetails, saveCarDetails, saveAfterBooking, type DrawerResult } from '@/app/my-work/actions'
 import { BookingChat } from '@/components/booking-chat'
 import { DATE_DETAIL_KEYS, taskDate, taskDateTime } from '@/lib/task-date'
@@ -207,6 +208,8 @@ export function BookingDrawer({
 
   const tickets = showsTickets(current.recordType)
   const restaurant = isRestaurant(current.recordType)
+  // Food and wine tours need the allergies check too (Derek, Dec 17 2026).
+  const foodTour = isFoodTour(current.recordType, [current.libraryName, current.taskTitle, current.name, current.serviceDescription])
   const confirmedWhen = current.reservationConfirmed
     ? taskDateTime(current.reservationConfirmed)
     : null
@@ -278,6 +281,15 @@ export function BookingDrawer({
               {' · '}
               <a href={`/trips/${current.tripId}/bookings`} className="text-iwb-green underline underline-offset-2 hover:text-iwb-apricot">
                 {c.openTrip}
+              </a>
+              {' · '}
+              {/* The client's details and checklist without leaving the task (Derek, Dec 17 2026). */}
+              <a href={`/trips/${current.tripId}/travelers`} target="_blank" rel="noopener noreferrer" className="text-iwb-green underline underline-offset-2 hover:text-iwb-apricot">
+                {c.clientInfo} ↗
+              </a>
+              {' · '}
+              <a href={`/trips/${current.tripId}/checklist`} target="_blank" rel="noopener noreferrer" className="text-iwb-green underline underline-offset-2 hover:text-iwb-apricot">
+                {c.checklist} ↗
               </a>
               {' · '}
               {/* Side-by-side review: the client's itinerary in a new tab (Peter, Dec 11 2026). */}
@@ -642,7 +654,7 @@ export function BookingDrawer({
                 </div>
               )
             })}
-          {restaurant && (
+          {(restaurant || foodTour) && (
             <label className="col-span-2 flex min-h-9 items-center gap-2">
               <input
                 type="checkbox"
@@ -704,13 +716,28 @@ export function BookingDrawer({
                       ))}
                     </select>
                   </label>
+                  <PricedLine priced={current.priced ?? null} actual={after.actualCost} actualCurrency={after.actualCostCurrency} />
                 </div>
+              )
+            if (key === 'serviceDate')
+              return (
+                <label key={key} className="col-span-2 sm:col-span-1">
+                  <span className={label}>{b.after.serviceDate}</span>
+                  <input
+                    type="date"
+                    value={after.serviceDate}
+                    disabled={pending}
+                    onChange={(event) => setAfter({ ...after, serviceDate: event.target.value })}
+                    onBlur={commitAfter}
+                    className={input}
+                  />
+                </label>
               )
             const time = key === 'arrivalTime' || key === 'bookedTime'
             const wide = key === 'seats' || key === 'cardUsed' || key === 'bookedTime'
             return (
               <label key={key} className={wide ? 'col-span-2' : 'col-span-2 sm:col-span-1'}>
-                <span className={label}>{b.after[key]}</span>
+                <span className={label}>{key === 'bookedTime' ? b.after.bookedTimeFor[bookedTimeKind(current.componentType || current.recordType)] : b.after[key]}</span>
                 <input
                   type={time ? 'time' : 'text'}
                   value={after[key]}
@@ -722,6 +749,11 @@ export function BookingDrawer({
                   className={input}
                 />
                 {key === 'bookedTime' && <span className="mt-0.5 block text-xs text-iwb-charcoal/50">{b.after.bookedTimeHint}</span>}
+                {key === 'bookedTime' && textMismatch(current.serviceDescription, current.fromTime) && (
+                  <span className="mt-0.5 block rounded-lg bg-amber-50 px-2 py-1 text-xs text-amber-900">
+                    {b.after.mismatch(textMismatch(current.serviceDescription, current.fromTime)!.textTimes.join(', '), current.fromTime!.slice(0, 5))}
+                  </span>
+                )}
               </label>
             )
           })}
@@ -962,6 +994,7 @@ export function BookingDrawer({
 /** The After booking form's values from the saved line. */
 function afterFrom(detail: BookingDetail): AfterBookingEdit {
   return {
+    serviceDate: detail.serviceDate ?? '',
     trainNumber: detail.trainNumber ?? '',
     travelClass: detail.travelClass ?? '',
     arrivalTime: detail.toTime ?? '',
@@ -971,4 +1004,30 @@ function afterFrom(detail: BookingDetail): AfterBookingEdit {
     actualCost: detail.actualCost === null ? '' : String(detail.actualCost),
     actualCostCurrency: detail.actualCostCurrency ?? 'EUR',
   }
+}
+
+/** The priced cost and client price beside what the booker paid (Derek, Dec 17 2026). */
+function PricedLine({
+  priced,
+  actual,
+  actualCurrency,
+}: {
+  priced: { net: number | null; netCurrency: string | null; sell: number | null; sellCurrency: string | null } | null
+  actual: string
+  actualCurrency: string
+}) {
+  const b = useStrings().booking
+  if (!priced || (priced.net === null && priced.sell === null)) return <p className="col-span-2 mt-1 text-xs text-iwb-charcoal/60">{b.after.notPriced}</p>
+  const money = (value: number | null, currency: string | null) => (value === null ? '—' : `${currency ?? ''} ${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`.trim())
+  const paid = parseCost(actual)
+  const sameCurrency = priced.netCurrency && priced.netCurrency.toUpperCase() === actualCurrency.toUpperCase()
+  const diff = paid !== null && !Number.isNaN(paid) && priced.net !== null && sameCurrency ? Math.round((paid - priced.net) * 100) / 100 : null
+  return (
+    <p className="col-span-2 mt-1 text-xs text-iwb-charcoal/70">
+      {b.after.priced(money(priced.net, priced.netCurrency), money(priced.sell, priced.sellCurrency))}
+      {diff !== null && diff !== 0 && (
+        <span className={`block ${diff > 0 ? 'text-red-700' : 'text-emerald-800'}`}>{b.after.difference(`${diff > 0 ? '+' : ''}${money(diff, priced.netCurrency)}`)}</span>
+      )}
+    </p>
+  )
 }

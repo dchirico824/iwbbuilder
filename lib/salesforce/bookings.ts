@@ -205,7 +205,7 @@ export async function getBookingDetails(client: SalesforceClient, bookingIds: re
   if (rows.length === 0) return []
   const recordTypes = [...new Set(rows.map((row) => (row['RecordType'] as { Name?: string } | null)?.Name).filter(Boolean))] as string[]
   const paused = rows.filter((row) => isPause((row.Booking_Stage__c as string) ?? null)).map((row) => row.Id as string)
-  const [rules, pausedAt] = await Promise.all([
+  const [rules, pausedAt, costs] = await Promise.all([
     // The Book by rule behind the due date (IWB_Book_By_Rule__mdt), shown read-only in the drawer.
     recordTypes.length
       ? client.soql<{ Component_Type__c: string; Rule_Label__c: string | null }>(
@@ -213,11 +213,37 @@ export async function getBookingDetails(client: SalesforceClient, bookingIds: re
         )
       : Promise.resolve([]),
     loadPausedFrom(client, paused),
+    // The priced cost and client price (Pricing tab's Supplier Costs), beside the actual cost paid.
+    client
+      .soql<Record<string, unknown>>(
+        `SELECT sugati__SC_Supplier_Booking__c, sugati__SC_Cost__c, sugati__SC_Quantity__c, sugati__SC_Supplier_Currency__c,
+                sugati__S_SC_Gross_Sell_Price_Booking_Currency__c, sugati__SC_Supplier_Booking__r.sugati__SB_Opportunity__r.CurrencyIsoCode
+         FROM sugati__Supplier_Cost__c WHERE sugati__SC_Supplier_Booking__c IN (${ids.slice(0, 200).map(soqlString).join(',')})
+         ORDER BY sugati__SC_Selected__c DESC, CreatedDate`,
+      )
+      .catch(() => [] as Array<Record<string, unknown>>),
   ])
+  const pricedBy = new Map<string, NonNullable<BookingDetail['priced']>>()
+  for (const cost of costs) {
+    const lineId = cost.sugati__SC_Supplier_Booking__c as string
+    if (pricedBy.has(lineId)) continue
+    const unit = typeof cost.sugati__SC_Cost__c === 'number' ? cost.sugati__SC_Cost__c : null
+    const qty = typeof cost.sugati__SC_Quantity__c === 'number' ? cost.sugati__SC_Quantity__c : 1
+    const trip = ((cost.sugati__SC_Supplier_Booking__r as Record<string, unknown> | null)?.sugati__SB_Opportunity__r as { CurrencyIsoCode?: string } | null) ?? null
+    pricedBy.set(lineId, {
+      net: unit === null ? null : Math.round(unit * qty * 100) / 100,
+      netCurrency: (cost.sugati__SC_Supplier_Currency__c as string) ?? null,
+      sell: typeof cost.sugati__S_SC_Gross_Sell_Price_Booking_Currency__c === 'number' ? cost.sugati__S_SC_Gross_Sell_Price_Booking_Currency__c : null,
+      sellCurrency: trip?.CurrencyIsoCode ?? null,
+    })
+  }
   const ruleFor = new Map<string, string | null>()
   for (const rule of rules) if (!ruleFor.has(rule.Component_Type__c)) ruleFor.set(rule.Component_Type__c, rule.Rule_Label__c)
   const byId = new Map(rows.map((row) => [row.Id as string, row]))
-  return ids.map((id) => byId.get(id)).filter(Boolean).map((row) => toDetail(row!, ruleFor, pausedAt))
+  return ids
+    .map((id) => byId.get(id))
+    .filter(Boolean)
+    .map((row) => ({ ...toDetail(row!, ruleFor, pausedAt), priced: pricedBy.get(row!.Id as string) ?? null }))
 }
 
 function toDetail(row: Record<string, unknown>, ruleFor: Map<string, string | null>, pausedAt: Record<string, string>): BookingDetail {
@@ -481,8 +507,14 @@ export async function setCarDetails(
  * seats, card used, actual cost. Which of these a line takes comes from its type
  * (lib/after-booking.ts); fields for boxes the line doesn't show are never written.
  */
-export async function setAfterBooking(client: SalesforceClient, bookingId: string, componentType: string | null, edit: AfterBookingEdit): Promise<void> {
-  await write(client, bookingId, toAfterBookingFields(componentType, edit))
+export async function setAfterBooking(
+  client: SalesforceClient,
+  bookingId: string,
+  componentType: string | null,
+  edit: AfterBookingEdit,
+  line?: { serviceDate: string | null; toDate: string | null; departureDate: string | null },
+): Promise<void> {
+  await write(client, bookingId, toAfterBookingFields(componentType, edit, line))
 }
 
 /**

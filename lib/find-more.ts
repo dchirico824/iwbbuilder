@@ -18,7 +18,7 @@ export function recordUrl(object: string, id: string): string {
   return `${LIGHTNING}/lightning/r/${object}/${id}/view`
 }
 
-export type Missing = 'supplierContact' | 'reservationRef' | 'birthDates' | 'meetingPoint'
+export type Missing = 'supplierContact' | 'reservationRef' | 'birthDates' | 'meetingPoint' | 'serviceTime'
 
 const AFTER_CONFIRM = new Set(['Confirm', 'Final Details', 'Booking Complete'])
 
@@ -31,5 +31,8 @@ export function missingFor(detail: BookingDetail, travellers: readonly DrawerTra
   if (['Tour', 'Excursion'].includes(detail.recordType ?? '') && !detail.tourMeetingPoint && !detail.libraryMeetingPoint) out.push('meetingPoint')
   // Car services need to know where the driver meets the clients (team notes, Dec 12 2026).
   if (isCarService(detail.componentType || detail.recordType) && !detail.tourMeetingPoint) out.push('meetingPoint')
+  // From Confirm on, a car, tour or table needs its time (Derek, Dec 17 2026: no place for the pick-up time).
+  if (AFTER_CONFIRM.has(detail.stage ?? '') && !detail.fromTime && (isCarService(detail.componentType || detail.recordType) || ['Tour', 'Excursion', 'Dinner Reservation', 'Lunch Reservation'].includes(detail.recordType ?? '')))
+    out.push('serviceTime')
   return out
 }

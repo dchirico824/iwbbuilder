@@ -108,7 +108,7 @@ describe('setBookingNote', () => {
 })
 
 describe('getBookingDetails', () => {
-  it('loads many drawers in three Salesforce calls, not one or two per drawer', async () => {
+  it('loads many drawers in four Salesforce calls, not one or two per drawer', async () => {
     const queries: string[] = []
     const line = (i: number, stage: string, type: string) => ({
       Id: `a1r00000000000${String(i).padStart(4, '0')}`,
@@ -122,12 +122,16 @@ describe('getBookingDetails', () => {
         queries.push(query)
         if (query.includes('IWB_Book_By_Rule__mdt')) return [{ Component_Type__c: 'Rail', Rule_Label__c: 'Trains: 60 days' }] as T[]
         if (query.includes('__History')) return [{ ParentId: lines[0].Id, OldValue: 'Confirm' }] as T[]
+        if (query.includes('sugati__Supplier_Cost__c'))
+          return [{ sugati__SC_Supplier_Booking__c: lines[1].Id, sugati__SC_Cost__c: 50, sugati__SC_Quantity__c: 2, sugati__SC_Supplier_Currency__c: 'EUR', sugati__S_SC_Gross_Sell_Price_Booking_Currency__c: 140, sugati__SC_Supplier_Booking__r: { sugati__SB_Opportunity__r: { CurrencyIsoCode: 'USD' } } }] as T[]
         return lines as T[]
       },
     } as unknown as SalesforceClient
     const { getBookingDetails } = await import('./bookings')
     const details = await getBookingDetails(client, lines.map((l) => l.Id))
-    expect(queries).toHaveLength(3)
+    expect(queries).toHaveLength(4)
+    expect(details[1].priced).toEqual({ net: 100, netCurrency: 'EUR', sell: 140, sellCurrency: 'USD' })
+    expect(details[2].priced).toBeNull()
     expect(details).toHaveLength(62)
     expect(details[1].bookByRule).toBe('Trains: 60 days')
     expect(details[0].pausedFrom).toBe('Confirm')

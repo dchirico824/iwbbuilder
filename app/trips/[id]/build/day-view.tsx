@@ -51,6 +51,7 @@ import { PHOTO_ACCEPT, photoParent } from '@/lib/library-photo'
 import { EXTRA_CATEGORIES, NEW_ITEM_KINDS, PLACE_CATEGORY, checkNewItem, objectFor, type NewItemInput, type RankedSimilar } from '@/lib/new-library-item'
 import { distanceKm, formatDistance, mapEmbedUrl, mapPrecision, mapsUrl } from '@/lib/line-media'
 import { appendParagraph, placeholdersIn, tourContactText } from '@/lib/tour-contact'
+import { textMismatch } from '@/lib/booking-changes'
 import { SUPPLIER_DIRECTORY_URL } from '@/lib/find-more'
 import { flagsForLine, type RaisedTravelerFlag } from '@/lib/traveler-flags'
 import { TravelerFlagRow } from '@/components/traveler-flag-row'
@@ -666,6 +667,14 @@ function StatusPill({ row }: { row: Row }) {
   return <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs ${tone}`}>{text}</span>
 }
 
+/** The client text names a time that is not the line's time (Derek, Dec 17 2026: trip, pricing and task must agree). */
+function TimeMismatch({ text, time }: { text: string; time: string | null }) {
+  const p = useStrings().dayView.panel
+  const found = textMismatch(text, time)
+  if (!found) return null
+  return <p className="rounded-lg bg-amber-50 px-2 py-1 text-xs text-amber-900">{p.timeMismatch(found.textTimes.join(', '), found.time)}</p>
+}
+
 /** "[number]", "[to be confirmed]": gaps left in client text would reach the client (team notes, Dec 15 2026). */
 function PlaceholderWarning({ text }: { text: string }) {
   const p = useStrings().dayView.panel
@@ -1270,6 +1279,7 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
               <textarea value={text} onChange={(e) => setText(e.target.value)} rows={5} className="mt-1 w-full rounded-2xl border border-iwb-sand px-4 py-2" />
             </label>
             <PlaceholderWarning text={text} />
+            <TimeMismatch text={text} time={textLine?.fromTime ?? null} />
             {descriptionChanged && canSaveToLibrary && (
               <TextScope toLibrary={textToLibrary} onChange={setTextToLibrary} rich={hasRichFormatting(first?.description)} />
             )}
@@ -1579,6 +1589,7 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
               <textarea value={text} onChange={(e) => setText(e.target.value)} rows={6} className="mt-1 w-full rounded-2xl border border-iwb-sand px-4 py-2" />
             </label>
             <PlaceholderWarning text={text} />
+            <TimeMismatch text={text} time={textLine?.fromTime ?? null} />
             {descriptionChanged && canSaveToLibrary && (
               <TextScope toLibrary={textToLibrary} onChange={setTextToLibrary} rich={hasRichFormatting(textLine?.description)} />
             )}

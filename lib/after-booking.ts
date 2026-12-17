@@ -14,26 +14,40 @@ import { toSalesforceTime } from './line-times'
 export const ACTUAL_COST_CURRENCIES = ['EUR', 'USD', 'GBP'] as const
 export type ActualCostCurrency = (typeof ACTUAL_COST_CURRENCIES)[number]
 
-export type AfterBookingKey = 'trainNumber' | 'travelClass' | 'arrivalTime' | 'seats' | 'bookedTime' | 'cardUsed' | 'actualCost'
+export type AfterBookingKey = 'serviceDate' | 'trainNumber' | 'travelClass' | 'arrivalTime' | 'seats' | 'bookedTime' | 'cardUsed' | 'actualCost'
 
-/** The boxes for a line, by its component type, in reading order. Actual cost shows on every line. */
+/**
+ * The boxes for a line, by its component type, in reading order. Actual cost shows on every line.
+ * Derek (Dec 17 2026): the date and time of every booking can change with availability, so every
+ * line but a hotel stay (whose dates are its nights) has its date and its time.
+ */
 export function afterBookingKeys(componentType: string | null): AfterBookingKey[] {
   switch (categoryOf(componentType)) {
     case 'trains':
-      return ['trainNumber', 'travelClass', 'arrivalTime', 'seats', 'actualCost']
+      return ['serviceDate', 'bookedTime', 'trainNumber', 'travelClass', 'arrivalTime', 'seats', 'actualCost']
     case 'flights':
-      return ['travelClass', 'actualCost']
+      return ['serviceDate', 'travelClass', 'actualCost']
     case 'lodging':
       return ['cardUsed', 'actualCost']
-    case 'restaurants':
-      return ['bookedTime', 'actualCost']
     default:
-      return ['actualCost']
+      // Car services (pick-up time), tours (start), restaurants (table), other.
+      return ['serviceDate', 'bookedTime', 'actualCost']
   }
+}
+
+/** What the time box is called for this line ("Pick-up time" for a car). */
+export function bookedTimeKind(componentType: string | null): 'pickup' | 'departure' | 'start' | 'table' {
+  const category = categoryOf(componentType)
+  if (category === 'cars') return 'pickup'
+  if (category === 'trains') return 'departure'
+  if (category === 'restaurants') return 'table'
+  return 'start'
 }
 
 /** The form's values, as typed. Only the keys the line shows are saved. */
 export interface AfterBookingEdit {
+  /** "YYYY-MM-DD" or blank. */
+  serviceDate: string
   trainNumber: string
   travelClass: string
   /** "HH:mm" or blank. */
@@ -48,7 +62,7 @@ export interface AfterBookingEdit {
 }
 
 export class AfterBookingError extends Error {
-  constructor(public readonly reason: 'tooLong' | 'time' | 'amount' | 'currency' | 'cardNumber') {
+  constructor(public readonly reason: 'tooLong' | 'time' | 'amount' | 'currency' | 'cardNumber' | 'date') {
     super(reason)
     this.name = 'AfterBookingError'
   }
@@ -96,11 +110,42 @@ function cleanTime(text: string): string | null {
   return value
 }
 
-/** The Salesforce fields to write for this line's boxes. Throws AfterBookingError on bad input. */
-export function toAfterBookingFields(componentType: string | null, edit: AfterBookingEdit): Record<string, unknown> {
+const DATE = /^\d{4}-\d{2}-\d{2}$/
+
+/** Days from the trip's departure to a date, as Sugati's Day number (Day 1 = departure). */
+export function dayNumber(departureDate: string | null, date: string): number | null {
+  if (!departureDate || !DATE.test(departureDate)) return null
+  const days = Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${departureDate}T00:00:00Z`)) / 86_400_000)
+  return days >= 0 && days < 60 ? days + 1 : null
+}
+
+/**
+ * The Salesforce fields to write for this line's boxes. Throws AfterBookingError on bad input.
+ * `line` is the line as saved: a new date moves its To date by the same number of days and its
+ * Day number with it.
+ */
+export function toAfterBookingFields(
+  componentType: string | null,
+  edit: AfterBookingEdit,
+  line: { serviceDate: string | null; toDate: string | null; departureDate: string | null } = { serviceDate: null, toDate: null, departureDate: null },
+): Record<string, unknown> {
   const fields: Record<string, unknown> = {}
   for (const key of afterBookingKeys(componentType)) {
     switch (key) {
+      case 'serviceDate': {
+        const date = (edit.serviceDate ?? '').trim()
+        // Blank or unchanged: leave the dates alone.
+        if (!date || date === line.serviceDate) break
+        if (!DATE.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`))) throw new AfterBookingError('date')
+        fields.sugati__SB_From_Date__c = date
+        if (line.serviceDate && line.toDate && DATE.test(line.toDate)) {
+          const shift = Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${line.serviceDate}T00:00:00Z`)) / 86_400_000)
+          fields.sugati__SB_To_Date__c = new Date(Date.parse(`${line.toDate}T00:00:00Z`) + shift * 86_400_000).toISOString().slice(0, 10)
+        } else fields.sugati__SB_To_Date__c = date
+        const day = dayNumber(line.departureDate, date)
+        if (day !== null) fields.sugati__SB_Day__c = day
+        break
+      }
       case 'trainNumber':
         fields.sugati__SB_Train__c = cleanText(edit.trainNumber, 50)
         break

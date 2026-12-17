@@ -18,7 +18,7 @@ import {
   type PricingDay,
 } from '@/lib/pricing'
 import type { LineCost, LinePricingInfo, TripPricing } from '@/lib/salesforce/pricing'
-import { savePricesAction } from './actions'
+import { savePricesAction, savePricingDetails } from './actions'
 import { SEND_PRICING_EVENT } from '../workflow-bar'
 import { canSendPricing } from '@/lib/workflow'
 import { useLeaveWarning, useWorking } from '@/components/working'
@@ -282,6 +282,7 @@ export function PricingView({ tripId, trip, days, costs, info, rates, canEdit }:
                           {line.whereToGoName && ` · ${line.whereToGoName}`}
                         </span>
                         {problem && <span role="alert" className="block text-xs text-red-700">{t.errors[problem]}</span>}
+                        <BookingDetails key={`${line.id}-${line.bookingNote ?? ''}-${line.fromTime ?? ''}`} tripId={tripId} line={line} canEdit={canEdit} />
                         {alternatives.length > 0 && (
                           <details className="mt-1 text-xs">
                             <summary className="cursor-pointer text-iwb-charcoal/70">{t.options(alternatives.length)}</summary>
@@ -419,5 +420,53 @@ function Figure({ label, value, strong = false }: { label: string; value: string
       <span className="block text-xs uppercase tracking-wide text-iwb-charcoal/60">{label}</span>
       <span className={`block font-display ${strong ? 'text-2xl text-iwb-green' : 'text-lg text-iwb-charcoal'}`}>{value}</span>
     </div>
+  )
+}
+
+/**
+ * Notes and the time for the booker, from the Pricing tab (Derek, Dec 17 2026). Saved on the line
+ * itself (Booking Note, From time), so Build, Pricing and the booking task all show the same.
+ */
+function BookingDetails({ tripId, line, canEdit }: { tripId: string; line: DayLine; canEdit: boolean }) {
+  const t = useStrings().pricing.details
+  const router = useRouter()
+  const [note, setNote] = useState(line.bookingNote ?? '')
+  const [time, setTime] = useState((line.fromTime ?? '').slice(0, 5))
+  const [state, setState] = useState<{ busy: boolean; message: string | null }>({ busy: false, message: null })
+  const changed = note !== (line.bookingNote ?? '') || time !== (line.fromTime ?? '').slice(0, 5)
+  return (
+    <details className="mt-1 text-xs">
+      <summary className="cursor-pointer text-iwb-green">
+        {t.open}
+        {(line.bookingNote || line.fromTime) && <span className="text-iwb-charcoal/60"> · {[line.fromTime?.slice(0, 5), line.bookingNote].filter(Boolean).join(' · ')}</span>}
+      </summary>
+      <div className="mt-1 space-y-1">
+        <label className="block">
+          <span className="text-iwb-charcoal/70">{t.time}</span>
+          <input type="time" value={time} disabled={!canEdit || state.busy} onChange={(e) => setTime(e.target.value)} className="ml-2 rounded-full border border-iwb-sand px-2 py-0.5" />
+        </label>
+        <label className="block">
+          <span className="text-iwb-charcoal/70">{t.note}</span>
+          <textarea value={note} maxLength={255} rows={2} disabled={!canEdit || state.busy} onChange={(e) => setNote(e.target.value)} placeholder={t.placeholder} className="mt-0.5 w-full rounded-xl border border-iwb-sand px-2 py-1" />
+        </label>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            disabled={!canEdit || !changed || state.busy}
+            onClick={async () => {
+              setState({ busy: true, message: null })
+              const result = await savePricingDetails(tripId, line.id, note, time)
+              setState({ busy: false, message: result.ok ? t.saved : result.error })
+              if (result.ok) router.refresh()
+            }}
+            className="rounded-full border border-iwb-green px-2 py-0.5 font-bold text-iwb-green disabled:opacity-40"
+          >
+            {t.save}
+          </button>
+          {state.message && <span className="text-iwb-charcoal/70">{state.message}</span>}
+        </div>
+        <p className="text-iwb-charcoal/60">{t.hint}</p>
+      </div>
+    </details>
   )
 }

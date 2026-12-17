@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { AfterBookingError, afterBookingKeys, cleanCardUsed, parseCost, toAfterBookingFields, type AfterBookingEdit } from './after-booking'
 
 const blank: AfterBookingEdit = {
+  serviceDate: '',
   trainNumber: '',
   travelClass: '',
   arrivalTime: '',
@@ -15,12 +16,29 @@ const blank: AfterBookingEdit = {
 
 describe('afterBookingKeys', () => {
   it('shows train boxes on rail lines and actual cost everywhere', () => {
-    expect(afterBookingKeys('Rail')).toEqual(['trainNumber', 'travelClass', 'arrivalTime', 'seats', 'actualCost'])
+    expect(afterBookingKeys('Rail')).toEqual(['serviceDate', 'bookedTime', 'trainNumber', 'travelClass', 'arrivalTime', 'seats', 'actualCost'])
     expect(afterBookingKeys('Accommodation')).toEqual(['cardUsed', 'actualCost'])
-    expect(afterBookingKeys('Dinner Reservation')).toEqual(['bookedTime', 'actualCost'])
-    expect(afterBookingKeys('Int Flight')).toEqual(['travelClass', 'actualCost'])
-    expect(afterBookingKeys('Tour')).toEqual(['actualCost'])
-    expect(afterBookingKeys('Private Road Transfer')).toEqual(['actualCost'])
+    expect(afterBookingKeys('Dinner Reservation')).toEqual(['serviceDate', 'bookedTime', 'actualCost'])
+    expect(afterBookingKeys('Int Flight')).toEqual(['serviceDate', 'travelClass', 'actualCost'])
+    expect(afterBookingKeys('Tour')).toEqual(['serviceDate', 'bookedTime', 'actualCost'])
+    expect(afterBookingKeys('Private Road Transfer')).toEqual(['serviceDate', 'bookedTime', 'actualCost'])
+  })
+})
+
+describe('date and time of a booking (Derek, Dec 17 2026)', () => {
+  it('moves the date, the To date by as many days, and the Day number', () => {
+    const fields = toAfterBookingFields('Private Road Transfer', { ...blank, serviceDate: '2027-05-04', bookedTime: '11:30' }, { serviceDate: '2027-05-03', toDate: '2027-05-03', departureDate: '2027-05-01' })
+    expect(fields).toMatchObject({ sugati__SB_From_Date__c: '2027-05-04', sugati__SB_To_Date__c: '2027-05-04', sugati__SB_Day__c: 4, sugati__SB_From_Time__c: '11:30' })
+  })
+
+  it('leaves an unchanged or blank date alone', () => {
+    const fields = toAfterBookingFields('Tour', { ...blank, serviceDate: '2027-05-03' }, { serviceDate: '2027-05-03', toDate: '2027-05-03', departureDate: '2027-05-01' })
+    expect(fields).not.toHaveProperty('sugati__SB_From_Date__c')
+    expect(toAfterBookingFields('Tour', blank)).not.toHaveProperty('sugati__SB_From_Date__c')
+  })
+
+  it('refuses a date that is not a date', () => {
+    expect(() => toAfterBookingFields('Tour', { ...blank, serviceDate: '4 May' })).toThrow(AfterBookingError)
   })
 })
 
