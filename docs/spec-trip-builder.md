@@ -746,3 +746,8 @@ Open: voice notes (needs a speech-to-text step, e.g. Workers AI Whisper); whethe
 - **No supplier:** "Change supplier" offers "No supplier" (still blocked while the line has a price).
 - **Save to library for any note line:** a City Info, Free Time or note line with no library item becomes a new City Info item in its city when "This trip and the library" is chosen, so the next trip finds it.
 - **At a glance (Apex IWBItineraryGlance):** tours and excursions now show meeting point, guide and contact before release too (guide falls back to the line's driver/guide name). Needs an `sf project deploy` of the class and its test.
+
+## Derek's Dec 17 notes, batch 4: tell the AI what went wrong (Dec 17 2026)
+
+- **"Tell the AI what went wrong"** on the Build tab (above the days) and Preview: the builder writes what pulled wrong; the AI reads every line of the trip, including Recommendations-only lines and client options the Build tab groups, and proposes changes (update title / client text / time, remove a line, move a line to a day) plus general lessons. Nothing changes until the builder ticks and applies. It never changes suppliers or invents places: it says so and leaves that to the builder (`lib/trip-feedback.ts`).
+- **Lessons** the builder keeps go in the Salesforce File "IWB AI Lessons" (next to the IWB Build Standard; last 80 kept, newest last; Derek can edit it in Salesforce). Every "Plan the days" reads them (`lib/salesforce/ai-lessons.ts`). Learning from edited trips also continues through "booked N×": the planner prefers what the team actually puts on real trips over the last two years.

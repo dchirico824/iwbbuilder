@@ -450,6 +450,23 @@ export const en = {
       notEmpty: 'This trip already has lines.',
     },
   },
+  feedback: {
+    title: 'Tell the AI what went wrong',
+    hint: 'Something pulled wrong on the trip or the digital itinerary? Say what is wrong and how it should be. The AI proposes the changes for you to check, and keeps a lesson for future trips.',
+    placeholder: 'e.g. Day 2 shows Vogelino with 3 dinner options; it should only be our dinner reservation. Day 7 has aperitivo spots after dinner that should not be there.',
+    ask: 'Ask the AI to fix it',
+    thinking: 'Reading the trip…',
+    empty: 'Write a bit more about what is wrong.',
+    failed: 'The AI could not read the trip. Try again.',
+    noChanges: 'No line changes: see the reply above.',
+    remove: (name: string) => `Remove ${name}`,
+    move: (name: string, day: number) => `Move ${name} to Day ${day}`,
+    update: (name: string, what: string) => `Change ${name}: ${what}`,
+    lessonsTitle: 'Lessons for future trips',
+    apply: 'Apply what is ticked',
+    applying: 'Applying…',
+    applied: (changes: number, lessons: number) => `${changes} change${changes === 1 ? '' : 's'} made${lessons ? `, ${lessons} lesson${lessons === 1 ? '' : 's'} kept for future trips` : ''}.`,
+  },
   dayView: {
     picks: {
       title: 'City picks',

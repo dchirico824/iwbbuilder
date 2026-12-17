@@ -33,6 +33,7 @@ import { swappedInCities } from '@/lib/city-recommendations'
 import { DAY_TITLE_RECORD_TYPE, isMenuLine, kindOf, MENU_LINES, PLACE_KINDS, PRICED_KINDS, RECORD_TYPE_FOR_KIND, type RowKind } from '@/lib/day-view'
 import {
   carrierSuggestions,
+  loadDayLines,
   countLines,
   loadLibrary,
   loadRoomTypes,
@@ -61,6 +62,10 @@ import { buildFromPlan } from '@/lib/salesforce/plan-build'
 import { applyAnswers, type ItemPicks, type PlanAnswers, type TripPlan } from '@/lib/trip-plan'
 import { getEnv } from '@/lib/env'
 import { lineImageUrl } from '@/lib/line-media'
+import { claudeJson } from '@/lib/ai/claude'
+import { stripHtml, toHtml } from '@/lib/html-text'
+import { addLessons } from '@/lib/salesforce/ai-lessons'
+import { FEEDBACK_SCHEMA, FEEDBACK_SYSTEM, feedbackPrompt, parseProposal, type FeedbackChange, type FeedbackLine, type FeedbackProposal } from '@/lib/trip-feedback'
 
 const SF_ID = /^[a-zA-Z0-9]{15,18}$/
 
@@ -914,4 +919,78 @@ export async function saveLocation(tripId: string, lineId: string, change: { add
       if (address) await client.update('sugati__Supplier__c', line.sugati__SB_Supplier__c, { sugati__S_Street__c: address })
     } else throw new Error('NO_LIBRARY_PLACE')
   })
+}
+
+// ---------------------------------------------------------------------------------------
+// "Tell the AI what went wrong" (Derek, Dec 17 2026, batch 4): the builder's feedback → proposed
+// line changes to review, then applied; the general lessons are kept for future plans.
+// ---------------------------------------------------------------------------------------
+
+export type FeedbackResult = { ok: true; proposal: FeedbackProposal } | { ok: false; error: string }
+
+/** Read the whole trip (Recommendations lines and client options too) and propose fixes. Writes nothing. */
+export async function proposeTripFixes(tripId: string, feedback: string): Promise<FeedbackResult> {
+  try {
+    if (!SF_ID.test(tripId)) return { ok: false, error: 'invalid' }
+    const text = String(feedback ?? '').trim().slice(0, 4000)
+    if (text.length < 5) return { ok: false, error: 'empty' }
+    const session = await builder()
+    const [trip, lines] = await Promise.all([getTripHeader(session.sf, tripId), loadDayLines(session.sf, tripId)])
+    const rows: FeedbackLine[] = lines.slice(0, 400).map((l) => ({
+      id: l.id,
+      day: l.day,
+      type: l.recordTypeName,
+      title: l.title,
+      supplier: l.supplierName,
+      place: l.activityName,
+      time: l.fromTime,
+      text: l.description ? stripHtml(l.description) : null,
+      recommendationsOnly: Boolean(l.hideDayByDay),
+      option: l.optionNumber ?? null,
+    }))
+    const raw = await claudeJson({
+      apiKey: getEnv().ANTHROPIC_API_KEY,
+      system: FEEDBACK_SYSTEM,
+      user: feedbackPrompt(trip?.name ?? tripId, rows, text),
+      schema: FEEDBACK_SCHEMA as unknown as Record<string, unknown>,
+      effort: 'medium',
+      maxTokens: 16000,
+    })
+    const maxDay = Math.max(1, ...lines.map((l) => l.day ?? 1)) + 1
+    return { ok: true, proposal: parseProposal(raw, new Set(lines.map((l) => l.id)), maxDay) }
+  } catch (error) {
+    console.error('proposeTripFixes failed', error)
+    return { ok: false, error: error instanceof Error ? error.message : 'failed' }
+  }
+}
+
+/** Apply the changes the builder kept, and save the lessons they kept. */
+export async function applyTripFixes(tripId: string, changes: FeedbackChange[], lessons: string[]): Promise<EditResult & { lessonsSaved?: number }> {
+  const session = await builder().catch(() => null)
+  const result = await attempt(tripId, async (client) => {
+    const list = Array.isArray(changes) ? changes.slice(0, 40) : []
+    const removes = list.filter((c) => c.action === 'remove').map((c) => c.lineId)
+    for (const change of list) {
+      if (change.action === 'update') {
+        ids([change.lineId])
+        const time = change.time && /^([01]\d|2[0-3]):[0-5]\d$/.test(change.time) ? change.time : undefined
+        await updateLineText(client, tripId, change.lineId, {
+          ...(change.title ? { title: String(change.title).slice(0, 255) } : {}),
+          ...(change.clientText ? { description: toHtml(String(change.clientText).slice(0, 3000)) } : {}),
+          ...(time ? { fromTime: time } : {}),
+        })
+      } else if (change.action === 'move' && Number.isInteger(change.day)) {
+        await moveLines(client, tripId, ids([change.lineId]), change.day)
+      }
+    }
+    if (removes.length > 0) await removeLines(client, tripId, ids(removes))
+  })
+  if (!result.ok) return result
+  let lessonsSaved = 0
+  const kept = (Array.isArray(lessons) ? lessons : []).map(String).filter((l) => l.trim())
+  if (kept.length > 0 && session) lessonsSaved = await addLessons(session.sf, kept, session.name ?? '').catch((error) => {
+    console.error('lessons not saved', error)
+    return 0
+  })
+  return { ...result, lessonsSaved }
 }

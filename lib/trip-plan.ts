@@ -200,6 +200,8 @@ export function libraryText(refs: readonly LibraryRef[]): string {
 export function planSystemPrompt(input: {
   standard: { text: string; referenceTrip: string | null } | null
   library: string
+  /** What builders told the AI after earlier trips ("IWB AI Lessons" File), newest last. */
+  lessons?: string
 }): string {
   return [
     'You are an Italy With Bella trip builder. You plan a client\'s whole trip day by day from their consultation call(s), using only items from the IWB library below, and you list what the builder must decide before anything is built.',
@@ -218,6 +220,9 @@ export function planSystemPrompt(input: {
               ]
             : []),
         ]
+      : []),
+    ...(input.lessons?.trim()
+      ? ['', '=== LESSONS FROM IWB TRIP BUILDERS (mistakes on earlier trips; follow them, newest wins) ===', input.lessons.trim(), '=== END OF LESSONS ===']
       : []),
     '',
     'How to plan:',

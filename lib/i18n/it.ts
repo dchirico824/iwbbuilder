@@ -454,6 +454,23 @@ export const it: Strings = {
       notEmpty: 'Questo viaggio ha già delle righe.',
     },
   },
+  feedback: {
+    title: 'Di’ all’AI cosa ha sbagliato',
+    hint: 'Qualcosa è uscito sbagliato nel viaggio o nell’itinerario digitale? Scrivi cosa non va e come dovrebbe essere. L’AI propone le modifiche da controllare e tiene una lezione per i prossimi viaggi.',
+    placeholder: 'es. Il giorno 2 mostra Vogelino con 3 opzioni di cena; dovrebbe esserci solo la nostra prenotazione.',
+    ask: 'Chiedi all’AI di correggere',
+    thinking: 'Sto leggendo il viaggio…',
+    empty: 'Scrivi qualcosa in più su cosa non va.',
+    failed: 'L’AI non è riuscita a leggere il viaggio. Riprova.',
+    noChanges: 'Nessuna modifica alle righe: vedi la risposta sopra.',
+    remove: (name: string) => `Rimuovi ${name}`,
+    move: (name: string, day: number) => `Sposta ${name} al giorno ${day}`,
+    update: (name: string, what: string) => `Modifica ${name}: ${what}`,
+    lessonsTitle: 'Lezioni per i prossimi viaggi',
+    apply: 'Applica le voci spuntate',
+    applying: 'Applico…',
+    applied: (changes: number, lessons: number) => `${changes} modific${changes === 1 ? 'a' : 'he'} fatt${changes === 1 ? 'a' : 'e'}${lessons ? `, ${lessons} lezion${lessons === 1 ? 'e' : 'i'} salvat${lessons === 1 ? 'a' : 'e'} per i prossimi viaggi` : ''}.`,
+  },
   dayView: {
     picks: {
       title: 'Scelte per città',
