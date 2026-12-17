@@ -736,3 +736,13 @@ Open: voice notes (needs a speech-to-text step, e.g. Workers AI Whisper); whethe
 - **Rules enforced after the AI** (`normalisePlan`): Day 1 is the flight out (a plan that lands on Day 1 moves a day later); one general "Aperitivo Time" per city on its first day, before dinner, pointing to Recommendations with no bar names; every day gets a title ("Rome · Vatican Tour", "Travel to Florence"), written as the day's Day Summary line.
 - **Planner rules added:** day titles in one style, travel times on every transfer/train/ferry, meals near the hotel in larger cities, things to do and a gelato stop on days without a tour.
 - **Journey summary** is written right after "Build this plan" (it was only written after an edit, at Preview or at Send). It still needs the trip's itinerary configuration, which Sugati creates the first time the digital itinerary is opened.
+
+## Derek's Dec 17 notes, batch 2: editing items (Dec 17 2026)
+
+- **+ Add line** has one choice per Sugati component: Private car service (NCC, Private Road Transfer), Walk or taxi (Transfer, no supplier, never booked; shows as a note row), Rental car (Car Hire), Flight, Ferry, Welcome to the city (City Info, "Welcome to <city>"), Time zone change and Note (Notes, or Free Time where the org has no Notes type). Welcome, time zone and walk/taxi lines get a first client text from the AI to edit.
+- **Read before adding:** in the library list, click a name to see the full name, all tags and the client text from the library.
+- **Photos:** the line panel shows every photo on the line (Supplier Booking Images); ✕ takes one off this trip's line (the library file stays); add by upload or by pasting a copied image.
+- **Address and map pin:** "Edit address or map pin" saves on the library place: a tour or place (What to do) keeps Address and Google Maps link; a hotel or supplier keeps its street. Every trip using the place shows it.
+- **No supplier:** "Change supplier" offers "No supplier" (still blocked while the line has a price).
+- **Save to library for any note line:** a City Info, Free Time or note line with no library item becomes a new City Info item in its city when "This trip and the library" is chosen, so the next trip finds it.
+- **At a glance (Apex IWBItineraryGlance):** tours and excursions now show meeting point, guide and contact before release too (guide falls back to the line's driver/guide name). Needs an `sf project deploy` of the class and its test.

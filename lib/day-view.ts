@@ -108,6 +108,30 @@ const KIND_BY_RECORD_TYPE: Record<string, RowKind> = {
   'City Info': 'sight',
 }
 
+/**
+ * The extra "+ Add line" choices (Derek, Dec 17 2026: one per Sugati component): the record type,
+ * the row kind it shows as, the title it starts with, and whether the AI writes its client text.
+ * "Notes" falls back to Free Time where the org has no Notes record type.
+ */
+export const MENU_LINES = {
+  note: { recordTypes: ['Notes', 'Free Time'], kind: 'note', title: 'Note', aiText: false },
+  walkTaxi: { recordTypes: ['Transfer'], kind: 'note', title: 'Walk or Taxi to the Station', aiText: true },
+  rental: { recordTypes: ['Car Hire'], kind: 'car', title: 'Rental Car', aiText: false },
+  welcome: { recordTypes: ['City Info'], kind: 'sight', title: 'Welcome to {city}', aiText: true },
+  timeZone: { recordTypes: ['Notes', 'Free Time'], kind: 'note', title: 'Time Zone Change', aiText: true },
+  flight: { recordTypes: ['Int Flight'], kind: 'travel', title: 'Flight', aiText: false },
+  ferry: { recordTypes: ['Ferry'], kind: 'travel', title: 'Ferry', aiText: false },
+} as const satisfies Record<string, { recordTypes: readonly string[]; kind: RowKind; title: string; aiText: boolean }>
+
+export type MenuLine = keyof typeof MENU_LINES
+export const isMenuLine = (choice: string): choice is MenuLine => Object.prototype.hasOwnProperty.call(MENU_LINES, choice)
+
+/** The title a menu line starts with ("Welcome to Cortona"). */
+export function menuLineTitle(choice: MenuLine, city: string | null): string {
+  const title: string = MENU_LINES[choice].title
+  return title.includes('{city}') ? (city ? title.replace('{city}', city) : title.replace(' {city}', '')) : title
+}
+
 /** The Supplier Booking record type each "+ Add line" choice creates. */
 export const RECORD_TYPE_FOR_KIND: Record<RowKind, string> = {
   stay: 'Accommodation',
@@ -247,7 +271,8 @@ export function buildRows(dayLines: readonly DayLine[], context: DayContext): Ro
 
   for (const line of [...dayLines].sort(position)) {
     if (isDayTitle(line)) continue
-    const kind = kindOf(line.recordTypeName)
+    // A Transfer line with no supplier is a walk or taxi note (Derek, Dec 17 2026), not a car to book.
+    const kind = line.recordTypeName === 'Transfer' && !line.supplierId ? 'note' : kindOf(line.recordTypeName)
     if (PRICED_KINDS.includes(kind)) {
       const key = line.choiceId ?? line.id
       priced.set(key, [...(priced.get(key) ?? []), line])

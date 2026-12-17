@@ -30,7 +30,7 @@
  }
  @IsTest static void excursionContactLayoutAndUnpublish(){
   sugati__Supplier_Booking__c r=make('Excursion');update new sugati__Supplier_Booking__c(Id=r.Id,sugati__SB_Name_Of_Driver__c='QA Guide',sugati__SB_Phone_No__c='+39 000 000000',sugati__SB_Pickup_Point__c='QA museum entrance',sugati__SB_From_Time__c='14:00',sugati__SB_To_Time__c='17:30');
-  String view=read(r.Id).sugati__SB_Itinerary_At_A_Glance__c;System.assert(view.contains('Explore historic streets'));System.assert(!view.contains('QA Guide'));
+  String view=read(r.Id).sugati__SB_Itinerary_At_A_Glance__c;System.assert(view.contains('Explore historic streets'));System.assert(view.contains('Guide:</strong> QA Guide'));System.assert(view.contains('Contact:</strong> +39 000 000000'));System.assert(view.contains('Meeting point:</strong> QA museum entrance'));
   approve(r.Id);view=read(r.Id).sugati__SB_Itinerary_At_A_Glance__c;System.assert(view.contains('Guide:</strong> QA Guide'));System.assert(view.contains('Contact:</strong> +39 000 000000'));System.assert(view.contains('Meeting point:</strong> QA museum entrance'));System.assert(view.contains('2:00 PM'));System.assert(view.contains('5:30 PM'));
   update new sugati__Supplier_Booking__c(Id=r.Id,sugati__SB_Phone_No__c=null,sugati__SB_Name_Of_Driver__c=null);view=read(r.Id).sugati__SB_Itinerary_At_A_Glance__c;System.assert(!view.contains('Contact:'));System.assert(!view.contains('Guide:'));
   update new sugati__Supplier_Booking__c(Id=r.Id,Publish_Final_Details__c=false);System.assert(!read(r.Id).sugati__SB_Itinerary_At_A_Glance__c.contains('QA museum entrance'));

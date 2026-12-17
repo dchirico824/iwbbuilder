@@ -65,7 +65,9 @@ public class IWBItineraryGlance {
      String meet=fromClientText(r.sugati__SB_Itinerary_Description__c,'Meeting point'),guideText=fromClientText(r.sugati__SB_Itinerary_Description__c,'Guide');
      if(String.isBlank(meet))meet=r.sugati__SB_Pickup_Point__c;
      if(String.isBlank(guideText))guideText=r.IWB_Guide_Name__c;
-     text+=line('Meeting point',meet)+line('Guide',guideText);
+     if(String.isBlank(guideText))guideText=r.sugati__SB_Name_Of_Driver__c;
+     // Derek (Dec 17 2026): excursions show title, guide, contact and meeting point at a glance.
+     text+=line('Meeting point',meet)+wrap(join(pair('Guide',guideText),pair('Contact',r.sugati__SB_Phone_No__c),' · '));
     }
     if(released&&new Set<String>{'Excursion','Tour'}.contains(type)){
      String guide=pair('Guide',r.sugati__SB_Name_Of_Driver__c),phone=pair('Contact',r.sugati__SB_Phone_No__c);
