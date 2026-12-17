@@ -7,6 +7,7 @@
 import { soqlString, type SalesforceClient } from './client'
 import { loadPreviewLines } from './day-lines'
 import { getTripHeader } from './trip'
+import { mergeDayCovers, parseDayCovers, pickDayCovers, sameCovers, type CoverLine } from '../day-cover'
 import {
   markSummary,
   sameSummary,
@@ -209,4 +210,62 @@ async function isDefaultSummary(client: SalesforceClient, stored: string): Promi
     `SELECT sugati_journey__Trip_Summary_Content__c FROM ${CONFIG} WHERE sugati_journey__Is_Default__c = true LIMIT 1`,
   )
   return summaryState(stored, fallback?.sugati_journey__Trip_Summary_Content__c ?? null) === 'default'
+}
+
+/**
+ * Fill each day's cover photo on the digital itinerary (lib/day-cover.ts). Four reads and at
+ * most one write; nothing before the itinerary settings exist.
+ */
+export async function refreshDayCovers(client: SalesforceClient, tripId: string): Promise<'noConfig' | 'upToDate' | 'written'> {
+  const [row] = await client.soql<Record<string, unknown>>(
+    `SELECT sugati_journey__Itinerary_Configuration__c, sugati_journey__Itinerary_Configuration__r.sugati_journey__Day_Cover_Image_JSON__c
+     FROM Opportunity WHERE Id = ${soqlString(tripId)}`,
+  )
+  const configId = (row?.sugati_journey__Itinerary_Configuration__c as string) ?? null
+  if (!configId) return 'noConfig'
+  const stored = parseDayCovers(
+    (row.sugati_journey__Itinerary_Configuration__r as { sugati_journey__Day_Cover_Image_JSON__c?: string | null } | null)?.sugati_journey__Day_Cover_Image_JSON__c,
+  )
+  const lines = await client.soql<Record<string, unknown>>(
+    `SELECT Id, sugati__SB_Day__c, sugati__SB_Order__c, RecordType.Name, sugati__SB_Hide_In_Itinerary_Day_By_Day__c, sugati__S_SB_Option_Number__c,
+       (SELECT sugati__SBI_Attachement_Id__c, sugati__SBI_Is_External_Image__c, sugati__SBI_External_Image_URL__c
+        FROM sugati__SupplierBookingImages__r ORDER BY sugati__SBI_Order__c NULLS LAST LIMIT 1)
+     FROM sugati__Supplier_Booking__c
+     WHERE sugati__SB_Opportunity__c = ${soqlString(tripId)} AND sugati__SB_Show_in_Itinerary__c = true`,
+  )
+  type Image = { sugati__SBI_Attachement_Id__c?: string | null; sugati__SBI_Is_External_Image__c?: boolean; sugati__SBI_External_Image_URL__c?: string | null }
+  const imageOf = (line: Record<string, unknown>) => (line.sugati__SupplierBookingImages__r as { records?: Image[] } | null)?.records?.[0] ?? null
+  const fileIds = [...new Set(lines.map(imageOf).map((image) => (image && !image.sugati__SBI_Is_External_Image__c ? image.sugati__SBI_Attachement_Id__c?.trim() : null)).filter((id): id is string => Boolean(id) && /^06[89]/.test(id!)))]
+  const versions = fileIds.filter((id) => id.startsWith('068'))
+  const documents = fileIds.filter((id) => id.startsWith('069'))
+  const clauses = [versions.length ? `ContentVersionId IN (${versions.map(soqlString).join(',')})` : null, documents.length ? `ContentDocumentId IN (${documents.map(soqlString).join(',')})` : null].filter(Boolean)
+  const links = clauses.length
+    ? await client.soql<{ ContentVersionId: string; ContentDocumentId: string; ContentDownloadUrl: string | null }>(
+        `SELECT ContentVersionId, ContentDocumentId, ContentDownloadUrl FROM ContentDistribution WHERE ${clauses.join(' OR ')}`,
+      )
+    : []
+  // A photo with no public link is skipped (Journey needs one); the next best line is used.
+  const publicUrl = new Map<string, string>()
+  for (const link of links)
+    if (link.ContentDownloadUrl)
+      for (const id of [link.ContentVersionId, link.ContentDocumentId]) {
+        if (!publicUrl.has(id.slice(0, 15))) publicUrl.set(id.slice(0, 15), link.ContentDownloadUrl)
+      }
+  const photoUrl = (image: Image | null) => {
+    if (!image) return null
+    if (image.sugati__SBI_Is_External_Image__c) return /^https:\/\//i.test(image.sugati__SBI_External_Image_URL__c ?? '') ? image.sugati__SBI_External_Image_URL__c!.trim() : null
+    return publicUrl.get((image.sugati__SBI_Attachement_Id__c ?? '').trim().slice(0, 15)) ?? null
+  }
+  const coverLines: CoverLine[] = lines.map((line) => ({
+    day: (line.sugati__SB_Day__c as number) ?? null,
+    order: (line.sugati__SB_Order__c as number) ?? null,
+    recordTypeName: (line.RecordType as { Name?: string } | null)?.Name ?? '',
+    hidden: Boolean(line.sugati__SB_Hide_In_Itinerary_Day_By_Day__c),
+    alternative: Number(line.sugati__S_SB_Option_Number__c ?? 1) > 1,
+    photoUrl: photoUrl(imageOf(line)),
+  }))
+  const next = mergeDayCovers(stored, pickDayCovers(coverLines), [...publicUrl.values()])
+  if (sameCovers(stored, next)) return 'upToDate'
+  await client.update(CONFIG, configId, { sugati_journey__Day_Cover_Image_JSON__c: JSON.stringify(next) })
+  return 'written'
 }
