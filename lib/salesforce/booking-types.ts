@@ -112,6 +112,8 @@ export interface BookingDetail extends BookingSummary {
   actualCostCurrency: string | null
   seats: string | null
   cardUsed: string | null
+  /** From the Pricing tab (Derek, Dec 17 2026): the priced cost in the supplier's currency and the client price. */
+  priced?: { net: number | null; netCurrency: string | null; sell: number | null; sellCurrency: string | null } | null
 }
 
 /** A traveller as the booking drawer lists them. */

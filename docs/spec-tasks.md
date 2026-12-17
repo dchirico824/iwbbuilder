@@ -500,3 +500,14 @@ From the team's feedback on the task app. No new fields: all existing Sugati fie
 ## Booking conversation (Dec 15 2026, Peter)
 
 The task drawer has a **Conversation** box. Bookers and the trip builder use it for questions and issues about a line. Messages are Chatter text posts on the Supplier Booking (feed tracking is on), so they stay with the booking and also show in Salesforce. Sending a message pings the other side by Slack DM: the trip owner when the booker writes, otherwise the booker. The DM comes from the "IWB Team App" Slack bot (Worker secret `SLACK_BOT_TOKEN`, scopes chat:write, users:read, users:read.email; people are matched by email). It links to `/my-work?scope=all&line=<id>`, which opens that drawer. Without the token, messages still save and the drawer says the ping didn't go out. This replaces the "Slack thread" planned in the drawer (roles.md).
+
+## Derek's Dec 17 notes, batch 3: tasks and pricing (Dec 17 2026)
+
+- **Date and time on every booking:** the After booking section has the line's date (From date; the To date and Day number move with it) and its time (Pick-up time for cars, Departure for trains, Start for tours, Table time for restaurants) on every line but hotel stays.
+- **Change notice:** when the booker changes a booking's date, time, meeting/pick-up point or drop-off, a message goes into the booking's conversation (and a Slack ping where set up) telling the trip builder to check the client text and At a glance.
+- **Text vs time check:** the drawer and Build's line panel warn when the client text names a time that is not the line's time.
+- **Priced vs paid:** under Actual cost paid, the drawer shows the Pricing tab's cost (supplier currency) and client price, and the difference from what was paid when the currencies match.
+- **Allergies:** food and wine tours (cooking class, food tour, tasting…) get the "Allergies checked" box, like restaurants.
+- **Client info from the task:** Travellers and Checklist links in the drawer header.
+- **Where to find more:** from Confirm on, a car, tour or table with no time is listed as missing.
+- **Pricing tab:** each line has "Details for booking": the time and notes for the booker, saved on the line's From time and Booking Note.

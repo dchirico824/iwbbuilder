@@ -38,3 +38,22 @@ export async function savePricesAction(tripId: string, entries: PriceEntry[], co
     return { ok: false, error: error instanceof Error ? error.message : String(error) }
   }
 }
+
+/**
+ * Details for booking from the Pricing tab (Derek, Dec 17 2026): notes the booker needs (train
+ * class, a supplier's condition) and the time. They are the line's own Booking Note and From time,
+ * so the trip, pricing and the booking task show the same thing.
+ */
+export async function savePricingDetails(tripId: string, lineId: string, note: string, time: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const session = await getSession()
+    if (!session.can.build) return { ok: false, error: 'Not allowed' }
+    if (!SF_ID.test(tripId) || !SF_ID.test(lineId)) return { ok: false, error: 'invalid' }
+    const { updateLineText } = await import('@/lib/salesforce/build-save')
+    await updateLineText(session.sf, tripId, lineId, { bookingNote: String(note ?? ''), fromTime: String(time ?? '').trim() })
+    revalidatePath(`/trips/${tripId}`, 'layout')
+    return { ok: true }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) }
+  }
+}

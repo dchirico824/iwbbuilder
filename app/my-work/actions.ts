@@ -33,6 +33,8 @@ import { chatRecipient, slackPing, type ChatMessage } from '@/lib/booking-chat'
 import { slackDirectMessage, type SlackResult } from '@/lib/slack'
 import { getEnv } from '@/lib/env'
 import { taskDate } from '@/lib/task-date'
+import { changeNotice, type BookingFacts } from '@/lib/booking-changes'
+import { getTripHeader } from '@/lib/salesforce/trip'
 
 class NoteFullError extends Error {}
 
@@ -114,7 +116,31 @@ export async function modify(bookingId: string, whatChanged: string): Promise<Dr
 
 /** A tour's meeting point and guide WhatsApp / phone for this trip. */
 export async function saveTourDetails(bookingId: string, change: { meetingPoint: string; contactPhone: string; guideName: string }): Promise<DrawerResult> {
-  return drawerSave(bookingId, (session) => setTourDetails(session.sf, bookingId, change))
+  return drawerSave(bookingId, async (session) => {
+    const before = await getBookingDetail(session.sf, bookingId)
+    await setTourDetails(session.sf, bookingId, change)
+    if (before) await noticeChange(bookingId, factsOf(before), { ...factsOf(before), meetingPoint: change.meetingPoint })
+  })
+}
+
+/** The facts the client was told, as the line holds them. */
+function factsOf(detail: BookingDetail): BookingFacts {
+  return { serviceDate: detail.serviceDate, time: detail.fromTime, meetingPoint: detail.tourMeetingPoint, dropOffPoint: detail.dropOffPoint }
+}
+
+/**
+ * Derek (Dec 17 2026): a change to a date, time or meeting point after the trip was built must
+ * reach the builder at once, so the client's itinerary text is fixed. It goes in the booking's
+ * conversation (and a Slack ping where set up).
+ */
+async function noticeChange(bookingId: string, before: BookingFacts, after: BookingFacts): Promise<void> {
+  const text = changeNotice(before, after)
+  if (!text) return
+  try {
+    await sendChat(bookingId, text)
+  } catch (error) {
+    console.error('[my-work] change notice not posted', error instanceof Error ? error.message : error)
+  }
 }
 
 /** A car service's pickup and drop-off points and driver for this trip. */
@@ -122,7 +148,11 @@ export async function saveCarDetails(
   bookingId: string,
   change: { pickupPoint: string; dropOffPoint: string; driverName: string; contactPhone: string },
 ): Promise<DrawerResult> {
-  return drawerSave(bookingId, (session) => setCarDetails(session.sf, bookingId, change))
+  return drawerSave(bookingId, async (session) => {
+    const before = await getBookingDetail(session.sf, bookingId)
+    await setCarDetails(session.sf, bookingId, change)
+    if (before) await noticeChange(bookingId, factsOf(before), { ...factsOf(before), meetingPoint: change.pickupPoint, dropOffPoint: change.dropOffPoint })
+  })
 }
 
 /**
@@ -133,7 +163,17 @@ export async function saveAfterBooking(bookingId: string, edit: AfterBookingEdit
   return drawerSave(bookingId, async (session) => {
     const current = await getBookingDetail(session.sf, bookingId)
     if (!current) throw new Error('not found')
-    await setAfterBooking(session.sf, bookingId, current.componentType || current.recordType, edit)
+    const trip = current.tripId ? await getTripHeader(session.sf, current.tripId) : null
+    await setAfterBooking(session.sf, bookingId, current.componentType || current.recordType, edit, {
+      serviceDate: current.serviceDate,
+      toDate: current.toDate,
+      departureDate: trip?.departureDate ?? null,
+    })
+    await noticeChange(bookingId, factsOf(current), {
+      ...factsOf(current),
+      serviceDate: edit.serviceDate?.trim() || current.serviceDate,
+      time: edit.bookedTime?.trim() || current.fromTime,
+    })
   })
 }
 
