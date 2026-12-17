@@ -11,7 +11,7 @@ import { loadTravelerFlagConfig, loadTravelersForFlags } from '@/lib/salesforce/
 import { TravelerFlagRow } from '@/components/traveler-flag-row'
 import { getStrings } from '@/lib/i18n/server'
 import { loadWorkflow } from '@/lib/salesforce/workflow'
-import { fillBlankSummary } from '@/lib/salesforce/trip-summary'
+import { fillBlankSummary, refreshDayCovers } from '@/lib/salesforce/trip-summary'
 import { digitalItineraryUrl } from '@/lib/workflow'
 import { TripTabs } from './trip-tabs'
 import { WorkflowBar } from './workflow-bar'
@@ -42,6 +42,8 @@ export default async function TripLayout({
   if (!trip) notFound()
   // "Your Journey" empty (Peter, Dec 17 2026): fill it once the itinerary settings exist.
   after(() => fillBlankSummary(client, id).catch((error) => console.error('blank trip summary not filled', error)))
+  // Day photos (Peter, Dec 17 2026): tours and activities before transport.
+  after(() => refreshDayCovers(client, id).catch((error) => console.error('day cover photos not refreshed', error)))
 
   const [bookings, config, flagConfig, people, workflow] = await Promise.all([
     getFlaggableBookings(client, id),

@@ -77,3 +77,7 @@ logged, +livetest test mode):
 ### Journey summary: filled once the itinerary settings exist (Peter, Dec 17 2026)
 
 "Your Journey" on the digital itinerary is the trip's Itinerary Configuration `Trip_Summary_Content__c`. Sugati creates that record only when the itinerary link is first opened, copying the default configuration's summary, which has been blank since Dec 15 (IC-0167). The app's write right after a build is skipped when the record doesn't exist yet. Since Dec 17 every trip page load checks (one read) for settings with a blank or default summary and writes the app's summary then. A hand-edited summary is never replaced.
+
+### Day photos on the digital itinerary (Peter, Dec 17 2026)
+
+Journey shows each day with the photo of its first item that has one (often a car or water taxi), unless the itinerary settings' `sugati_journey__Day_Cover_Image_JSON__c` ({"day_1": "<public file link>", …}) names one. Every trip page load (after the settings exist) fills it from the day's visible, included lines: a tour first, then other activities (City Info), then the hotel, then meals and notes (check-out), transport only if nothing else. Links are the photo's ContentDistribution public link; a photo without one is skipped. A day whose cover is not one of the trip's line photos was picked by hand in Sugati and is kept.
