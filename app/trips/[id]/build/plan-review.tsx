@@ -231,6 +231,7 @@ export function PlanReview({
                           />
                         )}
                         {!item.arranged && <span className="ml-2 text-xs text-iwb-charcoal/60">{t.independent}</span>}
+                        {item.optional && <span className="ml-2 rounded bg-iwb-sand px-1 text-xs text-iwb-green">{t.optional}</span>}
                         {item.note && <div className="text-xs text-iwb-charcoal/60">{item.note}</div>}
                       </li>
                     ))}

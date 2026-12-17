@@ -761,3 +761,8 @@ Open: voice notes (needs a speech-to-text step, e.g. Workers AI Whisper); whethe
 ### Progress screen treats (Peter, Dec 17 2026)
 
 Long work (reading a call, planning the days, building) shows an Italian break under the progress ring: an espresso with steam, a gelato, a Negroni with a turning orange slice or a limoncello, with a playful line ("While we pick suppliers, go grab an espresso."). It changes every 7 seconds and starts on a different one each run. Drawn in SVG (components/italian-treats.tsx), animated in CSS, still when the browser asks for reduced motion. Lines are in i18n (`working.treats`).
+
+### "Heard on the call, not placed" is only for real gaps; optional tours are built (Peter, Dec 17 2026)
+
+- The list keeps only what the builder still has to act on (wanted, but no library item). What the client or IWB decided against, skipped or replaced ("Florence dropped", "client prefers Pompeii", Murano skipped) and alternatives not chosen are left out: the prompt says so, and `isDecidedAgainst` removes any the planner still lists.
+- A tour mentioned on the call as optional (St Mark's Basilica, Doge's Palace) is built on the day that fits, titled "… (Optional)" for the client, with a booking note and a review-task line to remove it if the client doesn't want it. Plan review marks it "Optional".

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { applyAnswers, defaultAnswers, libraryText, normalisePlan, parsePlan, planChanges, planWarnings, type LibraryRef, type PlanItem } from './trip-plan'
+import { applyAnswers, defaultAnswers, libraryText, isDecidedAgainst, normalisePlan, parsePlan, planChanges, planWarnings, type LibraryRef, type PlanItem } from './trip-plan'
 
 const refs: LibraryRef[] = [
   { ref: 'H1', id: 'a23000000000H14AAA', name: 'Horti 14 Borgo', kind: 'hotel', cityId: 'R', city: 'Rome', supplierId: 'a23000000000H14AAA' },
@@ -236,5 +236,38 @@ describe('planChanges (Peter, Dec 17 2026)', () => {
       { day: 2, title: 'Colosseum' },
       { day: 3, title: 'Murano' },
     ])
+  })
+})
+
+describe('heard on the call: noise and optional tours (Peter, Dec 17 2026)', () => {
+  it('drops what was decided against, keeps real gaps', () => {
+    const noise = [
+      'Florence: dropped by the client to keep the pace relaxed.',
+      'Rome driving/golf cart overview tour: client said it was too surface-level.',
+      'Herculaneum: client prefers Pompeii.',
+      'Murano glassblowing experience (E9/E10): optional idea; skipped to avoid tours on consecutive Venice days, Murano mentioned as free-time option.',
+      'Praiano evening cooking class: about 1.5 hours away, Sorrento class chosen instead.',
+    ]
+    const keep = [
+      'Ravello lunch + Amalfi Coast Ape/tuk-tuk tour: no saved Ape Calessino item in this library (Chic And Fabulous); flag missing library item.',
+      'Path of the Gods hike: optional idea, no library item.',
+      'Positano afternoon with sunset dinner: optional idea; no Positano restaurant in the library.',
+    ]
+    expect(noise.filter(isDecidedAgainst)).toEqual(noise)
+    expect(keep.filter(isDecidedAgainst)).toEqual([])
+  })
+
+  it('reads optional tours and drops noise from deferred', () => {
+    const plan = parsePlan(
+      {
+        days: [{ day: 3, city: 'Rome', items: [item({ kind: 'tour', ref: 'E1', optional: true }), item({ kind: 'tour', ref: 'E1', optional: false })] }],
+        questions: [],
+        deferred: ['Herculaneum: client prefers Pompeii.', 'Path of the Gods hike: no library item.'],
+      },
+      refs,
+      ['Rome'],
+    )
+    expect(plan.days[0].items.map((i) => i.optional ?? false)).toEqual([true, false])
+    expect(plan.deferred).toEqual(['Path of the Gods hike: no library item.'])
   })
 })
