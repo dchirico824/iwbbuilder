@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 
+import { ItalianBreak } from '@/components/italian-treats'
 import { useStrings } from '@/lib/i18n/client'
 import { currentStep, estimatedProgress, WorkingController, type Progress, type ProgressOptions, type WorkingState } from '@/lib/working'
 
@@ -175,6 +176,7 @@ function ProgressOverlay({ label, progress }: { label: string; progress: Progres
           <span className="absolute inset-0 flex items-center justify-center font-button text-lg font-bold text-iwb-green">{percent}%</span>
         </div>
         <span className="font-button text-sm font-bold text-iwb-green">{label}</span>
+        {!progress.done && <ItalianBreak startedAt={progress.startedAt} now={now} />}
         {step && <span className="text-xs text-iwb-charcoal/80">{step}</span>}
         {!progress.done && <span className="text-xs text-iwb-charcoal/60">{t.working.takesAWhile(Math.round(progress.expectedMs / 1000))}</span>}
       </div>

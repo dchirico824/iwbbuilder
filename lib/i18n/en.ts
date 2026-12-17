@@ -768,6 +768,12 @@ export const en = {
     planningDays: 'Planning the days…',
     changingPlan: 'Changing the plan…',
     creatingTrip: 'Creating the trip…',
+    treats: {
+      espresso: 'While we pick suppliers, go grab an espresso.',
+      gelato: 'Perfect timing for a gelato. Pistachio, obviously.',
+      negroni: 'Stir a Negroni. Your trip is coming together.',
+      limoncello: 'A little limoncello while we finish the details?',
+    },
     steps: {
       read: ['Getting the transcript from Fathom', 'Reading the call', 'Matching cities to the library', 'Filling in the trip'],
       plan: ['Reading the call again', 'Loading hotels, tours and restaurants', 'Planning each day', 'Picking suppliers', 'Checking the plan'],
