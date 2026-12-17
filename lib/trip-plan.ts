@@ -84,6 +84,11 @@ export interface PlanItem {
    * when the library has no text for the item; library text always wins.
    */
   clientText: string | null
+  /**
+   * Mentioned on the call as optional (Peter, Dec 17 2026: St Mark's Basilica, Doge's Palace):
+   * built into the trip, marked "(Optional)", and removed later if the client does not want it.
+   */
+  optional?: boolean
 }
 
 export interface PlanDay {
@@ -139,7 +144,7 @@ export const PLAN_SCHEMA = {
             items: {
               type: 'object',
               additionalProperties: false,
-              required: ['kind', 'ref', 'title', 'city', 'nights', 'from', 'to', 'startTime', 'endTime', 'note', 'arranged', 'questionId', 'clientText'],
+              required: ['kind', 'ref', 'title', 'city', 'nights', 'from', 'to', 'startTime', 'endTime', 'note', 'arranged', 'questionId', 'clientText', 'optional'],
               properties: {
                 kind: { type: 'string', enum: PLAN_KIND_NAMES },
                 ref: { anyOf: [{ type: 'string', description: 'The library code (H…, E…, R…) of the item, or null.' }, { type: 'null' }] },
@@ -154,6 +159,7 @@ export const PLAN_SCHEMA = {
                 arranged: { type: 'boolean' },
                 questionId: { anyOf: [{ type: 'string', description: 'The id of the question that decides this item, if any.' }, { type: 'null' }] },
                 clientText: { type: 'string', description: 'What the client reads for this item on the itinerary: 1–3 sentences.' },
+                optional: { type: 'boolean', description: 'True for a tour mentioned on the call as optional or "maybe": built, and removed later if not wanted.' },
               },
             },
           },
@@ -250,7 +256,8 @@ export function planSystemPrompt(input: {
     '- arranged: false for what the client does independently (their own flights if they book them, free time).',
     '- startTime/endTime "HH:mm" only when the call or the library gives a time; otherwise null.',
     '- Place what was heard on the call before deferring it. Read each library item\'s text (after —, with "mentions:" listing words of it that were said on the call), not only its name: a limoncello tasting near Sorrento is the experience whose text mentions limoncello, whatever its name. A general wish with no company named (a rooftop bar with mocktails, gelato, a passeggiata) uses the matching General idea (G…) in ref, e.g. "Aperitivo Rooftop" for a rooftop bar, on the day that fits; put the detail (mocktails) in the note.',
-    '- deferred: only what nothing in the library fits, or what the client said to leave out, and why. Nothing heard on the call may disappear silently.',
+    '- Optional ideas: a tour or experience mentioned on the call as optional, "maybe" or "if you want" (and not turned down) is BUILT, on the day that fits, with optional true (e.g. St Mark\'s Basilica and Doge\'s Palace tours in Venice). The builder removes it later if the client does not want it. It never goes in deferred.',
+    '- deferred: only what the builder still has to act on: something the client wants that has no library item and could not be placed, with why. Leave out entirely what the client or IWB decided against, skipped or replaced (a city dropped, Herculaneum because they prefer Pompeii, a tour they found too surface-level, Murano skipped) and alternatives that were not chosen: that is noise for the builder.',
     '- Titles: the client-facing title for items without a library code, in title case ("Lunch Options", "Walk In Dinner Options", "Train from Rome to Naples"). Notes are for the builder only.',
     '- Day titles: every day gets a short title in the same style: the city and what they do ("Rome · Vatican Tour", "Travel to Florence", "Arrival in Milan", "Florence · Free Day"). Never just the city name on some days and an activity on others.',
     '- clientText: every item gets 1–3 warm, plain sentences the client reads on the itinerary, in IWB\'s voice, written for this trip (times, places, who meets them). It is used only when the library has no text, so never leave it empty. No [brackets], no TBD, no prices, nothing invented about a hotel or tour beyond what the library, the call or common knowledge of the city says.',
@@ -286,6 +293,7 @@ export function planAsText(plan: TripPlan, refs: readonly LibraryRef[]): string 
         i.from || i.to ? `${i.from ?? '?'} → ${i.to ?? '?'}` : null,
         i.startTime ? `at ${i.startTime}${i.endTime ? `–${i.endTime}` : ''}` : null,
         i.arranged ? null : 'client arranges',
+        i.optional ? 'optional' : null,
         i.note ? `note: ${i.note}` : null,
       ].filter(Boolean)
       out.push(`- ${bits.join(' | ')}`)
@@ -374,6 +382,7 @@ export function parsePlan(raw: unknown, refs: readonly LibraryRef[], cityNames: 
             note: str(i.note, 500),
             arranged: kind === 'local_transfer' ? false : i.arranged !== false,
             clientText: str(i.clientText, 1500),
+            ...(i.optional === true ? { optional: true } : {}),
           }
         })
       return { day: d.day, city: city(d.city), title: str(d.title, 120), items }
@@ -395,7 +404,23 @@ export function parsePlan(raw: unknown, refs: readonly LibraryRef[], cityNames: 
       return { id: `q${n + 1}`, text: str(q.text, 400)!, day: target?.day ?? null, itemIndex: target?.itemIndex ?? null, options }
     })
 
-  return { days, questions, deferred: (Array.isArray(plan.deferred) ? plan.deferred : []).map((d) => str(d, 300)).filter((d): d is string => d !== null).slice(0, 20) }
+  return {
+    days,
+    questions,
+    deferred: (Array.isArray(plan.deferred) ? plan.deferred : [])
+      .map((d) => str(d, 300))
+      .filter((d): d is string => d !== null && !isDecidedAgainst(d))
+      .slice(0, 20),
+  }
+}
+
+/**
+ * Pure: a "not placed" line about something already decided against (Peter, Dec 17 2026: "dropped
+ * by the client", "client prefers Pompeii", Murano "skipped" are noise). The planner is told to
+ * leave these out; this catches the ones it still lists.
+ */
+export function isDecidedAgainst(line: string): boolean {
+  return /\b(dropped|declined|turned down|decided against|skipp(ed|ing)|not chosen|chosen instead|instead chosen|prefers?|preferred|too (surface|touristy|much|long|far))\b/i.test(line)
 }
 
 /** A supplier the builder picked by name ("Other supplier…" or "Pick a supplier"). */
@@ -670,7 +695,7 @@ export interface PlanChanges {
 
 /** Pure: compare the plan before and after the builder's changes, day by day. */
 export function planChanges(before: TripPlan, after: TripPlan): PlanChanges {
-  const sig = (i: PlanItem) => [i.kind, i.title, i.libraryId, i.supplierId, i.nights, i.from, i.to, i.startTime, i.endTime, i.arranged].join('|')
+  const sig = (i: PlanItem) => [i.kind, i.title, i.libraryId, i.supplierId, i.nights, i.from, i.to, i.startTime, i.endTime, i.arranged, i.optional ?? false].join('|')
   const changed = new Set<string>()
   const retitled = new Set<number>()
   const removed: PlanChanges['removed'] = []

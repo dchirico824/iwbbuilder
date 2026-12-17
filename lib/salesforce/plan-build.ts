@@ -109,15 +109,18 @@ export async function buildFromPlan(
             // Derek (Dec 16 2026): don't hold the build up. It goes in with the planner's title,
             // flagged for research, with the supplier the builder picked or Activity – TBD.
             const chosen = supplierId ?? tbdTour
-            const title = item.kind === 'dinner_reservation' ? dinnerTitle(item.title) : item.title
-            push({ ...base, ...(chosen ? { supplierId: chosen } : {}), itineraryTitle: title, itineraryDescription: item.clientText ?? undefined, needsResearch: true, bookingNote: item.note || undefined }, times)
+            const named = item.kind === 'dinner_reservation' ? dinnerTitle(item.title) : item.title
+            const title = item.optional ? optionalTitle(named) : named
+            push({ ...base, ...(chosen ? { supplierId: chosen } : {}), itineraryTitle: title, itineraryDescription: item.clientText ?? undefined, needsResearch: true, bookingNote: [item.optional ? OPTIONAL_NOTE : null, item.note].filter(Boolean).join(' ') || undefined }, times)
             todos.push(
               `Not in the library — day ${item.day}${city ? `, ${city}` : ''}: “${title}” was added ${supplierId ? 'with the supplier picked at review' : 'as Activity – TBD'}. Add it to the library and confirm the supplier.${item.note ? ` ${item.note}` : ''}`,
             )
             break
           }
-          const title = item.kind === 'dinner_reservation' ? dinnerTitle(item.libraryName ?? item.title) : (item.libraryName ?? item.title)
-          const index = push({ ...base, activityId: libraryId, ...(supplierId ? { supplierId } : {}), itineraryTitle: title }, times)
+          const named = item.kind === 'dinner_reservation' ? dinnerTitle(item.libraryName ?? item.title) : (item.libraryName ?? item.title)
+          const title = item.optional ? optionalTitle(named) : named
+          const index = push({ ...base, activityId: libraryId, ...(supplierId ? { supplierId } : {}), itineraryTitle: title, ...(item.optional ? { bookingNote: OPTIONAL_NOTE } : {}) }, times)
+          if (item.optional) todos.push(`Optional — day ${item.day}: ${title} was mentioned on the call as optional. Remove it if the client does not want it`)
           sources.push({ index, source: { recordTypeName: PLAN_KINDS[item.kind], supplierId, activityId: libraryId }, table: item.kind === 'dinner_reservation', fallback: item.clientText })
           todos.push(`Schedule needed — day ${item.day}: ${title}${item.startTime ? ` (proposed ${item.startTime})` : ''}. Set the time, subject to availability`)
           break
@@ -216,6 +219,13 @@ export async function buildFromPlan(
     console.error('buildFromPlan failed', error)
     return { ok: false, error: 'failed', detail: error instanceof Error ? error.message : String(error) }
   }
+}
+
+const OPTIONAL_NOTE = 'Optional: mentioned on the call as optional. Remove if the client does not want it.'
+
+/** "St Mark's Basilica Tour (Optional)": the client sees it is optional (Peter, Dec 17 2026). */
+export function optionalTitle(title: string): string {
+  return /\(optional\)\s*$/i.test(title) ? title : `${title} (Optional)`.slice(0, 255)
 }
 
 function withTable(text: string | undefined): string {

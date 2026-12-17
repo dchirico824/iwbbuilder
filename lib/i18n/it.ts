@@ -325,6 +325,7 @@ export const it: Strings = {
         updatedBadge: 'Modificato',
         updatedSummary: (changed: number, removed: number) => `Le tue modifiche: ${changed} element${changed === 1 ? 'o aggiornato' : 'i aggiornati'} (evidenziat${changed === 1 ? 'o' : 'i'})${removed ? `, ${removed} rimoss${removed === 1 ? 'o' : 'i'}` : ''}.`,
         updatedRemoved: (item: string) => `Rimosso: ${item}`,
+        optional: 'Facoltativo: inserito, da togliere se non serve',
         reviseTitle: 'Modifica il piano',
         reviseHint: 'Scrivi al pianificatore cosa spostare o cambiare. Ripianifica con le tue modifiche; non si salva nulla finché non crei il viaggio.',
         revisePlaceholder: 'es. Sposta il tour del vetro di Murano al giorno 4. Usa Scarlet per il transfer a Venezia. Una notte in meno a Lucca, una in più a Firenze.',

@@ -321,6 +321,7 @@ export const en = {
         updatedBadge: 'Updated',
         updatedSummary: (changed: number, removed: number) => `Your changes: ${changed} item${changed === 1 ? '' : 's'} updated (highlighted)${removed ? `, ${removed} removed` : ''}.`,
         updatedRemoved: (item: string) => `Removed: ${item}`,
+        optional: 'Optional: built, remove later if not wanted',
         reviseTitle: 'Change the plan',
         reviseHint: 'Tell the planner what to move or change. It plans again with your changes; nothing is saved until you build.',
         revisePlaceholder: 'e.g. Move the Murano glass tour to day 4. Use Scarlet for the Venice transfer. One less night in Lucca, one more in Florence.',
