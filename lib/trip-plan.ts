@@ -34,15 +34,18 @@ export const PLAN_KINDS = {
 export type PlanKind = keyof typeof PLAN_KINDS
 export const PLAN_KIND_NAMES = Object.keys(PLAN_KINDS) as PlanKind[]
 
-/** Kinds that point at a library item: H… hotels, E… experiences, R… restaurants, T… transfer suppliers. */
-const REF_PREFIX: Partial<Record<PlanKind, string>> = { hotel: 'H', tour: 'E', dinner_reservation: 'R', transfer: 'T' }
+/**
+ * Kinds that point at a library item: H… hotels, E… experiences, R… restaurants, T… transfer
+ * suppliers, G… general items with no company ("Aperitivo Rooftop"). Kinds not listed take any.
+ */
+const REF_PREFIX: Partial<Record<PlanKind, readonly string[]>> = { hotel: ['H'], tour: ['E', 'G'], dinner_reservation: ['R'], transfer: ['T'], aperitivo: ['G', 'E'], city_info: ['G', 'E'], free_time: ['G', 'E'] }
 
 /** A library item the AI may pick, under a short code so it cannot invent an Id. */
 export interface LibraryRef {
   ref: string
   id: string
   name: string
-  kind: 'hotel' | 'experience' | 'restaurant' | 'transfer'
+  kind: 'hotel' | 'experience' | 'restaurant' | 'transfer' | 'general'
   cityId: string
   city: string
   /** Experiences and restaurants: the activity's own supplier. */
@@ -50,6 +53,8 @@ export interface LibraryRef {
   /** A place mentioned on the call that is not on the route: its tours, for day trips. */
   dayTrip?: boolean
   detail?: string | null
+  /** The start of its library text and the words of it said on the call (Peter, Dec 17 2026). */
+  about?: string | null
 }
 
 export interface PlanItem {
@@ -184,14 +189,20 @@ export const PLAN_SCHEMA = {
 export function libraryText(refs: readonly LibraryRef[]): string {
   const out: string[] = []
   const cities = [...new Set(refs.map((r) => r.city))]
-  const label = { hotel: 'Hotels', transfer: 'Transfer companies (by how often IWB books them)', experience: 'Experiences and tours', restaurant: 'Restaurants (dinner)' } as const
+  const label = {
+    hotel: 'Hotels',
+    transfer: 'Transfer companies (by how often IWB books them)',
+    experience: 'Experiences and tours',
+    restaurant: 'Restaurants (dinner)',
+    general: 'General ideas with no company (What to do)',
+  } as const
   for (const city of cities) {
     out.push(refs.some((r) => r.city === city && r.dayTrip) ? `## ${city} (day trips from the route)` : `## ${city}`)
-    for (const kind of ['hotel', 'transfer', 'experience', 'restaurant'] as const) {
+    for (const kind of ['hotel', 'transfer', 'experience', 'restaurant', 'general'] as const) {
       const items = refs.filter((r) => r.city === city && r.kind === kind)
       if (items.length === 0) continue
       out.push(`${label[kind]}:`)
-      for (const item of items) out.push(`${item.ref} ${item.name}${item.detail ? ` (${item.detail})` : ''}`)
+      for (const item of items) out.push(`${item.ref} ${item.name}${item.detail ? ` (${item.detail})` : ''}${item.about ? ` — ${item.about}` : ''}`)
     }
   }
   return out.join('\n')
@@ -238,14 +249,15 @@ export function planSystemPrompt(input: {
     '- "booked N×" is how often the IWB team has booked that item or supplier in that city: prefer what the team books most unless the call asks otherwise. For every transfer, put the city\'s most-booked transfer company (T…) in ref (in Venice, the water taxi company the team uses).',
     '- arranged: false for what the client does independently (their own flights if they book them, free time).',
     '- startTime/endTime "HH:mm" only when the call or the library gives a time; otherwise null.',
-    '- deferred: every requirement heard on the call that the plan does not place, and why. Nothing heard on the call may disappear silently.',
+    '- Place what was heard on the call before deferring it. Read each library item\'s text (after —, with "mentions:" listing words of it that were said on the call), not only its name: a limoncello tasting near Sorrento is the experience whose text mentions limoncello, whatever its name. A general wish with no company named (a rooftop bar with mocktails, gelato, a passeggiata) uses the matching General idea (G…) in ref, e.g. "Aperitivo Rooftop" for a rooftop bar, on the day that fits; put the detail (mocktails) in the note.',
+    '- deferred: only what nothing in the library fits, or what the client said to leave out, and why. Nothing heard on the call may disappear silently.',
     '- Titles: the client-facing title for items without a library code, in title case ("Lunch Options", "Walk In Dinner Options", "Train from Rome to Naples"). Notes are for the builder only.',
     '- Day titles: every day gets a short title in the same style: the city and what they do ("Rome · Vatican Tour", "Travel to Florence", "Arrival in Milan", "Florence · Free Day"). Never just the city name on some days and an activity on others.',
     '- clientText: every item gets 1–3 warm, plain sentences the client reads on the itinerary, in IWB\'s voice, written for this trip (times, places, who meets them). It is used only when the library has no text, so never leave it empty. No [brackets], no TBD, no prices, nothing invented about a hotel or tour beyond what the library, the call or common knowledge of the city says.',
     '- Transport components: transfer = a private car service with a driver (NCC), always a supplier; local_transfer = the client walks or takes a taxi to the station, port or a meeting point (no supplier, arranged false, e.g. "Walk or Taxi to the Station"); car_hire = a rental car pickup or drop-off. Never use transfer for a walk or a taxi.',
     '- Every transfer, train and ferry has startTime and endTime (the planned departure and arrival, estimated when not said), and its clientText says the time and how long the journey takes ("Your driver meets you at 10:00 for the drive of about 2 hours to La Morra.").',
     '- Arrival and departure transfers: the driver comes from the city of the airport or station where the client lands or starts, not from where they are going (landing at Milan Malpensa and driving 2 hours to La Morra uses a Milan transfer company). Put that city in the item\'s city.',
-    '- Aperitivo: one general aperitivo item on the FIRST day in each city (the hotel arrival day), titled "Aperitivo Time", whose clientText says tonight is aperitivo time and to find suggestions under Recommendations → <city> → Aperitivo. Never name bars in it and never put it on a later day.',
+    '- Aperitivo: one general aperitivo item on the FIRST day in each city (the hotel arrival day), titled "Aperitivo Time", whose clientText says tonight is aperitivo time and to find suggestions under Recommendations → <city> → Aperitivo. Never name bars in it and never put it on a later day. When the call asked for a kind of aperitivo (a rooftop bar), that city\'s aperitivo item takes the General idea that matches (G…) in ref instead, on the day that fits.',
     '- Lunch and dinner suggestions in larger cities (Rome, Florence, Venice, Milan, Naples): prefer places near the client\'s hotel; say the area in the note.',
     '- Days without a tour: add a city_info item with clientText suggesting two or three things to see or do nearby, and mention a gelato stop, so no day looks empty.',
     '',
@@ -331,7 +343,7 @@ export function parsePlan(raw: unknown, refs: readonly LibraryRef[], cityNames: 
   const refFor = (value: unknown, kind?: PlanKind) => {
     const found = byRef.get(String(value ?? '').trim().toUpperCase())
     if (!found) return null
-    if (kind && REF_PREFIX[kind] && !found.ref.toUpperCase().startsWith(REF_PREFIX[kind]!)) return null
+    if (kind && REF_PREFIX[kind] && !REF_PREFIX[kind]!.some((p) => found.ref.toUpperCase().startsWith(p))) return null
     return found
   }
 
@@ -589,6 +601,16 @@ export function normalisePlan(plan: TripPlan): TripPlan {
   const kept = new Set<string>()
   for (const d of days) d.items = d.items.filter((i) => i.kind !== 'aperitivo')
   // Every city gets one, even when the AI left it out.
+  // One heard on the call and matched to a General idea (Peter, Dec 17 2026: "Aperitivo Rooftop")
+  // stays on its day with its library item, and is that city's aperitivo.
+  for (const a of aperitivos.filter((x) => x.item.libraryId)) {
+    if (kept.has(a.city)) continue
+    kept.add(a.city)
+    const day = days.find((d) => d.day === a.day)
+    if (!day) continue
+    const dinner = day.items.findIndex((i) => i.kind === 'dinner_reservation' || i.kind === 'walk_in_dinner')
+    day.items.splice(dinner >= 0 ? dinner : day.items.length, 0, { ...a.item, title: a.item.libraryName ?? a.item.title })
+  }
   for (const [city, day] of firstDay)
     if (!aperitivos.some((a) => a.city === city)) {
       const d = days.find((x) => x.day === day)
@@ -634,4 +656,41 @@ export function dayTitleFor(d: PlanDay): string | null {
   const city = d.city ?? hotel?.city ?? null
   if (tour) return city ? `${city} · ${tour.title}` : tour.title
   return city ? `${city} · Free Day` : null
+}
+
+/** What "Change the plan" changed (Peter, Dec 17 2026), so the builder sees what was updated. */
+export interface PlanChanges {
+  /** Items new or different on their day, keyed "day:itemIndex" in the new plan. */
+  changed: Set<string>
+  /** Days whose title changed. */
+  retitled: Set<number>
+  /** Items no longer on their day. */
+  removed: Array<{ day: number; title: string }>
+}
+
+/** Pure: compare the plan before and after the builder's changes, day by day. */
+export function planChanges(before: TripPlan, after: TripPlan): PlanChanges {
+  const sig = (i: PlanItem) => [i.kind, i.title, i.libraryId, i.supplierId, i.nights, i.from, i.to, i.startTime, i.endTime, i.arranged].join('|')
+  const changed = new Set<string>()
+  const retitled = new Set<number>()
+  const removed: PlanChanges['removed'] = []
+  for (const d of after.days) {
+    const old = before.days.find((x) => x.day === d.day)
+    const left = (old?.items ?? []).map(sig)
+    d.items.forEach((item, index) => {
+      const at = left.indexOf(sig(item))
+      if (at >= 0) left.splice(at, 1)
+      else changed.add(`${d.day}:${index}`)
+    })
+    if (old && (old.title ?? '') !== (d.title ?? '')) retitled.add(d.day)
+  }
+  for (const d of before.days) {
+    const now = (after.days.find((x) => x.day === d.day)?.items ?? []).map(sig)
+    for (const item of d.items) {
+      const at = now.indexOf(sig(item))
+      if (at >= 0) now.splice(at, 1)
+      else removed.push({ day: d.day, title: item.title })
+    }
+  }
+  return { changed, retitled, removed }
 }

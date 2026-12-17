@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { airportCity, assembleLibrary, type LibraryRows } from './plan-library'
+import { aboutText, airportCity, assembleLibrary, heardWords, type LibraryRows } from './plan-library'
 
 const VENICE = 'a0V000000000VENAAA'
 const MURANO = 'a0V000000000MURAAA'
@@ -61,5 +61,43 @@ describe('airportCity (Derek, Dec 17 2026)', () => {
     expect(airportCity('Roma Termini')).toBeNull()
     expect(airportCity('La Morra')).toBeNull()
     expect(airportCity(null)).toBeNull()
+  })
+})
+
+describe('library text for the planner (Peter, Dec 17 2026)', () => {
+  it('shows the opening and the words also said on the call', () => {
+    const about = aboutText('<p>Spend a morning with a local family in their lemon grove above Sorrento.</p><p>Finish with a limoncello tasting and fresh pasta.</p>', heardWords('they want a lemoncello or limoncello tasting near Sorrento'))
+    expect(about).toBe('“Spend a morning with a local family in their lemon grove above Sorrento. Finish with a limoncello tasting and fresh pasta.”')
+    const long = aboutText(`${'A walk through the old town and its markets. '.repeat(4)}Ends with a limoncello tasting.`, heardWords('limoncello tasting please'))
+    expect(long).toMatch(/…” mentions: limoncello, tasting$/)
+    expect(aboutText(null, new Set())).toBeNull()
+  })
+
+  it('lists general items with no company, and names the company of an experience', () => {
+    const ROME = 'a0V000000000ROMAAA'
+    const refs = assembleLibrary(
+      {
+        suppliers: [],
+        activities: [
+          { Id: 'a02000000000ROOAAA', Name: 'Aperitivo Rooftop', Tags: 'Aperitivo', SupplierId: null, CityId: ROME },
+          { Id: 'a02000000000EVOAAA', Name: 'Evo Hosteria', Tags: 'Dinner', SupplierId: null, CityId: ROME },
+          { Id: 'a02000000000PASAAA', Name: 'Pasta Class', Tags: null, SupplierId: 'a23000000000SVBAAA', SupplierName: 'Sorrento Vibes', CityId: ROME },
+        ],
+        picks: [],
+        usage: [],
+        usedSuppliers: [],
+        texts: new Map([['supplier:a23000000000SVB', '<p>Family-run, with a limoncello tasting.</p>']]),
+      },
+      [{ id: ROME, name: 'Rome' }],
+      [],
+      'a limoncello tasting',
+    )
+    expect(refs.map((r) => [r.ref, r.name, r.kind])).toEqual([
+      ['E1', 'Pasta Class', 'experience'],
+      ['R1', 'Evo Hosteria', 'restaurant'],
+      ['G1', 'Aperitivo Rooftop', 'general'],
+    ])
+    expect(refs[0].detail).toBe('by Sorrento Vibes')
+    expect(refs[0].about).toBe('“Family-run, with a limoncello tasting.”')
   })
 })

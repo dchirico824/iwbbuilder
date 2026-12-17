@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation'
 import type { PlanCity } from '@/lib/build-layout'
 import type { CallSourceInfo } from '@/lib/fathom-calls'
 import type { PlannedTrip } from '@/lib/plan-draft'
-import { applyAnswers, defaultAnswers, planWarnings, type ItemPicks, type PlanAnswers, type PlanItem, type SupplierPick } from '@/lib/trip-plan'
+import { applyAnswers, defaultAnswers, planChanges, planWarnings, type PlanChanges, type ItemPicks, type PlanAnswers, type PlanItem, type SupplierPick } from '@/lib/trip-plan'
 import type { RowKind } from '@/lib/day-view'
 import type { MatchedDraft } from '@/lib/transcript-draft'
 import { addDays } from '@/lib/build-layout'
@@ -39,6 +39,8 @@ export function PlanReview({
   // Suppliers picked by name on items no question covers (Derek, Dec 16 2026), "day:index".
   const [picks, setPicks] = useState<ItemPicks>({})
   const [changes, setChanges] = useState('')
+  /** What the last "Change the plan" changed, highlighted until the next one (Peter, Dec 17 2026). */
+  const [updated, setUpdated] = useState<PlanChanges | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [buildError, setBuildError] = useState<string | null>(null)
   const planning = working.busy
@@ -57,6 +59,7 @@ export function PlanReview({
         })
         if (result.ok) {
           setPlanned({ result: result.planned, sources: result.sources, missing: result.missing })
+          setUpdated(current ? planChanges(current, result.planned.plan) : null)
           // The planner's pick is the first option: start with it chosen (Derek, Dec 16 2026).
           setAnswers(defaultAnswers(result.planned.plan))
           setPicks({})
@@ -185,17 +188,30 @@ export function PlanReview({
 
           <div>
             <h4 className="text-xs font-semibold uppercase tracking-wide text-iwb-charcoal/70">{t.daysTitle}</h4>
+            {updated && (
+              <div className="mt-2 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-2 text-xs text-iwb-charcoal">
+                <div className="font-semibold">{t.updatedSummary(updated.changed.size + updated.retitled.size, updated.removed.length)}</div>
+                {updated.removed.length > 0 && (
+                  <ul className="mt-1 list-disc pl-5 text-iwb-charcoal/80">
+                    {updated.removed.map((r, i) => (
+                      <li key={i}>{t.updatedRemoved(`${t.day(r.day)}: ${r.title}`)}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
             <ol className="mt-2 space-y-2">
               {(applied ?? p.plan).days.map((d) => (
                 <li key={d.day} className="rounded-2xl bg-iwb-canvas px-4 py-2">
-                  <div className="font-semibold text-iwb-green">
+                  <div className={`font-semibold text-iwb-green ${updated?.retitled.has(d.day) ? 'rounded bg-amber-100 px-1' : ''}`}>
                     {t.day(d.day)}
                     {departureDate ? ` · ${addDays(departureDate, d.day - 1)}` : ''}
                     {d.title ? ` · ${d.title}` : d.city ? ` · ${d.city}` : ''}
                   </div>
                   <ul className="mt-1 space-y-0.5">
                     {d.items.map((item, index) => (
-                      <li key={index}>
+                      <li key={index} className={updated?.changed.has(`${d.day}:${index}`) ? '-mx-1 rounded bg-amber-100 px-1' : undefined}>
+                        {updated?.changed.has(`${d.day}:${index}`) && <span className="mr-1 rounded bg-amber-300 px-1 text-[10px] font-bold uppercase text-iwb-charcoal">{t.updatedBadge}</span>}
                         <span className="text-xs uppercase tracking-wide text-iwb-charcoal/60">{t.kinds[item.kind]}</span> {item.title}
                         {item.kind === 'hotel' && item.nights ? ` (${all.trip.nights(item.nights)})` : ''}
                         {(item.from || item.to) && <span className="text-iwb-charcoal/70"> · {[item.from, item.to].filter(Boolean).join(' → ')}</span>}

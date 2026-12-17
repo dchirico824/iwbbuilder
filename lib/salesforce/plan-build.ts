@@ -172,9 +172,13 @@ export async function buildFromPlan(
         case 'walk_in_dinner':
           push({ ...base, itineraryTitle: 'Walk In Dinner Options', itineraryDescription: WALK_IN_TEXT(city ?? 'this city') })
           break
-        default:
+        default: {
           // checkout, city_info, aperitivo, free_time: the AI's title; its note stays internal.
-          push({ ...base, itineraryTitle: item.title, itineraryDescription: item.clientText ?? undefined }, times)
+          // A General idea from the library ("Aperitivo Rooftop", Peter, Dec 17 2026) links its
+          // What to do and takes its library text, the AI's text when it has none.
+          const index = push({ ...base, ...(libraryId ? { activityId: libraryId } : {}), itineraryTitle: (libraryId && item.libraryName) || item.title, itineraryDescription: item.clientText ?? undefined }, times)
+          if (libraryId) sources.push({ index, source: { recordTypeName: PLAN_KINDS[item.kind], supplierId, activityId: libraryId }, fallback: item.clientText })
+        }
       }
     }
 
