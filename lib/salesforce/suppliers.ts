@@ -48,7 +48,7 @@ export async function searchSuppliers(
 }
 
 /** Put another supplier on a line, unless it already has a Supplier Cost. */
-export async function setLineSupplier(client: SalesforceClient, tripId: string, lineId: string, supplierId: string): Promise<void> {
+export async function setLineSupplier(client: SalesforceClient, tripId: string, lineId: string, supplierId: string | null): Promise<void> {
   const [line] = await client.soql<Record<string, unknown>>(
     `SELECT Id, (SELECT Id FROM sugati__Supplier_Costs__r LIMIT 1) FROM sugati__Supplier_Booking__c
      WHERE Id = ${soqlString(lineId)} AND sugati__SB_Opportunity__c = ${soqlString(tripId)}`,

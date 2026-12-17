@@ -25,6 +25,9 @@ import {
   weekdayDate,
   RECORD_TYPE_FOR_KIND,
   clientTextLine,
+  isMenuLine,
+  menuLineTitle,
+  MENU_LINES,
 } from '@/lib/day-view'
 import type { LibraryPlace } from '@/lib/salesforce/day-lines'
 import type { SupplierOption } from '@/lib/salesforce/suppliers'
@@ -83,7 +86,12 @@ import {
   similarLibraryItems,
   addLibraryItem,
   saveDayTitle,
+  placePreview,
+  linePhotos,
+  removeLinePhoto,
+  saveLocation,
   type EditResult,
+  type LinePhoto,
   type Slot,
 } from './actions'
 
@@ -251,6 +259,16 @@ export function DayView({ tripId, lines, departureDate, glutenFree, travelerFlag
   }
 
   function addFromMenu(choice: string) {
+    // One choice per Sugati component (Derek, Dec 17 2026): note, walk or taxi, rental car…
+    if (isMenuLine(choice)) {
+      const menu = MENU_LINES[choice]
+      const city = days.find((d) => d.day === selected)?.cityName ?? null
+      run(
+        () => addLine(tripId, slotFor(menu.kind, null), menuLineTitle(choice, city), choice),
+        (result) => result.lineId && setPanel({ anchor: result.lineId, day: selected, kind: menu.kind }),
+      )
+      return
+    }
     const kind = (choice === 'checkOut' || choice === 'freeTime' ? 'note' : choice) as RowKind
     if (PLACE_KINDS.includes(kind)) {
       const recordTypeName = { lunch: 'Lunch Options', drinks: 'Aperitivo Time', gelato: 'Recommendation', dinner: 'Walk In Dinner Options' }[kind as 'lunch']
@@ -968,7 +986,10 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
   // "This trip only" (default) or "This trip and the library" (meeting notes, Dec 11 2026): only
   // for a line with a real place behind it, and only once the client text itself changed.
   const descriptionChanged = editsText && textLine !== null && text.trim() !== '' && text !== stripHtml(textLine.description ?? null)
-  const canSaveToLibrary = Boolean(textLine && (textLine.supplierId || textLine.activityId) && row?.status.kind !== 'tbd')
+  // A note or city line with no library item can become one (Derek, Dec 17 2026: "Welcome to Cortona").
+  const canSaveToLibrary =
+    Boolean(textLine && (textLine.supplierId || textLine.activityId) && row?.status.kind !== 'tbd') ||
+    Boolean(textLine && !textLine.activityId && (row?.kind === 'note' || row?.kind === 'sight') && textLine.whereToGoId && textLine.recordTypeName !== 'Day Summary')
   const [textToLibrary, setTextToLibrary] = useState(false)
 
   /** This line's library text (any type). Text edited by hand is replaced only after asking. */
@@ -1064,11 +1085,10 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
             </button>
           </p>
         )}
-        {first?.imageUrl && (
-          // eslint-disable-next-line @next/next/no-img-element -- proxied Salesforce File
-          <img src={first.imageUrl} alt={first.supplierName ?? first.activityName ?? ''} className="h-40 w-full rounded-2xl object-cover" />
+        {first && <LinePhotos key={first.id} tripId={tripId} line={first} busy={busy} run={run} />}
+        {first && (first.activityId || (first.supplierId && !/\bTBD\b/i.test(first.supplierName ?? ''))) && (
+          <PlaceLocation key={`loc-${first.id}`} tripId={tripId} line={first} busy={busy} run={run} />
         )}
-        {first && photoParent(first) && <AddPhoto tripId={tripId} lineId={first.id} place={photoParent(first)!.name} />}
         {(preview ?? ownStop ?? stopBefore) && (
           <InlineMap
             key={(preview ?? ownStop ?? stopBefore)!.query}
@@ -2062,6 +2082,17 @@ function CityPicks({
   const [kind, setKind] = useState<RowKind>('lunch')
   const [query, setQuery] = useState('')
   const [library, setLibrary] = useState<LibraryPlace[] | null>(null)
+  // Read a place before adding it (Derek, Dec 17 2026): its full name and client text.
+  const [openId, setOpenId] = useState<string | null>(null)
+  const [previews, setPreviews] = useState<Record<string, string | null | undefined>>({})
+  function togglePreview(place: LibraryPlace) {
+    if (openId === place.id) return setOpenId(null)
+    setOpenId(place.id)
+    if (previews[place.id] !== undefined) return
+    placePreview(kind, { id: place.id, field: place.field, supplierId: place.supplierId })
+      .then((text) => setPreviews((all) => ({ ...all, [place.id]: text })))
+      .catch(() => setPreviews((all) => ({ ...all, [place.id]: null })))
+  }
 
   useEffect(() => {
     if (!cityId) return
@@ -2151,13 +2182,26 @@ function CityPicks({
               <div className="flex items-start gap-2">
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center gap-1.5">
-                    <span className="truncate font-semibold text-iwb-green">{place.name}</span>
+                    <button
+                      type="button"
+                      onClick={() => togglePreview(place)}
+                      aria-expanded={openId === place.id}
+                      title={t.picks.readMore}
+                      className={`min-w-0 text-left font-semibold text-iwb-green hover:underline ${openId === place.id ? '' : 'truncate'}`}
+                    >
+                      {place.name}
+                    </button>
                     {place.iwbPick && <IwbPick rank={place.iwbPick} />}
                     {place.mapUrl && <MapPin href={place.mapUrl} name={place.name} />}
                   </span>
-                  <span className="block truncate text-xs text-iwb-charcoal/60">
-                    {[place.rating && `${place.rating}★`, place.detail, ...place.tags.slice(0, 2)].filter(Boolean).join(' · ')}
+                  <span className={`block text-xs text-iwb-charcoal/60 ${openId === place.id ? '' : 'truncate'}`}>
+                    {[place.rating && `${place.rating}★`, place.detail, ...(openId === place.id ? place.tags : place.tags.slice(0, 2))].filter(Boolean).join(' · ')}
                   </span>
+                  {openId === place.id && (
+                    <span className="mt-1 block whitespace-pre-line rounded-xl bg-iwb-canvas px-2 py-1.5 text-xs text-iwb-charcoal">
+                      {previews[place.id] === undefined ? t.panel.loading : previews[place.id] ? stripHtml(previews[place.id]!) : t.picks.noText}
+                    </span>
+                  )}
                   <span className="mt-1 flex flex-wrap gap-1">
                     {fromCall && <span className="rounded-full bg-iwb-apricot/30 px-2 text-[11px] text-iwb-green">{t.panel.fromCall}</span>}
                     {onDays.length > 0 && (
@@ -2285,7 +2329,19 @@ function SupplierRow({
               ))}
             </ul>
           )}
+          {/* No supplier (Derek, Dec 17 2026): a note-like line, or one still to decide. */}
+          {line.supplierId && (
+            <button
+              type="button"
+              disabled={busy}
+              className="rounded-full border border-iwb-sand px-2 py-0.5 hover:border-iwb-apricot disabled:opacity-40"
+              onClick={() => run(() => changeSupplier(tripId, line.id, ''), () => setOpen(false))}
+            >
+              {t.noSupplier}
+            </button>
+          )}
           <p className="text-iwb-charcoal/60">{t.hint}</p>
+          <p className="text-iwb-charcoal/60">{t.notListed}</p>
           <a href={SUPPLIER_DIRECTORY_URL} target="_blank" rel="noopener noreferrer" className="text-iwb-green underline underline-offset-2 hover:text-iwb-apricot">
             {t.directory} ↗
           </a>
@@ -2635,7 +2691,76 @@ function TextScope({ toLibrary, onChange, rich }: { toLibrary: boolean; onChange
  * "Add photo" (Peter's Dec 11 review): the photo goes into the library place, so later trips get
  * it too (asks first), and onto this line at once. lib/library-photo.ts.
  */
-function AddPhoto({ tripId, lineId, place }: { tripId: string; lineId: string; place: string }) {
+/**
+ * A line's photos (Derek, Dec 17 2026): every photo the client sees for this item, to check and
+ * remove; add one by upload or by pasting a copied image. Removing takes the photo off this trip's
+ * line only; adding saves it on the library place for future trips too.
+ */
+function LinePhotos({
+  tripId,
+  line,
+  busy,
+  run,
+}: {
+  tripId: string
+  line: DayLine
+  busy: boolean
+  run: (action: () => Promise<EditResult>, after?: (result: EditResult & { ok: true }) => void) => void
+}) {
+  const p = useStrings().dayView.panel
+  const [photos, setPhotos] = useState<LinePhoto[] | null>(null)
+  const [version, setVersion] = useState(0)
+  useEffect(() => {
+    let live = true
+    linePhotos(tripId, line.id).then((found) => live && setPhotos(found))
+    return () => {
+      live = false
+    }
+  }, [tripId, line.id, version])
+  const parent = photoParent(line)
+  const shown = photos ?? (line.imageUrl ? [{ id: 'first', url: line.imageUrl }] : [])
+  return (
+    <section aria-label={p.photo.title} className="space-y-2">
+      {shown.length > 0 && (
+        <ul className="grid grid-cols-3 gap-2">
+          {shown.map((photo, index) => (
+            <li key={photo.id} className={`relative ${index === 0 ? 'col-span-3' : ''}`}>
+              {photo.url ? (
+                // eslint-disable-next-line @next/next/no-img-element -- proxied Salesforce File
+                <img src={photo.url} alt="" className={`w-full rounded-2xl object-cover ${index === 0 ? 'h-40' : 'h-20'}`} />
+              ) : (
+                <div className={`w-full rounded-2xl bg-iwb-sand ${index === 0 ? 'h-40' : 'h-20'}`} />
+              )}
+              {photo.id !== 'first' && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  title={p.photo.remove}
+                  aria-label={p.photo.remove}
+                  onClick={() => {
+                    if (!window.confirm(p.photo.removeConfirm)) return
+                    run(() => removeLinePhoto(tripId, line.id, photo.id), () => setVersion((v) => v + 1))
+                  }}
+                  className="absolute right-1 top-1 rounded-full bg-white/90 px-2 text-xs font-bold text-red-700 shadow disabled:opacity-40"
+                >
+                  ✕
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {photos !== null && photos.length === 0 && <p className="text-xs text-amber-800">{p.photo.none}</p>}
+      {parent ? (
+        <AddPhoto tripId={tripId} lineId={line.id} place={parent.name} onAdded={() => setVersion((v) => v + 1)} />
+      ) : (
+        <p className="text-xs text-iwb-charcoal/60">{p.photo.noPlace}</p>
+      )}
+    </section>
+  )
+}
+
+function AddPhoto({ tripId, lineId, place, onAdded }: { tripId: string; lineId: string; place: string; onAdded: () => void }) {
   const p = useStrings().dayView.panel
   const router = useRouter()
   const [state, setState] = useState<{ busy: boolean; message: string | null; error: boolean }>({ busy: false, message: null, error: false })
@@ -2644,12 +2769,15 @@ function AddPhoto({ tripId, lineId, place }: { tripId: string; lineId: string; p
     setState({ busy: true, message: p.photo.uploading, error: false })
     try {
       const form = new FormData()
-      form.set('file', file)
+      // A pasted image has no useful name: give it one with the right extension.
+      const named = file.name && /\.[a-z0-9]+$/i.test(file.name) && file.name !== 'image.png' ? file : new File([file], `${place.slice(0, 40)}.${(file.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`, { type: file.type })
+      form.set('file', named)
       form.set('tripId', tripId)
       const response = await fetch(`/api/library-photo/${lineId}`, { method: 'POST', body: form })
       const result = (await response.json()) as { ok: boolean; problem?: string }
       if (result.ok) {
         setState({ busy: false, message: p.photo.added, error: false })
+        onAdded()
         router.refresh()
       } else {
         setState({ busy: false, message: p.photo.problem(result.problem ?? 'failed'), error: true })
@@ -2659,22 +2787,99 @@ function AddPhoto({ tripId, lineId, place }: { tripId: string; lineId: string; p
     }
   }
   return (
-    <div className="flex items-center gap-2 text-xs">
-      <label className={`cursor-pointer text-iwb-green underline underline-offset-2 ${state.busy ? 'pointer-events-none opacity-40' : ''}`}>
-        {p.photo.add}
-        <input
-          type="file"
-          accept={PHOTO_ACCEPT}
-          className="sr-only"
-          disabled={state.busy}
-          onChange={(event) => {
-            const file = event.target.files?.[0]
-            event.target.value = ''
-            if (file) void upload(file)
-          }}
-        />
-      </label>
-      {state.message && <span className={state.error ? 'text-red-700' : 'text-iwb-charcoal/70'}>{state.message}</span>}
+    <div className="space-y-1 text-xs">
+      <div className="flex items-center gap-2">
+        <label className={`cursor-pointer text-iwb-green underline underline-offset-2 ${state.busy ? 'pointer-events-none opacity-40' : ''}`}>
+          {p.photo.add}
+          <input
+            type="file"
+            accept={PHOTO_ACCEPT}
+            className="sr-only"
+            disabled={state.busy}
+            onChange={(event) => {
+              const file = event.target.files?.[0]
+              event.target.value = ''
+              if (file) void upload(file)
+            }}
+          />
+        </label>
+        {state.message && <span className={state.error ? 'text-red-700' : 'text-iwb-charcoal/70'}>{state.message}</span>}
+      </div>
+      {/* Paste a copied image (Derek, Dec 17 2026): click the box, then Ctrl+V. */}
+      <div
+        role="textbox"
+        tabIndex={0}
+        aria-label={p.photo.paste}
+        onPaste={(event) => {
+          const file = [...event.clipboardData.files].find((f) => f.type.startsWith('image/'))
+          if (file) {
+            event.preventDefault()
+            void upload(file)
+          }
+        }}
+        className="rounded-xl border border-dashed border-iwb-sand px-3 py-2 text-iwb-charcoal/60 focus:border-iwb-apricot focus:outline-none"
+      >
+        {p.photo.paste}
+      </div>
+    </div>
+  )
+}
+
+/**
+ * The place's address and Google Maps pin (Derek, Dec 17 2026): corrected here, saved on the
+ * library place so this trip and every later one point at the right spot.
+ */
+function PlaceLocation({
+  tripId,
+  line,
+  busy,
+  run,
+}: {
+  tripId: string
+  line: DayLine
+  busy: boolean
+  run: (action: () => Promise<EditResult>, after?: (result: EditResult & { ok: true }) => void) => void
+}) {
+  const p = useStrings().dayView.panel.location
+  const [open, setOpen] = useState(false)
+  const [address, setAddress] = useState(line.placeAddress ?? '')
+  const [mapUrl, setMapUrl] = useState('')
+  const canPin = Boolean(line.activityId)
+  return (
+    <div className="rounded-xl border border-iwb-sand px-3 py-2 text-xs">
+      <div className="flex items-center gap-2">
+        <span className="text-iwb-charcoal/70">{p.label}:</span>
+        <span className="min-w-0 flex-1 truncate">{line.placeAddress ?? p.none}</span>
+        <button type="button" disabled={busy} onClick={() => setOpen((v) => !v)} className="rounded-full border border-iwb-sand px-2 py-0.5 hover:border-iwb-apricot disabled:opacity-50">
+          {open ? p.close : p.edit}
+        </button>
+      </div>
+      {open && (
+        <div className="mt-2 space-y-2">
+          <label className="block">
+            <span className="text-iwb-charcoal/70">{p.address}</span>
+            <input value={address} onChange={(e) => setAddress(e.target.value)} maxLength={255} className="mt-1 w-full rounded-full border border-iwb-sand px-3 py-1" />
+          </label>
+          {canPin && (
+            <label className="block">
+              <span className="text-iwb-charcoal/70">{p.mapUrl}</span>
+              <input value={mapUrl} onChange={(e) => setMapUrl(e.target.value)} placeholder="https://maps.app.goo.gl/…" className="mt-1 w-full rounded-full border border-iwb-sand px-3 py-1" />
+            </label>
+          )}
+          <p className="text-iwb-charcoal/60">{canPin ? p.hint : p.hintSupplier}</p>
+          <button
+            type="button"
+            disabled={busy || (!address.trim() && !mapUrl.trim())}
+            onClick={() => {
+              if (!window.confirm(p.confirm)) return
+              run(() => saveLocation(tripId, line.id, { address, mapUrl }), () => setOpen(false))
+            }}
+            className="rounded-full border border-iwb-green px-3 py-1 font-bold text-iwb-green disabled:opacity-40"
+          >
+            {p.save}
+          </button>
+        </div>
+      )}
     </div>
   )
 }
