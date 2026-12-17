@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { applyAnswers, defaultAnswers, libraryText, normalisePlan, parsePlan, planWarnings, type LibraryRef, type PlanItem } from './trip-plan'
+import { applyAnswers, defaultAnswers, libraryText, normalisePlan, parsePlan, planChanges, planWarnings, type LibraryRef, type PlanItem } from './trip-plan'
 
 const refs: LibraryRef[] = [
   { ref: 'H1', id: 'a23000000000H14AAA', name: 'Horti 14 Borgo', kind: 'hotel', cityId: 'R', city: 'Rome', supplierId: 'a23000000000H14AAA' },
@@ -176,5 +176,65 @@ describe('normalisePlan (Derek, Dec 17 2026)', () => {
     )
     expect(warnings).toContain('Day 1 should be the flight out, with arrival in Italy on Day 2.')
     expect(warnings).toContain('Day 1: “Car to hotel” has no departure time or journey length.')
+  })
+})
+
+describe('heard on the call (Peter, Dec 17 2026)', () => {
+  const lib: LibraryRef[] = [
+    { ref: 'E1', id: 'a02000000000LIMAAA', name: 'Sorrento Food Experience', kind: 'experience', cityId: 'S', city: 'Sorrento', supplierId: 'a23000000000SVBAAA', detail: 'by Sorrento Vibes', about: '“A morning in the lemon groves…” mentions: limoncello' },
+    { ref: 'G1', id: 'a02000000000ROOAAA', name: 'Aperitivo Rooftop', kind: 'general', cityId: 'R', city: 'Rome', supplierId: null },
+  ]
+
+  it('shows the planner each item’s text and the general ideas', () => {
+    const text = libraryText(lib)
+    expect(text).toContain('E1 Sorrento Food Experience (by Sorrento Vibes) — “A morning in the lemon groves…” mentions: limoncello')
+    expect(text).toContain('General ideas with no company (What to do):\nG1 Aperitivo Rooftop')
+  })
+
+  it('lets a tour or an aperitivo take a general idea, never a hotel take one', () => {
+    const plan = parsePlan(
+      {
+        days: [
+          { day: 2, city: 'Rome', items: [item({ kind: 'aperitivo', ref: 'G1', title: 'Rooftop bar' }), item({ kind: 'tour', ref: 'G1' }), item({ kind: 'hotel', ref: 'G1' })] },
+        ],
+        questions: [],
+        deferred: [],
+      },
+      lib,
+      ['Rome'],
+    )
+    expect(plan.days[0].items.map((i) => i.libraryId)).toEqual(['a02000000000ROOAAA', 'a02000000000ROOAAA', null])
+    expect(plan.days[0].items[0].title).toBe('Aperitivo Rooftop')
+  })
+
+  it('keeps a matched aperitivo on its day as that city’s aperitivo', () => {
+    const base = { libraryId: null, libraryName: null, supplierId: null, nights: null, from: null, to: null, startTime: null, endTime: null, note: null, arranged: true, clientText: null }
+    const plan = normalisePlan({
+      days: [
+        { day: 2, city: 'Rome', title: null, items: [{ ...base, kind: 'hotel', title: 'h', city: 'Rome', nights: 3 }] },
+        { day: 3, city: 'Rome', title: null, items: [{ ...base, kind: 'aperitivo', title: 'Aperitivo Rooftop', city: 'Rome', libraryId: 'a02000000000ROOAAA', libraryName: 'Aperitivo Rooftop' }, { ...base, kind: 'walk_in_dinner', title: 'w', city: 'Rome' }] },
+      ],
+      questions: [],
+      deferred: [],
+    })
+    const aperitivos = plan.days.flatMap((d) => d.items.filter((i) => i.kind === 'aperitivo').map((i) => [d.day, i.title, i.libraryId]))
+    expect(aperitivos).toEqual([[3, 'Aperitivo Rooftop', 'a02000000000ROOAAA']])
+    expect(plan.days[1].items.map((i) => i.kind)).toEqual(['aperitivo', 'walk_in_dinner'])
+  })
+})
+
+describe('planChanges (Peter, Dec 17 2026)', () => {
+  const base = { libraryId: null, libraryName: null, supplierId: null, nights: null, from: null, to: null, startTime: null, endTime: null, note: null, arranged: true, clientText: null }
+  const tour = (title: string, startTime: string | null = null): PlanItem => ({ ...base, kind: 'tour', title, city: 'Rome', startTime })
+  it('marks new and changed items and lists removed ones; unchanged items are not marked', () => {
+    const before = { days: [{ day: 2, city: 'Rome', title: 'Rome', items: [tour('Vatican'), tour('Colosseum')] }, { day: 3, city: 'Rome', title: 'Rome', items: [tour('Murano')] }], questions: [], deferred: [] }
+    const after = { days: [{ day: 2, city: 'Rome', title: 'Rome · Vatican', items: [tour('Vatican'), tour('Colosseum', '10:00')] }, { day: 3, city: 'Rome', title: 'Rome', items: [] }], questions: [], deferred: [] }
+    const c = planChanges(before, after)
+    expect([...c.changed]).toEqual(['2:1'])
+    expect([...c.retitled]).toEqual([2])
+    expect(c.removed).toEqual([
+      { day: 2, title: 'Colosseum' },
+      { day: 3, title: 'Murano' },
+    ])
   })
 })

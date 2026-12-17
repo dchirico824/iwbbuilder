@@ -33,7 +33,7 @@ export async function planTrip(
   },
 ): Promise<PlannedTrip> {
   const [refs, standard, lessons] = await Promise.all([
-    loadPlanLibrary(client, input.route.map((c) => ({ id: c.whereToGoId, name: c.name })), input.dayTrips ?? []),
+    loadPlanLibrary(client, input.route.map((c) => ({ id: c.whereToGoId, name: c.name })), input.dayTrips ?? [], input.transcript),
     loadBuildStandard(client),
     loadLessons(client),
   ])

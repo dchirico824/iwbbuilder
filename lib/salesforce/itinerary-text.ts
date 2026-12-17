@@ -43,7 +43,11 @@ async function loadLibraryRows(
      FROM sugati__Itinerary_Text__c
      WHERE sugati__IT_Status__c = 'Approved' AND (${clauses.join(' OR ')})`,
   )
-  return rows.map((row) => ({
+  return rows.map(toRow)
+}
+
+function toRow(row: Record<string, unknown>): LibraryTextRow {
+  return {
     id: row.Id as string,
     supplierId: (row.sugati__IT_Supplier__c as string) ?? null,
     activityId: (row.sugati__IT_What_to_do__c as string) ?? null,
@@ -53,7 +57,27 @@ async function loadLibraryRows(
     variant: Boolean(row.sugati__IT_Room_Type__c || row.sugati__IT_Hotel__c || row.sugati__S_IT_Opportunity_Stage__c),
     message: (row.sugati__IT_Message__c as string) ?? null,
     lastModified: (row.LastModifiedDate as string) ?? '',
-  }))
+  }
+}
+
+/**
+ * The library texts of every activity and supplier in these cities, in one query (Peter, Dec 17
+ * 2026: the planner matches what was heard on the call against what the library says, not only
+ * names). Keys as in LibraryTexts ("activity:<id15>", "supplier:<id15>").
+ */
+export async function loadCityLibraryTexts(client: SalesforceClient, cityIds: readonly string[]): Promise<LibraryTexts> {
+  if (cityIds.length === 0) return new Map()
+  const ids = cityIds.map(soqlString).join(',')
+  const rows = await client.soql<Record<string, unknown>>(
+    `SELECT Id, sugati__IT_Supplier__c, sugati__IT_What_to_do__c, sugati__IT_Transfer_Option__c, sugati__IT_Status__c,
+       sugati__S_IT_Language__c, sugati__IT_Room_Type__c, sugati__IT_Hotel__c, sugati__S_IT_Opportunity_Stage__c,
+       sugati__IT_Message__c, LastModifiedDate
+     FROM sugati__Itinerary_Text__c
+     WHERE sugati__IT_Status__c = 'Approved' AND sugati__IT_Transfer_Option__c = null
+       AND (sugati__IT_What_to_do__r.sugati__WH_Where_to_go__c IN (${ids}) OR sugati__IT_Supplier__r.sugati__S_Where_to_go__c IN (${ids}))
+     LIMIT 3000`,
+  )
+  return pickTexts(rows.map(toRow))
 }
 
 /** The library texts for these lines' places: one query, whatever the number of lines. */

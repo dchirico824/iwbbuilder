@@ -16,10 +16,12 @@
 
 import type { LibraryRef } from '../trip-plan'
 import { normalise } from '../place-expansion'
+import { stripHtml } from '../html-text'
 import { soqlString, type SalesforceClient } from './client'
+import { loadCityLibraryTexts } from './itinerary-text'
 import { STAY_RECORD_TYPES, TRANSFER_RECORD_TYPES } from './library'
 
-const CAP = { hotel: 60, transfer: 15, experience: 200, restaurant: 100, dayTrip: 50 } as const
+const CAP = { hotel: 60, transfer: 15, experience: 200, restaurant: 100, general: 80, dayTrip: 50 } as const
 export const MAX_DAY_TRIPS = 8
 const archived = (name: string) => /^z\s*archive\b/i.test(name) || /\bduplicate\b/i.test(name) || /\bTBD\b/i.test(name)
 const list = (values: readonly string[]) => values.map(soqlString).join(',')
@@ -30,12 +32,39 @@ const TRANSFER_LINE_TYPES = /transfer|taxi|boat|water|driver|airport|station|\bp
 
 export interface LibraryRows {
   suppliers: Array<{ Id: string; Name: string; Rating: string | null; Label: string | null; CityId: string; Kind: 'hotel' | 'transfer' }>
-  activities: Array<{ Id: string; Name: string; Tags: string | null; SupplierId: string | null; CityId: string }>
+  activities: Array<{ Id: string; Name: string; Tags: string | null; SupplierId: string | null; CityId: string; SupplierName?: string | null }>
   picks: Array<{ ActivityId: string | null; ItemName: string | null; CityId: string | null }>
   /** Lines booked: supplier, activity, city, line record type and how many. */
   usage: Array<{ SupplierId: string | null; ActivityId: string | null; CityId: string | null; RecordType: string | null; Count: number }>
   /** Supplier names for used suppliers not in `suppliers` (transfer companies of another record type). */
   usedSuppliers: Array<{ Id: string; Name: string }>
+  /** Library text per place, keyed "activity:<id15>" / "supplier:<id15>" (lib/itinerary-text.ts). */
+  texts?: ReadonlyMap<string, string>
+}
+
+/** Common words that say nothing about what an item is. */
+const STOP = new Set(
+  'about above after again along also among around because been before being below between both bring could during each enjoy every experience from great have here into just local makes more most much only other our over really should some such take than that their them then there these they this those through tour tours trip under until very visit what when where which while will with would your youll'.split(' '),
+)
+const words = (text: string) => text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').match(/[a-z]{5,}/g) ?? []
+
+/**
+ * Pure: what the planner sees of an item's library text (Peter, Dec 17 2026: a limoncello tasting
+ * heard on the call is in Sorrento Vibes' text, not its name). The opening words, plus the words
+ * of the text that were also said on the call (only words most items don't share).
+ */
+export function aboutText(text: string | null | undefined, heard: ReadonlySet<string>, common: ReadonlySet<string> = new Set()): string | null {
+  const plain = stripHtml(text ?? '').replace(/\s+/g, ' ').trim()
+  if (!plain) return null
+  const opening = plain.length > 140 ? `${plain.slice(0, 140).replace(/\s+\S*$/, '')}…` : plain
+  const shown = new Set(words(opening))
+  const said = [...new Set(words(plain))].filter((w) => heard.has(w) && !shown.has(w) && !STOP.has(w) && !common.has(w)).slice(0, 6)
+  return `“${opening}”${said.length ? ` mentions: ${said.join(', ')}` : ''}`
+}
+
+/** Words of the call, for aboutText. */
+export function heardWords(transcript: string): Set<string> {
+  return new Set(words(transcript))
 }
 
 /** Pure: the rows from Salesforce as coded library items, best first in each city and kind. */
@@ -43,7 +72,16 @@ export function assembleLibrary(
   rows: LibraryRows,
   route: ReadonlyArray<{ id: string; name: string }>,
   dayTrips: ReadonlyArray<{ id: string; name: string }> = [],
+  transcript = '',
 ): LibraryRef[] {
+  const heard = heardWords(transcript)
+  // Words in more than one text in ten (and at least 5) say nothing about one item.
+  const df = new Map<string, number>()
+  for (const text of rows.texts?.values() ?? []) for (const w of new Set(words(stripHtml(text)))) df.set(w, (df.get(w) ?? 0) + 1)
+  const common = new Set([...df].filter(([, n]) => n >= 5 && n > (rows.texts?.size ?? 0) / 10).map(([w]) => w))
+  const textOf = (activityId: string | null, supplierId: string | null) =>
+    (activityId && rows.texts?.get(`activity:${short(activityId)}`)) || (supplierId && rows.texts?.get(`supplier:${short(supplierId)}`)) || null
+  const about = (activityId: string | null, supplierId: string | null) => aboutText(textOf(activityId, supplierId), heard, common)
   const used = new Map<string, number>() // "city|id" → times booked
   const usedTransfers = new Map<string, Map<string, number>>() // city → supplier → times
   for (const u of rows.usage) {
@@ -77,7 +115,7 @@ export function assembleLibrary(
   }
 
   const refs: LibraryRef[] = []
-  const n = { H: 0, T: 0, E: 0, R: 0 }
+  const n = { H: 0, T: 0, E: 0, R: 0, G: 0 }
   const seen = new Set<string>()
   const add = (ref: Omit<LibraryRef, 'ref'>, prefix: keyof typeof n) => {
     if (seen.has(`${prefix}|${ref.id}`)) return
@@ -109,9 +147,26 @@ export function assembleLibrary(
       )
     const activities = inCity(rows.activities, city.id)
     for (const e of ranked(activities.filter((a) => a.SupplierId)).slice(0, CAP.experience))
-      add({ id: e.Id, name: e.Name, kind: 'experience', cityId: city.id, city: city.name, supplierId: e.SupplierId, detail: [isPick(city.id, e) ? 'IWB pick' : null, usedLabel(timesUsed(city.id, e.Id))].filter(Boolean).join(', ') || null }, 'E')
-    for (const r of ranked(activities.filter((a) => /\bdinner\b/i.test(a.Tags ?? ''))).slice(0, CAP.restaurant))
+      add(
+        {
+          id: e.Id,
+          name: e.Name,
+          kind: 'experience',
+          cityId: city.id,
+          city: city.name,
+          supplierId: e.SupplierId,
+          detail: [e.SupplierName && !normalise(e.Name).includes(normalise(e.SupplierName)) ? `by ${e.SupplierName}` : null, isPick(city.id, e) ? 'IWB pick' : null, usedLabel(timesUsed(city.id, e.Id))].filter(Boolean).join(', ') || null,
+          about: about(e.Id, e.SupplierId),
+        },
+        'E',
+      )
+    const dinners = activities.filter((a) => /\bdinner\b/i.test(a.Tags ?? ''))
+    for (const r of ranked(dinners).slice(0, CAP.restaurant))
       add({ id: r.Id, name: r.Name, kind: 'restaurant', cityId: city.id, city: city.name, supplierId: r.SupplierId, detail: usedLabel(timesUsed(city.id, r.Id)) }, 'R')
+    // General "What to do" items with no company (Peter, Dec 17 2026): "Aperitivo Rooftop" for a
+    // rooftop bar heard on the call, when no one bar is named.
+    for (const g of ranked(activities.filter((a) => !a.SupplierId && !dinners.includes(a))).slice(0, CAP.general))
+      add({ id: g.Id, name: g.Name, kind: 'general', cityId: city.id, city: city.name, supplierId: null, detail: usedLabel(timesUsed(city.id, g.Id)), about: about(g.Id, null) }, 'G')
   }
 
   // Day-trip places (Dec 16 2026): their tours only, after the route's.
@@ -121,7 +176,7 @@ export function assembleLibrary(
       .sort((a, b) => timesUsed(place.id, b.Id) - timesUsed(place.id, a.Id) || a.Name.localeCompare(b.Name))
       .slice(0, CAP.dayTrip)
     for (const e of tours)
-      add({ id: e.Id, name: e.Name, kind: 'experience', cityId: place.id, city: place.name, supplierId: e.SupplierId, detail: usedLabel(timesUsed(place.id, e.Id)), dayTrip: true }, 'E')
+      add({ id: e.Id, name: e.Name, kind: 'experience', cityId: place.id, city: place.name, supplierId: e.SupplierId, detail: usedLabel(timesUsed(place.id, e.Id)), about: about(e.Id, e.SupplierId), dayTrip: true }, 'E')
   }
   return refs
 }
@@ -130,23 +185,27 @@ export async function loadPlanLibrary(
   client: SalesforceClient,
   cities: ReadonlyArray<{ id: string; name: string }>,
   dayTrips: ReadonlyArray<{ id: string; name: string }> = [],
+  /** The call(s), so each item shows the words of its library text that were said on the call. */
+  transcript = '',
 ): Promise<LibraryRef[]> {
   const route = cities.filter((city, i) => cities.findIndex((c) => c.id === city.id) === i)
   if (route.length === 0) return []
   const trips = dayTrips.filter((p, i) => !route.some((c) => c.id === p.id) && dayTrips.findIndex((q) => q.id === p.id) === i).slice(0, MAX_DAY_TRIPS)
   const routeIds = route.map((c) => c.id)
   const allIds = [...routeIds, ...trips.map((p) => p.id)]
-  const [suppliers, activities, picks, usage] = await Promise.all([
+  const [suppliers, activities, picks, usage, texts] = await Promise.all([
     client.soql<{ Id: string; Name: string; sugati__S_Rating__c: string | null; sugati__S_S_Recommended_Label__c: string | null; sugati__S_Where_to_go__c: string; RecordType: { Name: string } | null }>(
       `SELECT Id, Name, sugati__S_Rating__c, sugati__S_S_Recommended_Label__c, sugati__S_Where_to_go__c, RecordType.Name
        FROM sugati__Supplier__c
        WHERE sugati__S_Where_to_go__c IN (${list(routeIds)}) AND RecordType.Name IN (${list([...STAY_RECORD_TYPES, ...TRANSFER_RECORD_TYPES])})
        ORDER BY sugati__S_Rating__c DESC NULLS LAST, Name`,
     ),
-    client.soql<{ Id: string; Name: string; Labels_Tags__c: string | null; sugati__WH_Supplier__c: string | null; sugati__WH_Where_to_go__c: string }>(
-      `SELECT Id, Name, Labels_Tags__c, sugati__WH_Supplier__c, sugati__WH_Where_to_go__c
+    // Route cities: every item, general ones with no company too. Day-trip places: their tours.
+    client.soql<{ Id: string; Name: string; Labels_Tags__c: string | null; sugati__WH_Supplier__c: string | null; sugati__WH_Supplier__r: { Name: string } | null; sugati__WH_Where_to_go__c: string }>(
+      `SELECT Id, Name, Labels_Tags__c, sugati__WH_Supplier__c, sugati__WH_Supplier__r.Name, sugati__WH_Where_to_go__c
        FROM sugati__Activity__c
-       WHERE sugati__WH_Where_to_go__c IN (${list(allIds)}) AND (sugati__WH_Supplier__c != null OR Labels_Tags__c LIKE '%Dinner%')
+       WHERE sugati__WH_Archive__c = false
+         AND (sugati__WH_Where_to_go__c IN (${list(routeIds)}) OR (sugati__WH_Where_to_go__c IN (${list(allIds)}) AND sugati__WH_Supplier__c != null))
        ORDER BY Name`,
     ),
     client.soql<{ Activity_Id__c: string | null; Item_Name__c: string | null; City_Id__c: string | null }>(
@@ -155,6 +214,10 @@ export async function loadPlanLibrary(
        ORDER BY DeveloperName`,
     ),
     loadUsage(client, allIds),
+    loadCityLibraryTexts(client, allIds).catch((error) => {
+      console.error('library texts not loaded for the planner', error)
+      return new Map<string, string>()
+    }),
   ])
   const known = new Set(suppliers.map((s) => short(s.Id)))
   const missing = [...new Set(usage.map((u) => u.SupplierId).filter((id): id is string => Boolean(id) && !known.has(short(id))))].slice(0, 150)
@@ -172,13 +235,15 @@ export async function loadPlanLibrary(
         CityId: s.sugati__S_Where_to_go__c,
         Kind: stays.has(s.RecordType?.Name ?? '') ? 'hotel' : 'transfer',
       })),
-      activities: activities.map((a) => ({ Id: a.Id, Name: a.Name, Tags: a.Labels_Tags__c, SupplierId: a.sugati__WH_Supplier__c, CityId: a.sugati__WH_Where_to_go__c })),
+      activities: activities.map((a) => ({ Id: a.Id, Name: a.Name, Tags: a.Labels_Tags__c, SupplierId: a.sugati__WH_Supplier__c, SupplierName: a.sugati__WH_Supplier__r?.Name ?? null, CityId: a.sugati__WH_Where_to_go__c })),
       picks: picks.map((p) => ({ ActivityId: p.Activity_Id__c, ItemName: p.Item_Name__c, CityId: p.City_Id__c })),
       usage,
       usedSuppliers,
+      texts,
     },
     route,
     trips,
+    transcript,
   )
 }
 
