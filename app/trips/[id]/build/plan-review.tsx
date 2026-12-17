@@ -191,7 +191,7 @@ export function PlanReview({
                   <div className="font-semibold text-iwb-green">
                     {t.day(d.day)}
                     {departureDate ? ` · ${addDays(departureDate, d.day - 1)}` : ''}
-                    {d.city ? ` · ${d.city}` : ''}
+                    {d.title ? ` · ${d.title}` : d.city ? ` · ${d.city}` : ''}
                   </div>
                   <ul className="mt-1 space-y-0.5">
                     {d.items.map((item, index) => (
@@ -201,6 +201,7 @@ export function PlanReview({
                         {(item.from || item.to) && <span className="text-iwb-charcoal/70"> · {[item.from, item.to].filter(Boolean).join(' → ')}</span>}
                         {item.startTime && <span className="text-iwb-charcoal/70"> · {item.startTime}{item.endTime ? `–${item.endTime}` : ''}</span>}
                         {item.kind === 'transfer' && item.libraryName && <span className="ml-2 text-xs text-iwb-green">{item.libraryName}</span>}
+                        {item.clientText && <span className="block text-xs text-iwb-charcoal/60">{item.clientText}</span>}
                         {['hotel', 'tour', 'dinner_reservation'].includes(item.kind) && (
                           <span className={`ml-2 text-xs ${item.libraryId || item.supplierId ? 'text-iwb-green' : 'text-red-700'}`}>
                             {item.libraryId ? t.inLibrary : item.supplierId ? t.supplierPicked : t.notLibrary}

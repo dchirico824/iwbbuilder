@@ -12,6 +12,7 @@
 import { addDays } from '../build-layout'
 import { defaultSupplierFor, dinnerTitle } from '../build-defaults'
 import { libraryTextFor, type TextSource } from '../itinerary-text'
+import { DAY_TITLE_RECORD_TYPE } from '../day-view'
 import { PLAN_KINDS, type PlanItem, type TripPlan } from '../trip-plan'
 import { BOOKING_NOTE_MAX, lineToFields, type NewLine } from './build-save'
 import { addCityBundle, countTripLines, PROPOSED_TABLE } from './call-draft'
@@ -50,7 +51,7 @@ export async function buildFromPlan(
 
     // Library ids from the browser are checked against Salesforce before they are written.
     const [types, tbdHotel, tbdTour, stations, known, defaults] = await Promise.all([
-      recordTypeIds(client, [...kinds].map((k) => PLAN_KINDS[k])),
+      recordTypeIds(client, [...[...kinds].map((k) => PLAN_KINDS[k]), ...(plan.days.some((d) => d.title) ? [DAY_TITLE_RECORD_TYPE] : [])]),
       kinds.has('hotel') ? tbdSupplierId(client, 'stay') : Promise.resolve(null),
       kinds.has('tour') || kinds.has('dinner_reservation') ? tbdSupplierId(client, 'tour') : Promise.resolve(null),
       resolveStations(client, items.flatMap((i) => [i.from, i.to]).filter((n): n is string => Boolean(n))),
@@ -60,14 +61,25 @@ export async function buildFromPlan(
 
     const lines: NewLine[] = []
     const extra: Array<Record<string, unknown>> = []
-    const sources: Array<{ index: number; source: TextSource; table?: boolean }> = []
+    const sources: Array<{ index: number; source: TextSource; table?: boolean; fallback?: string | null }> = []
     const push = (line: NewLine, fields: Record<string, unknown> = {}) => {
       lines.push(line)
       extra.push(fields)
       return lines.length - 1
     }
 
+    // Day titles (Derek, Dec 17 2026): one Day Summary line first on each day, like the Build tab's.
+    const titled = new Set<number>()
     for (const item of items) {
+      if (!titled.has(item.day)) {
+        titled.add(item.day)
+        const dayTitle = plan.days.find((d) => d.day === item.day)?.title
+        if (dayTitle)
+          push(
+            { tripId, recordTypeId: types.get(DAY_TITLE_RECORD_TYPE)!, day: item.day, fromDate: addDays(trip.departureDate, item.day - 1), toDate: addDays(trip.departureDate, item.day - 1), whereToGoId: idOf(item.dayCity) ?? undefined, itineraryTitle: dayTitle.slice(0, 255) },
+            { sugati__SB_Hide_In_Itinerary_At_A_Glance__c: true },
+          )
+      }
       const date = addDays(trip.departureDate, item.day - 1)
       const city = item.city ?? item.dayCity
       const where = idOf(city) ?? idOf(item.dayCity) ?? undefined
@@ -85,7 +97,7 @@ export async function buildFromPlan(
           const line: NewLine = { ...base, toDate: addDays(date, nights), ...(hotelId ? { supplierId: hotelId } : tbdHotel ? { supplierId: tbdHotel } : {}) }
           const index = push(line)
           if (hotelId) {
-            sources.push({ index, source: { recordTypeName: PLAN_KINDS.hotel, supplierId: hotelId, activityId: null } })
+            sources.push({ index, source: { recordTypeName: PLAN_KINDS.hotel, supplierId: hotelId, activityId: null }, fallback: item.clientText })
             todos.push(`Room selection needed — ${city ?? ''} (${nights} night${nights === 1 ? '' : 's'}, from day ${item.day}): ${item.libraryName ?? item.title} is proposed. Pick the room type and rooms, subject to availability`)
           } else todos.push(`Hotel choice needed — ${city ?? ''} (${nights} night${nights === 1 ? '' : 's'}, from day ${item.day}): still Hotel – TBD.${item.note ? ` ${item.note}` : ''}`)
           break
@@ -98,7 +110,7 @@ export async function buildFromPlan(
             // flagged for research, with the supplier the builder picked or Activity – TBD.
             const chosen = supplierId ?? tbdTour
             const title = item.kind === 'dinner_reservation' ? dinnerTitle(item.title) : item.title
-            push({ ...base, ...(chosen ? { supplierId: chosen } : {}), itineraryTitle: title, needsResearch: true, bookingNote: item.note || undefined }, times)
+            push({ ...base, ...(chosen ? { supplierId: chosen } : {}), itineraryTitle: title, itineraryDescription: item.clientText ?? undefined, needsResearch: true, bookingNote: item.note || undefined }, times)
             todos.push(
               `Not in the library — day ${item.day}${city ? `, ${city}` : ''}: “${title}” was added ${supplierId ? 'with the supplier picked at review' : 'as Activity – TBD'}. Add it to the library and confirm the supplier.${item.note ? ` ${item.note}` : ''}`,
             )
@@ -106,10 +118,15 @@ export async function buildFromPlan(
           }
           const title = item.kind === 'dinner_reservation' ? dinnerTitle(item.libraryName ?? item.title) : (item.libraryName ?? item.title)
           const index = push({ ...base, activityId: libraryId, ...(supplierId ? { supplierId } : {}), itineraryTitle: title }, times)
-          sources.push({ index, source: { recordTypeName: PLAN_KINDS[item.kind], supplierId, activityId: libraryId }, table: item.kind === 'dinner_reservation' })
+          sources.push({ index, source: { recordTypeName: PLAN_KINDS[item.kind], supplierId, activityId: libraryId }, table: item.kind === 'dinner_reservation', fallback: item.clientText })
           todos.push(`Schedule needed — day ${item.day}: ${title}${item.startTime ? ` (proposed ${item.startTime})` : ''}. Set the time, subject to availability`)
           break
         }
+        case 'local_transfer':
+          // A walk or taxi (Derek, Dec 17 2026): a Transfer note with no supplier, so it never
+          // takes a car service's photo or text, and nothing to book.
+          push({ ...base, itineraryTitle: item.title, itineraryDescription: item.clientText ?? undefined, bookingNote: item.note || undefined }, times)
+          break
         case 'transfer':
         case 'rail':
         case 'ferry':
@@ -135,6 +152,8 @@ export async function buildFromPlan(
               // The supplier picked or learned (most booked in the city) first, then the company default.
               ...(item.arranged && (supplierId ?? fallback ?? tbd) ? { supplierId: (supplierId ?? fallback ?? tbd)! } : {}),
               itineraryTitle: item.title,
+              // The AI's text says the time and how long it takes (Derek, Dec 17 2026).
+              itineraryDescription: item.clientText ?? undefined,
               needsResearch: item.arranged && item.kind !== 'flight' && item.kind !== 'domestic_flight' ? true : undefined,
               bookingNote: note || undefined,
             },
@@ -155,14 +174,15 @@ export async function buildFromPlan(
           break
         default:
           // checkout, city_info, aperitivo, free_time: the AI's title; its note stays internal.
-          push({ ...base, itineraryTitle: item.title }, times)
+          push({ ...base, itineraryTitle: item.title, itineraryDescription: item.clientText ?? undefined }, times)
       }
     }
 
     if (sources.length > 0) {
       const texts = await loadLibraryTexts(client, sources.map((s) => s.source))
-      for (const { index, source, table } of sources) {
-        const text = libraryTextFor(source, texts) ?? undefined
+      for (const { index, source, table, fallback } of sources) {
+        // Library text first; the AI's text when the library has none (never an empty line).
+        const text = libraryTextFor(source, texts) ?? fallback ?? undefined
         lines[index].itineraryDescription = table ? withTable(text) : text
       }
     }
@@ -175,11 +195,11 @@ export async function buildFromPlan(
         SUPPLIER_BOOKING,
         lines
           .map((line, index) => ({ id: ids[index], line }))
-          .filter(({ line }) => line.itineraryTitle)
+          .filter(({ line }) => line.itineraryTitle || line.itineraryDescription)
           .map(({ id, line }) => ({
             id,
             fields: {
-              sugati__SB_Itinerary_Title__c: line.itineraryTitle,
+              ...(line.itineraryTitle ? { sugati__SB_Itinerary_Title__c: line.itineraryTitle } : {}),
               ...(line.itineraryDescription ? { sugati__SB_Itinerary_Description__c: line.itineraryDescription } : {}),
             },
           })),

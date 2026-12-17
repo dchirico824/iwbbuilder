@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { after } from 'next/server'
+import { fillEmptyClientText } from '@/lib/ai-client-text'
 import { writeTripSummary } from '@/lib/salesforce/trip-summary'
 
 import { getSession } from '@/lib/auth/session'
@@ -523,6 +524,8 @@ export async function changeSupplier(tripId: string, lineId: string, supplierId:
     // A new hotel brings its own library text, unless the line's text was edited by hand.
     const plan = await planLibraryRefresh(client, tripId, { lineIds: [lineId] })
     await setLinesDescription(client, tripId, plan.changes)
+    // No library text for the new supplier (Derek, Dec 17 2026: Hotel – TBD → Hilton Airport stayed empty): the AI writes it.
+    if (plan.changes.length === 0) await fillEmptyClientText(client, tripId, lineId).catch((error) => console.error('client text not written', error))
   })
 }
 
@@ -568,7 +571,12 @@ export async function refreshLineText(tripId: string, lineId: string, overwriteE
   const result = await attempt(tripId, async (client) => {
     const plan = await planLibraryRefresh(client, tripId, { lineIds: ids([lineId]), overwriteEdited: Boolean(overwriteEdited) })
     if (plan.kept.length > 0) state.outcome = 'edited'
-    else if (plan.noText > 0) state.outcome = 'noText'
+    else if (plan.noText > 0) {
+      // No library text: the AI writes some rather than leave the line empty (Derek, Dec 17 2026).
+      const written = await fillEmptyClientText(client, tripId, lineId, Boolean(overwriteEdited)).catch(() => null)
+      if (written) state.description = written
+      else state.outcome = 'noText'
+    }
     else if (plan.unchanged > 0) state.outcome = 'unchanged'
     else {
       await setLinesDescription(client, tripId, plan.changes)
@@ -797,6 +805,8 @@ export async function buildPlannedTrip(
     console.error('call review task not saved', tripId, error)
   }
   await markCallsUsed(getEnv().SF_TOKENS, (input.call.source.recordingIds ?? []).filter((id) => Number.isInteger(id)).slice(0, 5), tripId)
+  // The journey summary right after the build (Derek, Dec 17 2026: it was empty on built trips).
+  after(() => writeTripSummary(session.sf, tripId).catch((error) => console.error('trip summary not written', error)))
   revalidatePath(`/trips/${tripId}`, 'layout')
   return { ok: true, created: result.created }
 }

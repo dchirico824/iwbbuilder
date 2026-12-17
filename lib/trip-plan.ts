@@ -13,7 +13,10 @@
 export const PLAN_KINDS = {
   flight: 'Int Flight',
   domestic_flight: 'Dom Flights',
+  /** A private car service (NCC driver): a supplier, booked. */
   transfer: 'Private Road Transfer',
+  /** Walk or taxi to the station or a meeting point (Derek, Dec 17 2026): a note, no supplier. */
+  local_transfer: 'Transfer',
   rail: 'Rail',
   ferry: 'Ferry',
   car_hire: 'Car Hire',
@@ -71,11 +74,18 @@ export interface PlanItem {
   note: string | null
   /** True when IWB arranges it; false when the client does it independently. */
   arranged: boolean
+  /**
+   * The client-facing text the AI writes (Derek, Dec 17 2026: no client text may be empty). Used
+   * when the library has no text for the item; library text always wins.
+   */
+  clientText: string | null
 }
 
 export interface PlanDay {
   day: number
   city: string | null
+  /** The day's short title ("Rome · Vatican tour", "Travel to Florence"): a Day Summary line. */
+  title: string | null
   items: PlanItem[]
 }
 
@@ -114,16 +124,17 @@ export const PLAN_SCHEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['day', 'city', 'items'],
+        required: ['day', 'city', 'title', 'items'],
         properties: {
           day: { type: 'integer' },
           city: { anyOf: [{ type: 'string' }, { type: 'null' }] },
+          title: { type: 'string', description: 'Short client-facing day title: the city and what they do.' },
           items: {
             type: 'array',
             items: {
               type: 'object',
               additionalProperties: false,
-              required: ['kind', 'ref', 'title', 'city', 'nights', 'from', 'to', 'startTime', 'endTime', 'note', 'arranged', 'questionId'],
+              required: ['kind', 'ref', 'title', 'city', 'nights', 'from', 'to', 'startTime', 'endTime', 'note', 'arranged', 'questionId', 'clientText'],
               properties: {
                 kind: { type: 'string', enum: PLAN_KIND_NAMES },
                 ref: { anyOf: [{ type: 'string', description: 'The library code (H…, E…, R…) of the item, or null.' }, { type: 'null' }] },
@@ -137,6 +148,7 @@ export const PLAN_SCHEMA = {
                 note: { anyOf: [{ type: 'string' }, { type: 'null' }] },
                 arranged: { type: 'boolean' },
                 questionId: { anyOf: [{ type: 'string', description: 'The id of the question that decides this item, if any.' }, { type: 'null' }] },
+                clientText: { type: 'string', description: 'What the client reads for this item on the itinerary: 1–3 sentences.' },
               },
             },
           },
@@ -223,6 +235,14 @@ export function planSystemPrompt(input: {
     '- startTime/endTime "HH:mm" only when the call or the library gives a time; otherwise null.',
     '- deferred: every requirement heard on the call that the plan does not place, and why. Nothing heard on the call may disappear silently.',
     '- Titles: the client-facing title for items without a library code, in title case ("Lunch Options", "Walk In Dinner Options", "Train from Rome to Naples"). Notes are for the builder only.',
+    '- Day titles: every day gets a short title in the same style: the city and what they do ("Rome · Vatican Tour", "Travel to Florence", "Arrival in Milan", "Florence · Free Day"). Never just the city name on some days and an activity on others.',
+    '- clientText: every item gets 1–3 warm, plain sentences the client reads on the itinerary, in IWB\'s voice, written for this trip (times, places, who meets them). It is used only when the library has no text, so never leave it empty. No [brackets], no TBD, no prices, nothing invented about a hotel or tour beyond what the library, the call or common knowledge of the city says.',
+    '- Transport components: transfer = a private car service with a driver (NCC), always a supplier; local_transfer = the client walks or takes a taxi to the station, port or a meeting point (no supplier, arranged false, e.g. "Walk or Taxi to the Station"); car_hire = a rental car pickup or drop-off. Never use transfer for a walk or a taxi.',
+    '- Every transfer, train and ferry has startTime and endTime (the planned departure and arrival, estimated when not said), and its clientText says the time and how long the journey takes ("Your driver meets you at 10:00 for the drive of about 2 hours to La Morra.").',
+    '- Arrival and departure transfers: the driver comes from the city of the airport or station where the client lands or starts, not from where they are going (landing at Milan Malpensa and driving 2 hours to La Morra uses a Milan transfer company). Put that city in the item\'s city.',
+    '- Aperitivo: one general aperitivo item on the FIRST day in each city (the hotel arrival day), titled "Aperitivo Time", whose clientText says tonight is aperitivo time and to find suggestions under Recommendations → <city> → Aperitivo. Never name bars in it and never put it on a later day.',
+    '- Lunch and dinner suggestions in larger cities (Rome, Florence, Venice, Milan, Naples): prefer places near the client\'s hotel; say the area in the note.',
+    '- Days without a tour: add a city_info item with clientText suggesting two or three things to see or do nearby, and mention a gelato stop, so no day looks empty.',
     '',
     '=== IWB LIBRARY for this trip\'s cities (code, name) ===',
     input.library,
@@ -238,7 +258,7 @@ export function planAsText(plan: TripPlan, refs: readonly LibraryRef[]): string 
   const codeOf = (id: string | null) => (id ? (refs.find((r) => r.id === id || r.id.slice(0, 15) === id.slice(0, 15))?.ref ?? null) : null)
   const out: string[] = []
   for (const d of plan.days) {
-    out.push(`Day ${d.day}${d.city ? ` (${d.city})` : ''}:`)
+    out.push(`Day ${d.day}${d.city ? ` (${d.city})` : ''}${d.title ? ` — ${d.title}` : ''}:`)
     for (const i of d.items) {
       const code = codeOf(i.kind === 'transfer' ? i.supplierId : i.libraryId)
       const bits = [
@@ -335,10 +355,11 @@ export function parsePlan(raw: unknown, refs: readonly LibraryRef[], cityNames: 
             startTime: typeof i.startTime === 'string' && TIME.test(i.startTime) ? i.startTime : null,
             endTime: typeof i.endTime === 'string' && TIME.test(i.endTime) ? i.endTime : null,
             note: str(i.note, 500),
-            arranged: i.arranged !== false,
+            arranged: kind === 'local_transfer' ? false : i.arranged !== false,
+            clientText: str(i.clientText, 1500),
           }
         })
-      return { day: d.day, city: city(d.city), items }
+      return { day: d.day, city: city(d.city), title: str(d.title, 120), items }
     })
     .sort((a, b) => a.day - b.day)
 
@@ -460,6 +481,8 @@ export function planWarnings(plan: TripPlan, route: ReadonlyArray<{ name: string
   const routeNights = route.reduce((sum, c) => sum + c.nights, 0)
   if (planned !== routeNights) warnings.push(`The plan has ${planned} hotel nights; the confirmed route has ${routeNights}.`)
   const items = plan.days.flatMap((d) => d.items.map((i) => ({ ...i, day: d.day })))
+  if (items.some((i) => i.kind === 'flight') && !plan.days.find((d) => d.day === 1)?.items.some((i) => i.kind === 'flight'))
+    warnings.push('Day 1 should be the flight out, with arrival in Italy on Day 2.')
   if (!items.some((i) => i.kind === 'checkout')) warnings.push('No check-out on the last day.')
   if (!items.some((i) => i.kind === 'flight' || i.kind === 'domestic_flight')) warnings.push('No flights in the plan (fine if the client is already in Italy or books them).')
   // First night in each city: a dinner plan.
@@ -477,6 +500,133 @@ export function planWarnings(plan: TripPlan, route: ReadonlyArray<{ name: string
       warnings.push(`Day ${i.day}: “${i.title}” is not in the library. It goes in flagged for research as Activity – TBD; pick a supplier below if you know it.`)
     if (i.kind === 'hotel' && !i.libraryId && !i.supplierId) warnings.push(`Day ${i.day}: no hotel chosen in ${i.city ?? 'this city'}.`)
     if ((i.kind === 'rail' || i.kind === 'ferry') && (!i.from || !i.to)) warnings.push(`Day ${i.day}: “${i.title}” has no ${!i.from ? 'start' : 'end'} station.`)
+    if ((i.kind === 'rail' || i.kind === 'ferry' || i.kind === 'transfer') && i.arranged && !i.startTime)
+      warnings.push(`Day ${i.day}: “${i.title}” has no departure time or journey length.`)
   }
   return [...new Set(warnings)]
+}
+
+/** Generic client text by kind, for an item the AI left without any (never an empty line on the itinerary). */
+export function fallbackClientText(kind: PlanKind, city: string | null, title: string): string | null {
+  const where = city ? ` in ${city}` : ''
+  switch (kind) {
+    case 'aperitivo':
+      return aperitivoText(city)
+    case 'checkout':
+      return 'Check out of your hotel this morning before continuing your journey.'
+    case 'free_time':
+      return `Enjoy time at your own pace${where}. Browse your Recommendations for local ideas, and stop for a gelato along the way.`
+    case 'city_info':
+      return city ? `Welcome to ${city}! Take time to settle in and explore the neighbourhood. Your Recommendations → ${city} list has our favourite places to eat, drink and see.` : null
+    case 'local_transfer':
+      return `${title}. A short walk or taxi ride; taxis can be found at the stands or booked through your hotel.`
+    default:
+      return null
+  }
+}
+
+/** The general aperitivo line (Derek, Dec 17 2026): no bar names, just where to find them. */
+export function aperitivoText(city: string | null): string {
+  return `This evening, enjoy a true Italian aperitivo: a drink and a few bites before dinner. Find our suggested spots under Recommendations${city ? ` → ${city}` : ''} → Aperitivo.`
+}
+
+/**
+ * Derek's rules that the AI does not always follow (Dec 17 2026), applied to its plan:
+ * - Day 1 is the flight out when the client flies in from abroad: a plan that lands in Italy on
+ *   Day 1 is moved one day later and the outbound flight goes on Day 1.
+ * - One general aperitivo per city, on the first day there (the hotel arrival day).
+ * - A walk or taxi is a note with no supplier; every item has client text; every day a title.
+ */
+export function normalisePlan(plan: TripPlan): TripPlan {
+  let days = plan.days.map((d) => ({ ...d, items: d.items.map((i) => ({ ...i })) }))
+  let shifted = false
+
+  // Day 1 = departure. Only when the plan has an international flight and Day 1 already has the
+  // Italian hotel arrival (so the flight out is missing or squeezed into the arrival day).
+  const day1 = days.find((d) => d.day === 1)
+  const hasIntFlight = days.some((d) => d.items.some((i) => i.kind === 'flight'))
+  if (day1 && hasIntFlight && day1.items.some((i) => i.kind === 'hotel')) {
+    const outbound = day1.items.filter((i) => i.kind === 'flight')
+    days = days.map((d) => ({ ...d, day: d.day + 1, items: d.day === 1 ? d.items.filter((i) => i.kind !== 'flight') : d.items }))
+    days.unshift({
+      day: 1,
+      city: null,
+      title: 'Departure',
+      items:
+        outbound.length > 0
+          ? outbound
+          : [
+              {
+                kind: 'flight',
+                libraryId: null,
+                libraryName: null,
+                supplierId: null,
+                title: 'Flight to Italy',
+                city: null,
+                nights: null,
+                from: null,
+                to: null,
+                startTime: null,
+                endTime: null,
+                note: 'Day 1 is the departure day (Derek): add the outbound flight.',
+                arranged: false,
+                clientText: 'Today you depart for Italy. Buon viaggio!',
+              },
+            ],
+    })
+    shifted = true
+  }
+
+  // Aperitivo: the first day in each city only.
+  const firstDay = new Map<string, number>()
+  for (const d of days) for (const i of d.items) if (i.kind === 'hotel' && i.city && !firstDay.has(i.city.toLowerCase())) firstDay.set(i.city.toLowerCase(), d.day)
+  const aperitivos = days.flatMap((d) => d.items.filter((i) => i.kind === 'aperitivo').map((i) => ({ item: i, day: d.day, city: (i.city ?? d.city ?? '').toLowerCase() })))
+  const kept = new Set<string>()
+  for (const d of days) d.items = d.items.filter((i) => i.kind !== 'aperitivo')
+  // Every city gets one, even when the AI left it out.
+  for (const [city, day] of firstDay)
+    if (!aperitivos.some((a) => a.city === city)) {
+      const d = days.find((x) => x.day === day)
+      const name = d?.items.find((i) => i.kind === 'hotel' && i.city?.toLowerCase() === city)?.city ?? null
+      aperitivos.push({ item: { kind: 'aperitivo', libraryId: null, libraryName: null, supplierId: null, title: 'Aperitivo Time', city: name, nights: null, from: null, to: null, startTime: null, endTime: null, note: null, arranged: false, clientText: null }, day, city })
+    }
+  for (const a of aperitivos) {
+    const target = firstDay.get(a.city) ?? a.day
+    if (kept.has(a.city)) continue
+    kept.add(a.city)
+    const day = days.find((d) => d.day === target)
+    if (!day) continue
+    const city = a.item.city ?? day.city
+    // After the hotel arrival, before dinner.
+    const dinner = day.items.findIndex((i) => i.kind === 'dinner_reservation' || i.kind === 'walk_in_dinner')
+    const item = { ...a.item, title: 'Aperitivo Time', libraryId: null, libraryName: null, supplierId: null, arranged: false, clientText: aperitivoText(city) }
+    if (dinner >= 0) day.items.splice(dinner, 0, item)
+    else day.items.push(item)
+  }
+
+  for (const d of days) {
+    for (const i of d.items) {
+      if (i.kind === 'local_transfer') {
+        i.arranged = false
+        i.supplierId = null
+        i.libraryId = null
+        i.libraryName = null
+      }
+      if (!i.clientText) i.clientText = fallbackClientText(i.kind, i.city ?? d.city, i.title)
+    }
+    if (!d.title) d.title = dayTitleFor(d)
+  }
+  return { ...plan, days, questions: shifted ? plan.questions.map((q) => ({ ...q, day: q.day === null ? null : q.day + 1 })) : plan.questions }
+}
+
+/** A day title when the AI gave none: "Rome · Vatican Tour", "Travel to Florence", or the city. */
+export function dayTitleFor(d: PlanDay): string | null {
+  const hotel = d.items.find((i) => i.kind === 'hotel')
+  const moving = d.items.some((i) => i.kind === 'rail' || i.kind === 'ferry' || i.kind === 'transfer' || i.kind === 'domestic_flight')
+  if (hotel && moving && hotel.city) return `Travel to ${hotel.city}`
+  if (hotel?.city && d.items.some((i) => i.kind === 'flight')) return `Arrival in ${hotel.city}`
+  const tour = d.items.find((i) => i.kind === 'tour')
+  const city = d.city ?? hotel?.city ?? null
+  if (tour) return city ? `${city} · ${tour.title}` : tour.title
+  return city ? `${city} · Free Day` : null
 }

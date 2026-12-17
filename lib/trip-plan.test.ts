@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { applyAnswers, defaultAnswers, libraryText, parsePlan, planWarnings, type LibraryRef } from './trip-plan'
+import { applyAnswers, defaultAnswers, libraryText, normalisePlan, parsePlan, planWarnings, type LibraryRef, type PlanItem } from './trip-plan'
 
 const refs: LibraryRef[] = [
   { ref: 'H1', id: 'a23000000000H14AAA', name: 'Horti 14 Borgo', kind: 'hotel', cityId: 'R', city: 'Rome', supplierId: 'a23000000000H14AAA' },
@@ -59,6 +59,7 @@ describe('trip plan', () => {
     expect(planWarnings(plan, [{ name: 'Rome', nights: 3 }])).toEqual([
       'The plan has 2 hotel nights; the confirmed route has 3.',
       'Day 3 has 3 outings: check the pacing.',
+      'Day 2: “Private transfer FCO to hotel” has no departure time or journey length.',
       'Day 3: “x” is not in the library. It goes in flagged for research as Activity – TBD; pick a supplier below if you know it.',
       'Day 3: “Vatican tour” is not in the library. It goes in flagged for research as Activity – TBD; pick a supplier below if you know it.',
     ])
@@ -88,5 +89,92 @@ describe('trip plan', () => {
     const tour = picked.days[2].items[2]
     expect([tour.title, tour.libraryId, tour.supplierId]).toEqual(['Vatican tour', null, 'a23000000000EVAAAA'])
     expect(planWarnings(picked, [{ name: 'Rome', nights: 2 }]).some((w) => w.includes('Vatican tour'))).toBe(false)
+  })
+})
+
+describe('normalisePlan (Derek, Dec 17 2026)', () => {
+  const base = { libraryId: null, libraryName: null, supplierId: null, nights: null, from: null, to: null, startTime: null, endTime: null, note: null, arranged: true, clientText: null }
+  const it_ = (over: Partial<PlanItem>): PlanItem => ({ ...base, kind: 'tour', title: 'x', city: 'Rome', ...over }) as PlanItem
+
+  it('moves a trip that lands on Day 1 one day later, with the flight out on Day 1', () => {
+    const plan = normalisePlan({
+      days: [
+        { day: 1, city: 'Milan', title: null, items: [it_({ kind: 'flight', title: 'Flight to Milan', city: null }), it_({ kind: 'hotel', city: 'Milan', nights: 2 })] },
+        { day: 2, city: 'Milan', title: null, items: [it_({ kind: 'tour', title: 'Duomo tour', city: 'Milan' })] },
+      ],
+      questions: [{ id: 'q1', text: 'Hotel?', day: 1, itemIndex: 0, options: [] }],
+      deferred: [],
+    })
+    expect(plan.days.map((d) => d.day)).toEqual([1, 2, 3])
+    expect(plan.days[0].items.map((i) => i.kind)).toEqual(['flight'])
+    expect(plan.days[1].items.some((i) => i.kind === 'hotel')).toBe(true)
+    expect(plan.questions[0].day).toBe(2)
+  })
+
+  it('leaves a plan that already starts with the flight out', () => {
+    const plan = normalisePlan({
+      days: [
+        { day: 1, city: null, title: 'Departure', items: [it_({ kind: 'flight', city: null })] },
+        { day: 2, city: 'Rome', title: null, items: [it_({ kind: 'hotel', nights: 1 })] },
+      ],
+      questions: [],
+      deferred: [],
+    })
+    expect(plan.days.map((d) => d.day)).toEqual([1, 2])
+  })
+
+  it('puts one general aperitivo on the first day in each city, before dinner, with no bar names', () => {
+    const plan = normalisePlan({
+      days: [
+        { day: 2, city: 'Rome', title: null, items: [it_({ kind: 'hotel', nights: 2 }), it_({ kind: 'walk_in_dinner' })] },
+        { day: 3, city: 'Rome', title: null, items: [it_({ kind: 'aperitivo', title: 'Aperitivo at Freni e Frizioni' }), it_({ kind: 'aperitivo' })] },
+        { day: 4, city: 'Florence', title: null, items: [it_({ kind: 'hotel', city: 'Florence', nights: 1 })] },
+      ],
+      questions: [],
+      deferred: [],
+    })
+    expect(plan.days[0].items.map((i) => i.kind)).toEqual(['hotel', 'aperitivo', 'walk_in_dinner'])
+    expect(plan.days[0].items[1].title).toBe('Aperitivo Time')
+    expect(plan.days[0].items[1].clientText).toContain('Recommendations → Rome → Aperitivo')
+    expect(plan.days[1].items).toHaveLength(0)
+    expect(plan.days[2].items.filter((i) => i.kind === 'aperitivo')).toHaveLength(1)
+  })
+
+  it('gives every item client text and every day a title, and a walk or taxi no supplier', () => {
+    const plan = normalisePlan({
+      days: [
+        { day: 2, city: 'Rome', title: null, items: [it_({ kind: 'hotel', nights: 1, clientText: 'Your hotel.' }), it_({ kind: 'tour', title: 'Vatican Tour', clientText: 'See the Vatican.' })] },
+        { day: 3, city: 'Rome', title: null, items: [it_({ kind: 'checkout' }), it_({ kind: 'local_transfer', title: 'Walk or Taxi to the Station', supplierId: 'a23000000000T01AAA', arranged: true })] },
+      ],
+      questions: [],
+      deferred: [],
+    })
+    expect(plan.days[0].title).toBe('Rome · Vatican Tour')
+    expect(plan.days[1].title).toBe('Rome · Free Day')
+    const walk = plan.days[1].items[1]
+    expect(walk).toMatchObject({ supplierId: null, arranged: false })
+    expect(plan.days[1].items.every((i) => i.clientText)).toBe(true)
+  })
+
+  it('reads the day title and client text from the AI', () => {
+    const plan = parsePlan({ days: [{ day: 1, city: 'Rome', title: 'Rome · Arrival', items: [item({ kind: 'city_info', clientText: 'Welcome to Rome!' })] }], questions: [], deferred: [] }, refs, ['Rome'])
+    expect(plan.days[0].title).toBe('Rome · Arrival')
+    expect(plan.days[0].items[0].clientText).toBe('Welcome to Rome!')
+  })
+
+  it('warns when Day 1 is not the flight out and a transfer has no time', () => {
+    const warnings = planWarnings(
+      {
+        days: [
+          { day: 1, city: 'Rome', title: null, items: [it_({ kind: 'hotel', nights: 1 }), it_({ kind: 'transfer', title: 'Car to hotel' })] },
+          { day: 2, city: 'Rome', title: null, items: [it_({ kind: 'checkout' }), it_({ kind: 'flight' })] },
+        ],
+        questions: [],
+        deferred: [],
+      },
+      [{ name: 'Rome', nights: 1 }],
+    )
+    expect(warnings).toContain('Day 1 should be the flight out, with arrival in Italy on Day 2.')
+    expect(warnings).toContain('Day 1: “Car to hotel” has no departure time or journey length.')
   })
 })

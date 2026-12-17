@@ -7,8 +7,8 @@ import { claudeJson } from './ai/claude'
 import { getEnv } from './env'
 import { loadBuildStandard } from './salesforce/build-standard'
 import type { SalesforceClient } from './salesforce/client'
-import { loadPlanLibrary } from './salesforce/plan-library'
-import { libraryText, parsePlan, PLAN_SCHEMA, planAsText, planSystemPrompt, planUserMessage, planWarnings, type TripPlan } from './trip-plan'
+import { loadPlanLibrary, useAirportDrivers } from './salesforce/plan-library'
+import { libraryText, normalisePlan, parsePlan, PLAN_SCHEMA, planAsText, planSystemPrompt, planUserMessage, planWarnings, type TripPlan } from './trip-plan'
 
 export interface PlannedTrip {
   plan: TripPlan
@@ -50,6 +50,11 @@ export async function planTrip(
     effort: 'medium',
     maxTokens: 32000,
   })
-  const plan = parsePlan(raw, refs, input.route.map((c) => c.name))
+  const plan = normalisePlan(parsePlan(raw, refs, input.route.map((c) => c.name)))
+  // Arrival transfers: the driver from the airport's city (Derek, Dec 17 2026).
+  await useAirportDrivers(
+    client,
+    plan.days.flatMap((d) => d.items.map((i) => Object.assign(i, { city: i.city ?? d.city }))),
+  ).catch((error) => console.error('airport drivers not checked', error))
   return { plan, warnings: planWarnings(plan, input.route), sourceChars: input.transcript.length, libraryItems: refs.length }
 }
