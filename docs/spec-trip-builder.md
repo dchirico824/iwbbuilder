@@ -757,3 +757,7 @@ Open: voice notes (needs a speech-to-text step, e.g. Workers AI Whisper); whethe
 - The planner sees each library item's text, not only its name: the opening of its Approved Itinerary Text (the item's own, else its supplier's) and the words of it that were also said on the call ("mentions: limoncello"). Experiences also show their company ("by Sorrento Vibes"). One extra query reads the texts of all the route's items.
 - General "What to do" items with no company (e.g. "Aperitivo Rooftop") are offered as G… codes. A general wish heard on the call (a rooftop bar with mocktails) uses the matching one instead of going to "Heard on the call, not placed". An aperitivo matched this way stays on its day and is that city's aperitivo (no second generic one). Tours, aperitivo, city info and free time can take a G item; built lines link the What to do and take its library text.
 - "Change the plan" highlights what changed: new or changed items and retitled days are marked "Updated", and items no longer on a day are listed above the days.
+
+### Progress screen treats (Peter, Dec 17 2026)
+
+Long work (reading a call, planning the days, building) shows an Italian break under the progress ring: an espresso with steam, a gelato, a Negroni with a turning orange slice or a limoncello, with a playful line ("While we pick suppliers, go grab an espresso."). It changes every 7 seconds and starts on a different one each run. Drawn in SVG (components/italian-treats.tsx), animated in CSS, still when the browser asks for reduced motion. Lines are in i18n (`working.treats`).

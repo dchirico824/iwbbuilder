@@ -773,6 +773,12 @@ export const it: Strings = {
     planningDays: 'Pianificazione dei giorni…',
     changingPlan: 'Modifica del piano…',
     creatingTrip: 'Creazione del viaggio…',
+    treats: {
+      espresso: 'Mentre scegliamo i fornitori, vai a prenderti un espresso.',
+      gelato: 'Il momento giusto per un gelato. Pistacchio, ovviamente.',
+      negroni: 'Mescola un Negroni: il viaggio sta prendendo forma.',
+      limoncello: 'Un goccio di limoncello mentre finiamo i dettagli?',
+    },
     steps: {
       read: ['Recupero della trascrizione da Fathom', 'Lettura della chiamata', 'Abbinamento delle città alla libreria', 'Compilazione del viaggio'],
       plan: ['Rilettura della chiamata', 'Caricamento di hotel, tour e ristoranti', 'Pianificazione di ogni giorno', 'Scelta dei fornitori', 'Controllo del piano'],
