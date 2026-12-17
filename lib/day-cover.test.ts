@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
-import { mergeDayCovers, parseDayCovers, pickDayCovers, sameCovers, type CoverLine } from './day-cover'
+import { handPickedCovers, mergeDayCovers, parseDayCovers, pickDayCovers, sameCovers, type CoverLine } from './day-cover'
 
-const line = (day: number, order: number, recordTypeName: string, photoUrl: string | null, over: Partial<CoverLine> = {}): CoverLine => ({ day, order, recordTypeName, hidden: false, alternative: false, photoUrl, ...over })
+const line = (day: number, order: number, recordTypeName: string, photoUrl: string | string[] | null, over: Partial<CoverLine> = {}): CoverLine => ({ day, order, recordTypeName, hidden: false, alternative: false, photoUrls: photoUrl === null ? [] : Array.isArray(photoUrl) ? photoUrl : [photoUrl], ...over })
 
 describe('day cover photos (Peter, Dec 17 2026)', () => {
   it('prefers a tour, then an activity, then the hotel, then meals, and transport last', () => {
@@ -46,5 +46,20 @@ describe('day cover photos (Peter, Dec 17 2026)', () => {
     expect(merged).toEqual({ day_1: 'https://x/hand-picked-colosseum', day_2: 'https://x/venice-guide', day_3: 'https://x/canal-tour' })
     expect(sameCovers(merged, { ...merged })).toBe(true)
     expect(sameCovers({ day_2: 'https://x/a?b=1&amp;c=2' }, { day_2: 'https://x/a?b=1&c=2' })).toBe(true)
+  })
+
+  it('never repeats a photo: the line’s next photo, then the next item, and hand-picked ones count as used', () => {
+    const covers = pickDayCovers(
+      [
+        line(2, 1, 'Accommodation', 'https://x/hotel'),
+        line(3, 1, 'Lunch Options', ['https://x/table', 'https://x/pasta']),
+        line(4, 1, 'Lunch Options', ['https://x/table', 'https://x/pasta']),
+        line(4, 2, 'Aperitivo Time', 'https://x/spritz'),
+        line(5, 1, 'Accommodation', 'https://x/hotel'),
+        line(6, 1, 'Excursion', 'https://x/colosseum'),
+      ],
+      handPickedCovers({ day_6: 'https://x/hand' }, ['https://x/hotel']),
+    )
+    expect(covers).toEqual({ day_2: 'https://x/hotel', day_3: 'https://x/table', day_4: 'https://x/pasta', day_5: 'https://x/hotel' })
   })
 })

@@ -20,23 +20,42 @@ export interface CoverLine {
   hidden: boolean
   /** Option 2+ of a choice: not what the client sees in the day. */
   alternative: boolean
-  /** The line's first photo's public link, or null. */
-  photoUrl: string | null
+  /** The line's photos' public links, in their order (the first is its main photo). */
+  photoUrls: string[]
 }
 
 const RANK: Record<string, number> = { tour: 0, sight: 1, stay: 2, drinks: 3, lunch: 3, dinner: 3, gelato: 3, note: 3, car: 4, rail: 4, travel: 4 }
 
-/** Pure: the best photo per day, as Journey's JSON keys. */
-export function pickDayCovers(lines: readonly CoverLine[]): Record<string, string> {
-  const best = new Map<number, { rank: number; order: number; url: string }>()
+const sameUrl = (a: string, b: string) => a.replace(/&amp;/g, '&').trim() === b.replace(/&amp;/g, '&').trim()
+
+/**
+ * Pure: the best photo per day, as Journey's JSON keys. No photo is used on two days (Peter, Dec
+ * 17 2026: the same lunch table on days 3 and 4): a day takes its best item's first photo not used
+ * yet, then that item's other photos, then the next item's. Only when every photo of a day is
+ * already used does it repeat its best one. `fixed` days (picked by hand) keep theirs and count
+ * as used.
+ */
+export function pickDayCovers(lines: readonly CoverLine[], fixed: Record<string, string> = {}): Record<string, string> {
+  const byDay = new Map<number, Array<{ rank: number; order: number; urls: string[] }>>()
   for (const line of lines) {
-    if (line.day === null || line.hidden || line.alternative || !line.photoUrl) continue
-    const rank = RANK[kindOf(line.recordTypeName)] ?? 3
-    const order = line.order ?? Number.MAX_SAFE_INTEGER
-    const current = best.get(line.day)
-    if (!current || rank < current.rank || (rank === current.rank && order < current.order)) best.set(line.day, { rank, order, url: line.photoUrl })
+    if (line.day === null || line.hidden || line.alternative || line.photoUrls.length === 0) continue
+    const list = byDay.get(line.day) ?? []
+    list.push({ rank: RANK[kindOf(line.recordTypeName)] ?? 3, order: line.order ?? Number.MAX_SAFE_INTEGER, urls: line.photoUrls })
+    byDay.set(line.day, list)
   }
-  return Object.fromEntries([...best].sort(([a], [b]) => a - b).map(([day, pick]) => [`day_${day}`, pick.url]))
+  const used: string[] = Object.values(fixed)
+  const isUsed = (url: string) => used.some((u) => sameUrl(u, url))
+  const covers: Record<string, string> = {}
+  for (const day of [...byDay.keys()].sort((a, b) => a - b)) {
+    const key = `day_${day}`
+    if (fixed[key]) continue
+    const ranked = byDay.get(day)!.sort((a, b) => a.rank - b.rank || a.order - b.order)
+    const candidates = ranked.flatMap((item) => item.urls)
+    const pick = candidates.find((url) => !isUsed(url)) ?? candidates[0]
+    covers[key] = pick
+    used.push(pick)
+  }
+  return covers
 }
 
 /** Pure: Journey's stored JSON ("{}", blank or { "day_1": "…" }), tolerant of HTML-escaped ampersands. */
@@ -51,19 +70,20 @@ export function parseDayCovers(stored: string | null | undefined): Record<string
   }
 }
 
-const same = (a: string, b: string) => a.replace(/&amp;/g, '&').trim() === b.replace(/&amp;/g, '&').trim()
+const same = sameUrl
 
 /**
  * Pure: the covers to store. Hand-picked days (a link that is none of the trip's line photos)
  * stay; every other day takes the app's pick; a day with no pick keeps what it had.
  */
+export function handPickedCovers(stored: Record<string, string>, linePhotos: readonly string[]): Record<string, string> {
+  return Object.fromEntries(Object.entries(stored).filter(([, url]) => !linePhotos.some((photo) => same(photo, url))))
+}
+
 export function mergeDayCovers(stored: Record<string, string>, picks: Record<string, string>, linePhotos: readonly string[]): Record<string, string> {
+  const fixed = handPickedCovers(stored, linePhotos)
   const merged: Record<string, string> = { ...stored }
-  for (const [day, url] of Object.entries(picks)) {
-    const current = stored[day]
-    const handPicked = current !== undefined && !linePhotos.some((photo) => same(photo, current))
-    if (!handPicked) merged[day] = url
-  }
+  for (const [day, url] of Object.entries(picks)) if (!fixed[day]) merged[day] = url
   const dayNumber = (key: string) => Number(key.slice(4))
   return Object.fromEntries(Object.entries(merged).sort(([a], [b]) => dayNumber(a) - dayNumber(b)))
 }

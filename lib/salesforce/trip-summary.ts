@@ -7,7 +7,7 @@
 import { soqlString, type SalesforceClient } from './client'
 import { loadPreviewLines } from './day-lines'
 import { getTripHeader } from './trip'
-import { mergeDayCovers, parseDayCovers, pickDayCovers, sameCovers, type CoverLine } from '../day-cover'
+import { handPickedCovers, mergeDayCovers, parseDayCovers, pickDayCovers, sameCovers, type CoverLine } from '../day-cover'
 import {
   markSummary,
   sameSummary,
@@ -229,13 +229,13 @@ export async function refreshDayCovers(client: SalesforceClient, tripId: string)
   const lines = await client.soql<Record<string, unknown>>(
     `SELECT Id, sugati__SB_Day__c, sugati__SB_Order__c, RecordType.Name, sugati__SB_Hide_In_Itinerary_Day_By_Day__c, sugati__S_SB_Option_Number__c,
        (SELECT sugati__SBI_Attachement_Id__c, sugati__SBI_Is_External_Image__c, sugati__SBI_External_Image_URL__c
-        FROM sugati__SupplierBookingImages__r ORDER BY sugati__SBI_Order__c NULLS LAST LIMIT 1)
+        FROM sugati__SupplierBookingImages__r ORDER BY sugati__SBI_Order__c NULLS LAST LIMIT 4)
      FROM sugati__Supplier_Booking__c
      WHERE sugati__SB_Opportunity__c = ${soqlString(tripId)} AND sugati__SB_Show_in_Itinerary__c = true`,
   )
   type Image = { sugati__SBI_Attachement_Id__c?: string | null; sugati__SBI_Is_External_Image__c?: boolean; sugati__SBI_External_Image_URL__c?: string | null }
-  const imageOf = (line: Record<string, unknown>) => (line.sugati__SupplierBookingImages__r as { records?: Image[] } | null)?.records?.[0] ?? null
-  const fileIds = [...new Set(lines.map(imageOf).map((image) => (image && !image.sugati__SBI_Is_External_Image__c ? image.sugati__SBI_Attachement_Id__c?.trim() : null)).filter((id): id is string => Boolean(id) && /^06[89]/.test(id!)))]
+  const imagesOf = (line: Record<string, unknown>) => (line.sugati__SupplierBookingImages__r as { records?: Image[] } | null)?.records ?? []
+  const fileIds = [...new Set(lines.flatMap(imagesOf).map((image) => (image && !image.sugati__SBI_Is_External_Image__c ? image.sugati__SBI_Attachement_Id__c?.trim() : null)).filter((id): id is string => Boolean(id) && /^06[89]/.test(id!)))]
   const versions = fileIds.filter((id) => id.startsWith('068'))
   const documents = fileIds.filter((id) => id.startsWith('069'))
   const clauses = [versions.length ? `ContentVersionId IN (${versions.map(soqlString).join(',')})` : null, documents.length ? `ContentDocumentId IN (${documents.map(soqlString).join(',')})` : null].filter(Boolean)
@@ -262,9 +262,10 @@ export async function refreshDayCovers(client: SalesforceClient, tripId: string)
     recordTypeName: (line.RecordType as { Name?: string } | null)?.Name ?? '',
     hidden: Boolean(line.sugati__SB_Hide_In_Itinerary_Day_By_Day__c),
     alternative: Number(line.sugati__S_SB_Option_Number__c ?? 1) > 1,
-    photoUrl: photoUrl(imageOf(line)),
+    photoUrls: imagesOf(line).map(photoUrl).filter((url): url is string => url !== null),
   }))
-  const next = mergeDayCovers(stored, pickDayCovers(coverLines), [...publicUrl.values()])
+  const linePhotos = coverLines.flatMap((line) => line.photoUrls)
+  const next = mergeDayCovers(stored, pickDayCovers(coverLines, handPickedCovers(stored, linePhotos)), linePhotos)
   if (sameCovers(stored, next)) return 'upToDate'
   await client.update(CONFIG, configId, { sugati_journey__Day_Cover_Image_JSON__c: JSON.stringify(next) })
   return 'written'
