@@ -7,6 +7,8 @@ import { getStrings } from '@/lib/i18n/server'
 import { draftTripSummary, saveDraft } from '@/lib/salesforce/trip-summary'
 import { SummaryPanel } from './summary-panel'
 import { GlancePanel } from './glance-panel'
+import { TripFeedback } from '@/components/trip-feedback'
+import { lineLabel } from '@/lib/day-view'
 
 export const dynamic = 'force-dynamic'
 
@@ -81,6 +83,12 @@ export default async function PreviewPage({ params }: { params: Promise<{ id: st
           hasConfig={Boolean(summary.configId)}
           canWrite={session.can.build}
         />
+      )}
+
+      {session.can.build && (
+        <div className="mt-6">
+          <TripFeedback tripId={id} lineNames={Object.fromEntries(lines.map((l) => [l.id, `Day ${l.day ?? '?'}: ${lineLabel(l)}`]))} />
+        </div>
       )}
 
       <GlancePanel tripId={id} rows={glanceRows(lines)} canWrite={session.can.build} />

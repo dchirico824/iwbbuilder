@@ -12,7 +12,8 @@ import { recentCalls } from '@/lib/fathom-calls'
 import { tripClientEmail } from '@/lib/salesforce/call-draft'
 import { StartPanel } from './start-panel'
 import { DayView } from './day-view'
-import { hasGlutenFree } from '@/lib/day-view'
+import { hasGlutenFree, lineLabel } from '@/lib/day-view'
+import { TripFeedback } from '@/components/trip-feedback'
 import { loadDayLines } from '@/lib/salesforce/day-lines'
 import { rollUpTravelerFlags } from '@/lib/traveler-flags'
 import { loadTravelerFlagConfig, loadTravelersForFlags } from '@/lib/salesforce/traveler-flags'
@@ -72,6 +73,8 @@ export default async function BuildPage({
   // Recommendations-section rows are not on a day: the day view leaves them out (lib/city-recommendations.ts).
   const { dayLines, parked } = splitParked(lines)
   return (
+    <>
+    <TripFeedback tripId={id} lineNames={Object.fromEntries(lines.map((l) => [l.id, `Day ${l.day ?? '?'}: ${lineLabel(l)}`]))} />
     <DayView
       tripId={id}
       lines={dayLines}
@@ -86,6 +89,7 @@ export default async function BuildPage({
       callNotes={[enquiry.enquiryNote, enquiry.description].filter(Boolean).join('\n')}
       canClear={session.can.build && Boolean(trip?.name.startsWith('TEST-'))}
     />
+    </>
   )
 }
 async function EnquiryCard({ enquiry }: { enquiry: Enquiry }) {

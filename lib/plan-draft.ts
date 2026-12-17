@@ -6,6 +6,7 @@
 import { claudeJson } from './ai/claude'
 import { getEnv } from './env'
 import { loadBuildStandard } from './salesforce/build-standard'
+import { loadLessons } from './salesforce/ai-lessons'
 import type { SalesforceClient } from './salesforce/client'
 import { loadPlanLibrary, useAirportDrivers } from './salesforce/plan-library'
 import { libraryText, normalisePlan, parsePlan, PLAN_SCHEMA, planAsText, planSystemPrompt, planUserMessage, planWarnings, type TripPlan } from './trip-plan'
@@ -31,13 +32,14 @@ export async function planTrip(
     revise?: { plan: TripPlan; instructions: string } | null
   },
 ): Promise<PlannedTrip> {
-  const [refs, standard] = await Promise.all([
+  const [refs, standard, lessons] = await Promise.all([
     loadPlanLibrary(client, input.route.map((c) => ({ id: c.whereToGoId, name: c.name })), input.dayTrips ?? []),
     loadBuildStandard(client),
+    loadLessons(client),
   ])
   const raw = await claudeJson({
     apiKey: getEnv().ANTHROPIC_API_KEY,
-    system: planSystemPrompt({ standard, library: libraryText(refs) }),
+    system: planSystemPrompt({ standard, library: libraryText(refs), lessons }),
     user: planUserMessage({
       transcript: input.transcript,
       cities: input.route,
