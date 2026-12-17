@@ -74,3 +74,6 @@ logged, +livetest test mode):
   option, so it is switched off (#16). No line costs or margins are shown. The display mode is left as IWB set it;
   per person shows $0 when the trip has no travellers (`sugati__O_Pax__c`), and the panel warns about that.
 - Refuses without a Sugati trip price (Amount). Then the trip moves to **Pricing Sent** (never backwards).
+### Journey summary: filled once the itinerary settings exist (Peter, Dec 17 2026)
+
+"Your Journey" on the digital itinerary is the trip's Itinerary Configuration `Trip_Summary_Content__c`. Sugati creates that record only when the itinerary link is first opened, copying the default configuration's summary, which has been blank since Dec 15 (IC-0167). The app's write right after a build is skipped when the record doesn't exist yet. Since Dec 17 every trip page load checks (one read) for settings with a blank or default summary and writes the app's summary then. A hand-edited summary is never replaced.

@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
+import { after } from 'next/server'
 
 import { getSession } from '@/lib/auth/session'
 import { loadConfig } from '@/lib/salesforce/config'
@@ -10,6 +11,7 @@ import { loadTravelerFlagConfig, loadTravelersForFlags } from '@/lib/salesforce/
 import { TravelerFlagRow } from '@/components/traveler-flag-row'
 import { getStrings } from '@/lib/i18n/server'
 import { loadWorkflow } from '@/lib/salesforce/workflow'
+import { fillBlankSummary } from '@/lib/salesforce/trip-summary'
 import { digitalItineraryUrl } from '@/lib/workflow'
 import { TripTabs } from './trip-tabs'
 import { WorkflowBar } from './workflow-bar'
@@ -38,6 +40,8 @@ export default async function TripLayout({
 
   const trip = await getTripHeader(client, id)
   if (!trip) notFound()
+  // "Your Journey" empty (Peter, Dec 17 2026): fill it once the itinerary settings exist.
+  after(() => fillBlankSummary(client, id).catch((error) => console.error('blank trip summary not filled', error)))
 
   const [bookings, config, flagConfig, people, workflow] = await Promise.all([
     getFlaggableBookings(client, id),
