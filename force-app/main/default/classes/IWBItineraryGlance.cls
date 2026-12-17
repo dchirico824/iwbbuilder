@@ -55,26 +55,25 @@ public class IWBItineraryGlance {
     text+=line('Stay',stay)+line('Room type',r.sugati__SB_Room_Type__c);
     if(r.sugati__SB_No_of_Rooms__c!=null&&r.sugati__SB_No_of_Rooms__c>1)text+=line('Rooms',String.valueOf(r.sugati__SB_No_of_Rooms__c.intValue()));
     if(released){text+=line('Check-in from',clock(r.sugati__SB_Check_In_Time__c))+line('Check-out by',clock(r.sugati__SB_Departure_Time__c))+line('Confirmation',r.sugati__SB_Booking_Ref__c);}
-   }else if(new Set<String>{'Excursion','Tour','City_Info','City_Guide'}.contains(type)){
+   }else if(new Set<String>{'Excursion','Tour'}.contains(type)){
+    String title=String.isBlank(r.sugati__SB_Itinerary_Title__c)?sourceName:r.sugati__SB_Itinerary_Title__c;
+    text=String.isBlank(title)?'':wrap('<strong>'+title.escapeHtml4()+'</strong>');
+    // Keep the proposal snippet brief; the complete experience stays in Description.
+    if(!released&&!String.isBlank(summary)&&!plain(summary).equalsIgnoreCase(plain(title)))text+=p(summary);
+    String scheduleStart=clock(r.sugati__SB_From_Time__c),scheduleEnd=clock(r.sugati__SB_To_Time__c);
+    if(String.isBlank(scheduleStart)&&r.sugati__S_SB_From_Time__c!=null)scheduleStart=clock(String.valueOf(r.sugati__S_SB_From_Time__c));
+    if(String.isBlank(scheduleEnd)&&r.sugati__S_SB_To_Time__c!=null)scheduleEnd=clock(String.valueOf(r.sugati__S_SB_To_Time__c));
+    text+=line(released?'Time':'Proposed time',join(scheduleStart,scheduleEnd,' – '));
+    // The Team app's This tour and My Work fields save here; retain the legacy fallback.
+    // Derek (Dec 17 2026): guide, contact and meeting point show before release too, but only from the
+    // booker's own fields on this line, never from client-facing description text. Templates never show them.
+    if(released||(o!=null&&!o.sugati__O_Is_Template__c&&!o.sugati__O_FIT_Template__c)){
+     String guide=String.isBlank(r.IWB_Guide_Name__c)?r.sugati__SB_Name_Of_Driver__c:r.IWB_Guide_Name__c;
+     text+=line('Guide name',guide)+line('Contact number',r.sugati__SB_Phone_No__c)+line('Meeting point',r.sugati__SB_Pickup_Point__c);
+    }
+    if(released)text+=line('Confirmation',r.sugati__SB_Booking_Ref__c);
+   }else if(new Set<String>{'City_Info','City_Guide'}.contains(type)){
     text=p(join(String.isBlank(r.sugati__SB_Itinerary_Title__c)?sourceName:r.sugati__SB_Itinerary_Title__c,summary,' — '));
-    // Before release, the meeting point and guide the builder put in the client text (the Build tab's
-    // "Insert into client text") also show at a glance. After release the booked details below replace them.
-    // Once the booker saves the confirmed details the app takes those sentences out of the client text
-    // (Dec 15 2026), so the line's own meeting point and guide fields stand in.
-    if(!released&&new Set<String>{'Excursion','Tour'}.contains(type)){
-     String meet=fromClientText(r.sugati__SB_Itinerary_Description__c,'Meeting point'),guideText=fromClientText(r.sugati__SB_Itinerary_Description__c,'Guide');
-     if(String.isBlank(meet))meet=r.sugati__SB_Pickup_Point__c;
-     if(String.isBlank(guideText))guideText=r.IWB_Guide_Name__c;
-     if(String.isBlank(guideText))guideText=r.sugati__SB_Name_Of_Driver__c;
-     // Derek (Dec 17 2026): excursions show title, guide, contact and meeting point at a glance.
-     text+=line('Meeting point',meet)+wrap(join(pair('Guide',guideText),pair('Contact',r.sugati__SB_Phone_No__c),' · '));
-    }
-    if(released&&new Set<String>{'Excursion','Tour'}.contains(type)){
-     String guide=pair('Guide',r.sugati__SB_Name_Of_Driver__c),phone=pair('Contact',r.sugati__SB_Phone_No__c);
-     text+=wrap(join(guide,phone,' · '))+line('Meeting point',r.sugati__SB_Pickup_Point__c);
-     String scheduleStart=clock(r.sugati__SB_From_Time__c),scheduleEnd=clock(r.sugati__SB_To_Time__c);if(String.isBlank(scheduleStart)&&r.sugati__S_SB_From_Time__c!=null)scheduleStart=clock(String.valueOf(r.sugati__S_SB_From_Time__c));if(String.isBlank(scheduleEnd)&&r.sugati__S_SB_To_Time__c!=null)scheduleEnd=clock(String.valueOf(r.sugati__S_SB_To_Time__c));
-     text+=line('Time',join(scheduleStart,scheduleEnd,' – '))+line('Confirmation',r.sugati__SB_Booking_Ref__c);
-    }
    }else if(type=='Lunch_your_choice')text=p('Lunch at your own pace'+area(city)+'. Browse Recommendations'+arrow(city)+' → Lunch.');
    else if(type=='Dinner_your_choice')text=p('Choose a walk-in dinner'+area(city)+', or reserve directly at another restaurant listed under Recommendations'+arrow(city)+'.');
    else if(type=='Breakfast_your_choice')text=p('Breakfast at your own pace'+area(city)+'. Browse Recommendations for local cafés and breakfast ideas.');
