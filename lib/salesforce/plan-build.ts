@@ -83,8 +83,7 @@ export async function buildFromPlan(
       const date = addDays(trip.departureDate, item.day - 1)
       const city = item.city ?? item.dayCity
       const where = idOf(city) ?? idOf(item.dayCity) ?? undefined
-      const libraryId = item.libraryId && known.has(item.libraryId) ? item.libraryId : null
-      const supplierId = item.supplierId && known.has(item.supplierId) ? item.supplierId : null
+      const { libraryId, supplierId } = resolveIds(item, known)
       const base: NewLine = { tripId, recordTypeId: types.get(PLAN_KINDS[item.kind])!, day: item.day, fromDate: date, toDate: date, whereToGoId: where }
       const times = timeFields(item)
 
@@ -249,21 +248,39 @@ async function recordTypeIds(client: SalesforceClient, names: readonly string[])
   return ids
 }
 
+/**
+ * A plan item's library and supplier ids, each the right object for its line (Derek, Dec 18 2026:
+ * after "Change the plan" a supplier's id came through as a line's What to do, and Salesforce
+ * refused the whole build: "id value of incorrect type … sugati__SB_What_to_do__c"). A hotel's or
+ * transfer's library item is a supplier; any other line's is an activity. A supplier given as
+ * another line's library item becomes its supplier instead. Unknown ids are dropped.
+ */
+export function resolveIds(
+  item: Pick<PlanItem, 'kind' | 'libraryId' | 'supplierId'>,
+  known: { activities: ReadonlySet<string>; suppliers: ReadonlySet<string> },
+): { libraryId: string | null; supplierId: string | null } {
+  const supplierKind = item.kind === 'hotel' || item.kind === 'transfer'
+  const libraryIsSupplier = Boolean(item.libraryId && known.suppliers.has(item.libraryId))
+  const libraryId = item.libraryId && (supplierKind ? libraryIsSupplier : known.activities.has(item.libraryId)) ? item.libraryId : null
+  const supplierId = item.supplierId && known.suppliers.has(item.supplierId) ? item.supplierId : !supplierKind && libraryIsSupplier ? item.libraryId : null
+  return { libraryId, supplierId }
+}
+
 /** Which of the plan's library and supplier ids really exist (a tampered or stale plan writes nothing unknown). */
-async function knownLibraryIds(client: SalesforceClient, items: readonly PlanItem[]): Promise<Set<string>> {
+async function knownLibraryIds(client: SalesforceClient, items: readonly PlanItem[]): Promise<{ activities: Set<string>; suppliers: Set<string> }> {
   const ids = [...new Set(items.flatMap((i) => [i.libraryId, i.supplierId]).filter((id): id is string => Boolean(id) && SF_ID.test(id!)))]
-  if (ids.length === 0) return new Set()
+  if (ids.length === 0) return { activities: new Set(), suppliers: new Set() }
   const list = ids.map(soqlString).join(',')
   const [activities, suppliers] = await Promise.all([
     client.soql<{ Id: string }>(`SELECT Id FROM sugati__Activity__c WHERE Id IN (${list})`),
     client.soql<{ Id: string }>(`SELECT Id FROM sugati__Supplier__c WHERE Id IN (${list})`),
   ])
-  const found = new Set<string>()
-  for (const row of [...activities, ...suppliers]) {
-    found.add(row.Id)
-    found.add(row.Id.slice(0, 15))
+  // Each id the plan used, sorted by the object it really is (15- or 18-character).
+  const sorted = (rows: ReadonlyArray<{ Id: string }>) => {
+    const found = new Set(rows.flatMap((row) => [row.Id, row.Id.slice(0, 15)]))
+    return new Set(ids.filter((id) => found.has(id) || found.has(id.slice(0, 15))))
   }
-  return new Set(ids.filter((id) => found.has(id) || found.has(id.slice(0, 15))))
+  return { activities: sorted(activities), suppliers: sorted(suppliers) }
 }
 
 /** Company default suppliers for the plan's transport (section 3), keyed "kind:City". */
