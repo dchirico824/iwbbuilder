@@ -71,6 +71,13 @@ export default async function PreviewPage({ params }: { params: Promise<{ id: st
             .join(' · ')}
         </p>
         <p className="mt-4 text-xs text-iwb-canvas/60">{t.readOnly}</p>
+        {/* Beta magazine-style itinerary (Peter, Dec 18 2026), beside Sugati's, which stays the client's. */}
+        <Link
+          href={`/itinerary-beta/${id}` as never}
+          className="mt-4 inline-flex items-center rounded-full bg-iwb-apricot px-4 py-2 font-sans text-sm font-bold text-iwb-green hover:bg-iwb-canvas"
+        >
+          {t.betaLink} →
+        </Link>
       </section>
 
       {summary && (
