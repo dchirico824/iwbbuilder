@@ -50,7 +50,10 @@ import type { LineWhen } from '@/lib/line-times'
 import type { NoteChange } from '@/lib/line-notes'
 import type { TransportChange } from '@/lib/line-transport'
 import type { NewItemInput, RankedSimilar } from '@/lib/new-library-item'
-import { DuplicateItemError, createLibraryItem, findSimilar } from '@/lib/salesforce/new-library-item'
+import { DuplicateItemError, createLibraryItem, findSimilar, supplierRecordTypeId } from '@/lib/salesforce/new-library-item'
+import { SUPPLIER_RECORD_TYPE, checkNewItem, supplierFields, type NewSupplierInput } from '@/lib/new-library-item'
+import { adoptLinePhotos } from '@/lib/salesforce/library-photo'
+import { coordsFromMapsUrl, isGoogleMapsUrl } from '@/lib/line-media'
 import { addCityBundle, buildBlankTrip, createReviewTask, setDepartureIfEmpty } from '@/lib/salesforce/call-draft'
 import { draftFromTranscript } from '@/lib/draft-transcript'
 import { callTodos, dayTripPlaces, draftNote, MAX_TRANSCRIPT_CHARS, type MatchedDraft } from '@/lib/transcript-draft'
@@ -250,6 +253,8 @@ export async function includePlace(tripId: string, slot: Slot, place: LibraryPla
     if (slot.kind === 'stay' && slot.whereToGoId) await addCityBundle(client, tripId, slot.whereToGoId)
     if (tbdLineId) {
       await setLinePlace(client, tripId, ids([tbdLineId])[0], { supplierId: null, activityId: null, ...placeFields(place), title: place.name, description })
+      // Photos added while it was TBD go with it into the library (Derek, Dec 18 2026).
+      await adoptLinePhotos(client, tbdLineId, place.id)
       return tbdLineId
     }
     return createLine(client, {
@@ -341,6 +346,26 @@ export async function savePlaces(
 }
 
 /**
+ * A note or city line with no library item ("Welcome to Cortona", Derek Dec 17 2026) becomes a new
+ * City Info item in the line's city, so the next trip finds it in the library search; the line
+ * links to it and its own photos move onto it (Derek, Dec 18 2026).
+ */
+async function ensureCityInfoItem(client: SalesforceClient, lineId: string, title: string, whereToGoId: string, extra: Record<string, unknown> = {}): Promise<string> {
+  const name = title.replace(/\s+/g, ' ').trim().slice(0, 80)
+  if (!name) throw new Error('NO_TITLE')
+  const activityId = await client.create('sugati__Activity__c', {
+    Name: name,
+    sugati__WH_Where_to_go__c: whereToGoId,
+    sugati__S_WH_Excursion_Categories__c: 'City Info',
+    Labels_Tags__c: 'City Info',
+    ...extra,
+  })
+  await client.update('sugati__Supplier_Booking__c', lineId, { sugati__SB_What_to_do__c: activityId })
+  await adoptLinePhotos(client, lineId, activityId)
+  return activityId
+}
+
+/**
  * Save a line's title and client text. With `alsoLibrary` ("This trip and the library", meeting
  * notes Dec 11 2026) the new text also becomes the place's library text, so later trips get it;
  * the default is this trip only. The library place is read from the line here, not trusted from
@@ -362,16 +387,7 @@ export async function saveText(tripId: string, lineId: string, title: string, de
     // in the line's city, so the next trip finds it in the library search (Derek, Dec 17 2026).
     const recordTypeName = ((line.RecordType as { Name?: string } | null)?.Name as string) ?? ''
     if (!line.sugati__SB_What_to_do__c && (tbd || !line.sugati__SB_Supplier__c) && ['note', 'sight'].includes(kindOf(recordTypeName)) && line.sugati__SB_Where_to_go__c) {
-      const name = String(title).replace(/\s+/g, ' ').trim().slice(0, 80)
-      if (!name) throw new Error('NO_TITLE')
-      const activityId = await client.create('sugati__Activity__c', {
-        Name: name,
-        sugati__WH_Where_to_go__c: line.sugati__SB_Where_to_go__c,
-        sugati__S_WH_Excursion_Categories__c: 'City Info',
-        Labels_Tags__c: 'City Info',
-      })
-      await client.update('sugati__Supplier_Booking__c', id, { sugati__SB_What_to_do__c: activityId })
-      line.sugati__SB_What_to_do__c = activityId
+      line.sugati__SB_What_to_do__c = await ensureCityInfoItem(client, id, String(title), line.sugati__SB_Where_to_go__c as string)
     }
     const saved = await saveLibraryText(
       client,
@@ -554,6 +570,7 @@ export async function changeSupplier(tripId: string, lineId: string, supplierId:
     ids(supplierId ? [lineId, supplierId] : [lineId])
     await setLineSupplier(client, tripId, lineId, supplierId || null)
     if (!supplierId) return
+    await adoptLineToSupplier(client, lineId, supplierId)
     // A new hotel brings its own library text, unless the line's text was edited by hand.
     const plan = await planLibraryRefresh(client, tripId, { lineIds: [lineId] })
     await setLinesDescription(client, tripId, plan.changes)
@@ -651,6 +668,7 @@ export async function addLibraryItem(kind: RowKind, input: NewItemInput, confirm
       rating: input.rating ? String(input.rating) : undefined,
       neighborhood: input.neighborhood ? String(input.neighborhood) : undefined,
       meetingPoint: input.meetingPoint ? String(input.meetingPoint) : undefined,
+      mapUrl: input.mapUrl ? String(input.mapUrl) : undefined,
       extraCategories: Array.isArray(input.extraCategories) ? input.extraCategories.map(String) : undefined,
       supplierId: input.supplierId ? String(input.supplierId) : undefined,
       newSupplier: input.newSupplier
@@ -897,27 +915,112 @@ export async function removeLinePhoto(tripId: string, lineId: string, imageId: s
 /**
  * Correct a place's address and Google Maps link in the library (Derek, Dec 17 2026: "a lot of
  * Google points don't line up"), so this trip and every later one show the right place. A tour or
- * place (What to do) keeps both; a hotel or supplier keeps its street.
+ * place (What to do) keeps both; a hotel or supplier keeps its street, and a full Google Maps link's
+ * coordinates as its pin. A note or city line with no library item yet becomes a City Info item
+ * with them (Derek, Dec 18 2026: "it should save as the component it is").
  */
 export async function saveLocation(tripId: string, lineId: string, change: { address: string; mapUrl: string }) {
   return attempt(tripId, async (client) => {
     ids([lineId])
     const address = String(change?.address ?? '').replace(/\s+/g, ' ').trim().slice(0, 255)
     const mapUrl = String(change?.mapUrl ?? '').trim()
-    if (mapUrl && !/^https:\/\/(www\.)?(google\.[a-z.]+\/maps|maps\.google\.[a-z.]+|maps\.app\.goo\.gl|goo\.gl\/maps)/i.test(mapUrl)) throw new Error('MAP_URL')
-    const [line] = await client.soql<{ sugati__SB_What_to_do__c: string | null; sugati__SB_Supplier__c: string | null; sugati__SB_Supplier__r: { Name: string } | null }>(
-      `SELECT sugati__SB_What_to_do__c, sugati__SB_Supplier__c, sugati__SB_Supplier__r.Name FROM sugati__Supplier_Booking__c
+    if (mapUrl && !isGoogleMapsUrl(mapUrl)) throw new Error('MAP_URL')
+    const [line] = await client.soql<{
+      RecordType: { Name: string } | null
+      sugati__SB_What_to_do__c: string | null
+      sugati__SB_Supplier__c: string | null
+      sugati__SB_Supplier__r: { Name: string } | null
+      sugati__SB_Itinerary_Title__c: string | null
+      sugati__SB_Where_to_go__c: string | null
+    }>(
+      `SELECT RecordType.Name, sugati__SB_What_to_do__c, sugati__SB_Supplier__c, sugati__SB_Supplier__r.Name, sugati__SB_Itinerary_Title__c, sugati__SB_Where_to_go__c
+       FROM sugati__Supplier_Booking__c
        WHERE Id = ${soqlString(lineId)} AND sugati__SB_Opportunity__c = ${soqlString(tripId)}`,
     )
     if (!line) throw new Error('That line is not on this trip')
-    if (line.sugati__SB_What_to_do__c) {
-      await client.update('sugati__Activity__c', line.sugati__SB_What_to_do__c, {
-        ...(address ? { Address__c: address } : {}),
-        ...(mapUrl ? { sugati_journey__WH_Google_Map_URL__c: mapUrl.slice(0, 255) } : {}),
+    const placeFields = {
+      ...(address ? { Address__c: address } : {}),
+      ...(mapUrl ? { sugati_journey__WH_Google_Map_URL__c: mapUrl.slice(0, 255) } : {}),
+    }
+    const realSupplier = line.sugati__SB_Supplier__c && !/\bTBD\b/i.test(line.sugati__SB_Supplier__r?.Name ?? '')
+    const kind = kindOf(line.RecordType?.Name ?? '')
+    if (line.sugati__SB_What_to_do__c && kind !== 'stay') {
+      await client.update('sugati__Activity__c', line.sugati__SB_What_to_do__c, placeFields)
+    } else if (realSupplier) {
+      const pin = mapUrl ? coordsFromMapsUrl(mapUrl) : null
+      if (mapUrl && !pin && !address) throw new Error('SHORT_MAP_URL')
+      await client.update('sugati__Supplier__c', line.sugati__SB_Supplier__c!, {
+        ...(address ? { sugati__S_Street__c: address } : {}),
+        ...(pin ? { sugati__S_Latitude__c: String(pin.lat), sugati__S_Longitude__c: String(pin.lng) } : {}),
       })
-    } else if (line.sugati__SB_Supplier__c && !/\bTBD\b/i.test(line.sugati__SB_Supplier__r?.Name ?? '')) {
-      if (address) await client.update('sugati__Supplier__c', line.sugati__SB_Supplier__c, { sugati__S_Street__c: address })
+    } else if (['note', 'sight'].includes(kind) && line.sugati__SB_Where_to_go__c) {
+      await ensureCityInfoItem(client, lineId, line.sugati__SB_Itinerary_Title__c ?? '', line.sugati__SB_Where_to_go__c, placeFields)
     } else throw new Error('NO_LIBRARY_PLACE')
+  })
+}
+
+/** A stay's own photos follow it to the hotel it now has (not a TBD placeholder). */
+async function adoptLineToSupplier(client: SalesforceClient, lineId: string, supplierId: string) {
+  const [line] = await client.soql<{ RecordType: { Name: string } | null; sugati__SB_What_to_do__c: string | null; sugati__SB_Supplier__r: { Name: string } | null }>(
+    `SELECT RecordType.Name, sugati__SB_What_to_do__c, sugati__SB_Supplier__r.Name FROM sugati__Supplier_Booking__c WHERE Id = ${soqlString(lineId)}`,
+  )
+  if (!line || /\bTBD\b/i.test(line.sugati__SB_Supplier__r?.Name ?? '')) return
+  if (kindOf(line.RecordType?.Name ?? '') === 'stay' || !line.sugati__SB_What_to_do__c) await adoptLinePhotos(client, lineId, supplierId)
+}
+
+/**
+ * "+ New supplier" in a line's supplier picker (Derek, Dec 18 2026: "supplier is TBD … but there is
+ * nowhere to make your own"): the supplier goes into the library for every builder and onto this
+ * line, as "Use" does.
+ */
+export async function addSupplierToLine(tripId: string, lineId: string, kind: RowKind, input: NewSupplierInput & { whereToGoId?: string }) {
+  return attempt(tripId, async (client) => {
+    ids([lineId])
+    const name = String(input?.name ?? '')
+    const supplier = { name, phone: input?.phone ? String(input.phone) : undefined, email: input?.email ? String(input.email) : undefined, website: input?.website ? String(input.website) : undefined }
+    // The same checks as a tour's new supplier in "Not in the library? Add it".
+    const problem = checkNewItem('tour', { name: 'x', whereToGoId: 'x', newSupplier: supplier })
+    if (problem) throw new Error(`INVALID_${problem.toUpperCase()}`)
+    const [line] = await client.soql<{ sugati__SB_Where_to_go__c: string | null }>(
+      `SELECT sugati__SB_Where_to_go__c FROM sugati__Supplier_Booking__c WHERE Id = ${soqlString(lineId)} AND sugati__SB_Opportunity__c = ${soqlString(tripId)}`,
+    )
+    if (!line) throw new Error('That line is not on this trip')
+    const recordType = SUPPLIER_RECORD_TYPE[kind] ?? SUPPLIER_RECORD_TYPE.tour!
+    const supplierId = await client.create(
+      'sugati__Supplier__c',
+      supplierFields({ ...supplier, recordTypeId: await supplierRecordTypeId(client, recordType), whereToGoId: line.sugati__SB_Where_to_go__c }),
+    )
+    await setLineSupplier(client, tripId, lineId, supplierId)
+    await adoptLineToSupplier(client, lineId, supplierId)
+    return lineId
+  })
+}
+
+/**
+ * A hotel's or supplier's contact details (Derek, Dec 18 2026), saved on the supplier in the
+ * library, so the booking team and every later trip have them. Not on a TBD placeholder.
+ */
+export async function saveSupplierContact(tripId: string, lineId: string, change: { phone: string; email: string; website: string }) {
+  return attempt(tripId, async (client) => {
+    ids([lineId])
+    const phone = String(change?.phone ?? '').trim().slice(0, 40)
+    const email = String(change?.email ?? '').trim().slice(0, 80)
+    const website = String(change?.website ?? '').trim()
+    const problem = checkNewItem('stay', { name: 'xx', whereToGoId: 'x', email, website })
+    if (problem) throw new Error(`INVALID_${problem.toUpperCase()}`)
+    const [line] = await client.soql<{ sugati__SB_Supplier__c: string | null; sugati__SB_Supplier__r: { Name: string } | null }>(
+      `SELECT sugati__SB_Supplier__c, sugati__SB_Supplier__r.Name FROM sugati__Supplier_Booking__c
+       WHERE Id = ${soqlString(lineId)} AND sugati__SB_Opportunity__c = ${soqlString(tripId)}`,
+    )
+    if (!line) throw new Error('That line is not on this trip')
+    if (!line.sugati__SB_Supplier__c || /\bTBD\b/i.test(line.sugati__SB_Supplier__r?.Name ?? '')) throw new Error('NO_LIBRARY_PLACE')
+    const fields = supplierFields({ name: line.sugati__SB_Supplier__r?.Name ?? 'x', recordTypeId: '', whereToGoId: null, phone, email, website })
+    await client.update('sugati__Supplier__c', line.sugati__SB_Supplier__c, {
+      sugati__S_Phone__c: phone || null,
+      sugati__S_Email__c: email || null,
+      sugati__S_Website__c: (fields.sugati__S_Website__c as string | undefined) ?? null,
+    })
+    return lineId
   })
 }
 

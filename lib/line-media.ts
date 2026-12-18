@@ -137,3 +137,26 @@ export function distanceKm(a: string | null | undefined, b: string | null | unde
 export function formatDistance(km: number): string {
   return km < 1 ? `${Math.max(10, Math.round((km * 1000) / 10) * 10)} m` : `${km.toFixed(1)} km`
 }
+
+/** A Google Maps link a builder pasted (Share → Copy link, or the address bar). */
+export function isGoogleMapsUrl(url: string): boolean {
+  return /^https:\/\/(www\.)?(google\.[a-z.]+\/maps|maps\.google\.[a-z.]+|maps\.app\.goo\.gl|goo\.gl\/maps)/i.test(url.trim())
+}
+
+/**
+ * The coordinates in a full Google Maps link ("…/@41.9022,12.4539,17z", "?q=41.9,12.45",
+ * "!3d41.90!4d12.45"), so a hotel's pin can be saved on its supplier. A short maps.app.goo.gl
+ * link carries none: null.
+ */
+export function coordsFromMapsUrl(url: string): { lat: number; lng: number } | null {
+  const text = decodeURIComponent(url.trim())
+  const patterns = [/!3d(-?\d{1,2}\.\d+)!4d(-?\d{1,3}\.\d+)/, /@(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)/, /[?&](?:q|query|ll)=(-?\d{1,2}\.\d+),\s*(-?\d{1,3}\.\d+)/]
+  for (const pattern of patterns) {
+    const match = pattern.exec(text)
+    if (!match) continue
+    const lat = Number(match[1])
+    const lng = Number(match[2])
+    if (Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && (lat !== 0 || lng !== 0)) return { lat, lng }
+  }
+  return null
+}
