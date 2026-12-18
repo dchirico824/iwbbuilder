@@ -127,6 +127,7 @@
 .ib .m-jump button { border: 1px solid rgba(255, 255, 255, 0.22); flex: none }
 .m-stage { flex: 1; display: flex; align-items: center; justify-content: center; padding: 8px max(10px, 2vw); min-height: 0 }
 .m-root { width: 100%; max-width: 1180px }
+.m-host { width: 100%; display: flex; justify-content: center; align-items: center; min-height: 0 }
 .m-nav { display: flex; align-items: center; justify-content: center; gap: 14px; padding: 8px 16px 14px; flex: none }
 .ib .m-nav button { border: 1px solid rgba(255, 255, 255, 0.22); min-width: 48px; font-size: 18px }
 .m-count { font: 600 13px var(--ui); min-width: 9em; text-align: center; opacity: 0.85 }

@@ -433,15 +433,22 @@ const PAGE_H = 760
 
 function BookView({ mag, t }: { mag: Magazine; t: BetaStrings }) {
   const stage = useRef<HTMLDivElement>(null)
-  const root = useRef<HTMLDivElement>(null)
+  const host = useRef<HTMLDivElement>(null)
   const [label, setLabel] = useState(t.cover)
   const flipRef = useRef<import('page-flip').PageFlip | null>(null)
   const built = useRef(pagesHtml(mag, t))
 
   useEffect(() => {
-    const el = root.current
     const st = stage.current
-    if (!el || !st) return
+    const hostEl = host.current
+    if (!st || !hostEl) return
+    // page-flip rebuilds the DOM under its element. React must never own that element, or any
+    // re-render (the page label changes on every flip) can wipe page-flip's wrapper and the book
+    // vanishes. So the book's element is made here, outside React, inside an empty React div.
+    const el = document.createElement('div')
+    el.className = 'm-root'
+    el.innerHTML = built.current.html
+    hostEl.replaceChildren(el)
     let cancelled = false
     let onResize: (() => void) | null = null
     let onKey: ((e: KeyboardEvent) => void) | null = null
@@ -534,6 +541,7 @@ function BookView({ mag, t }: { mag: Magazine; t: BetaStrings }) {
       flipRef.current?.destroy()
       flipRef.current = null
       meas.remove()
+      el.remove()
     }
   }, [t])
 
@@ -562,8 +570,8 @@ function BookView({ mag, t }: { mag: Magazine; t: BetaStrings }) {
         </nav>
       )}
       <div className="m-stage" ref={stage}>
-        {/* page-flip owns these nodes once loaded, so they are plain HTML, not React children. */}
-        <div className="m-root" ref={root} dangerouslySetInnerHTML={{ __html: built.current.html }} />
+        {/* Empty on purpose: the effect puts page-flip's own element in here (see above). */}
+        <div className="m-host" ref={host} />
       </div>
       <div className="m-nav">
         <button type="button" aria-label={t.prev} onClick={() => flipRef.current?.flipPrev()}>
