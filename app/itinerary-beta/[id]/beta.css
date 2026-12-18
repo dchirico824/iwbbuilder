@@ -125,7 +125,7 @@
 .ib-book { flex: 1; display: flex; flex-direction: column; min-height: 0 }
 .m-jump { display: flex; gap: 4px; justify-content: center; overflow-x: auto; padding: 8px 16px 0; scrollbar-width: none; flex: none }
 .ib .m-jump button { border: 1px solid rgba(255, 255, 255, 0.22); flex: none }
-.m-stage { flex: 1; display: flex; align-items: center; justify-content: center; padding: 8px max(10px, 2vw); min-height: 0 }
+.m-stage { flex: 1; display: flex; align-items: center; justify-content: center; padding: 2px max(4px, 0.6vw); min-height: 0 }
 .m-root { width: 100%; max-width: 1180px }
 .m-host { width: 100%; display: flex; justify-content: center; align-items: center; min-height: 0 }
 .m-nav { display: flex; align-items: center; justify-content: center; gap: 14px; padding: 8px 16px 14px; flex: none }
@@ -137,8 +137,8 @@
 
 .ib .m-page { background: var(--paper); color: var(--ink); overflow: hidden }
 .ib .pg { width: 100%; height: 100%; container-type: size; position: relative; overflow: hidden; display: flex; flex-direction: column }
-.ib .pad { padding: 7cqw 7.5cqw 8cqw; display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden }
-.ib .m-folio { position: absolute; bottom: 2.6cqw; left: 7.5cqw; right: 7.5cqw; display: flex; justify-content: space-between; font: 600 max(9px, 1.9cqw) var(--ui); color: var(--mute) }
+.ib .pad { padding: 5.5cqw 6cqw 7.5cqw; display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden }
+.ib .m-folio { position: absolute; bottom: 2.4cqw; left: 6cqw; right: 6cqw; display: flex; justify-content: space-between; font: 600 max(9px, 1.9cqw) var(--ui); color: var(--mute) }
 .ib .pg .kick { font-size: max(10px, 2.3cqw); margin-bottom: 1.6cqw }
 .ib .full .m-photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover }
 .ib .m-nophoto { background: var(--deep) }
@@ -193,11 +193,11 @@
 .ib .book h2 { font-size: 8.4cqw }
 .ib .book .dek2 { font: italic 3.1cqw/1.4 var(--body); color: var(--mute); margin: 2cqw 0 3cqw }
 .ib .book .grid { columns: 2; column-gap: 5cqw }
-.ib .book .grp { break-inside: avoid; margin-bottom: 3cqw }
+.ib .book .grid h3 { break-after: avoid; margin-top: 2.4cqw }
+.ib .book .grid h3:first-child { margin-top: 0 }
+.ib .book .grid p { break-inside: avoid }
 .ib .book h3 { font: 500 4.4cqw var(--disp); margin: 0 0 1.4cqw; padding-bottom: 1cqw; border-bottom: 1px solid var(--ink) }
 .ib .book p { margin: 0 0 1.4cqw; font-size: 2.65cqw; line-height: 1.38 }
-.ib .book.t1 p { font-size: 2.45cqw } .ib .book.t2 .dek2 { display: none } .ib .book.t3 p { font-size: 2.25cqw; margin-bottom: 1cqw }
-.ib .book.t4 h3 { font-size: 3.6cqw } .ib .book.t5 p { font-size: 2cqw } .ib .book.t6 .grp:nth-child(n + 7) { display: none }
 .ib .ess h2 { font-size: 8.4cqw; margin-bottom: 3cqw }
 .ib .ess ul { padding: 0; margin: 0 0 5cqw; list-style: none }
 .ib .ess li { font-size: 3.2cqw; padding: 2.2cqw 0; border-top: 1px solid var(--rule) }
@@ -208,3 +208,13 @@
 .ib .back .logo { font: 600 10cqw var(--disp) }
 .ib .back p { font: italic 300 3.4cqw var(--body); opacity: 0.85 }
 @media (prefers-reduced-motion: reduce) { .ib * { transition: none !important; scroll-behavior: auto !important } }
+
+/* "continued" pages made when a day or black-book list is too long for one page */
+.ib .cont .pad { padding-top: 6cqw }
+.ib .cont .kick { margin-bottom: 3cqw }
+
+/* full-screen button (top bar) */
+.ib-full { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 999px; border: 1px solid var(--rule); background: transparent; color: inherit; cursor: pointer; flex: none }
+.ib-dark .ib-full { border-color: #333 }
+.ib:fullscreen { overflow-y: auto; background: var(--paper) }
+.ib.ib-dark:fullscreen { background: #000; overflow: hidden }

@@ -43,9 +43,30 @@ function dateRange(mag: Magazine): string {
   return a.month === b.month ? `${a.num}–${b.num} ${b.month} ${b.year}` : `${a.short} – ${b.short} ${b.year}`
 }
 
+/** One city's black-book groups, with the untagged group last. */
+function cityGroups(mag: Magazine, city: string) {
+  return mag.recommendations.filter((g) => (g.city ?? '') === city).sort((a, b) => Number(a.topic == null) - Number(b.topic == null))
+}
+
 export function MagazineView({ mag, backHref }: { mag: Magazine; backHref: string }) {
   const t = T
   const [mode, setMode] = useState<Mode | null>(null)
+  const shell = useRef<HTMLDivElement>(null)
+  const [canFull, setCanFull] = useState(false)
+  const [full, setFull] = useState(false)
+
+  useEffect(() => {
+    // iPhone Safari has no full-screen for pages, so the button only shows where it works.
+    setCanFull(Boolean(document.fullscreenEnabled))
+    const on = () => setFull(document.fullscreenElement === shell.current)
+    document.addEventListener('fullscreenchange', on)
+    return () => document.removeEventListener('fullscreenchange', on)
+  }, [])
+
+  const toggleFull = () => {
+    if (document.fullscreenElement) void document.exitFullscreen()
+    else void shell.current?.requestFullscreen().catch(() => {})
+  }
 
   useEffect(() => {
     let saved: string | null = null
@@ -64,7 +85,7 @@ export function MagazineView({ mag, backHref }: { mag: Magazine; backHref: strin
   }
 
   return (
-    <div className={`ib ${mode === 'magazine' ? 'ib-dark' : ''}`}>
+    <div ref={shell} className={`ib ${mode === 'magazine' ? 'ib-dark' : ''}`}>
       <header className="ib-bar">
         <a className="ib-logo" href={backHref}>
           ← {t.back}
@@ -78,6 +99,13 @@ export function MagazineView({ mag, backHref }: { mag: Magazine; backHref: strin
             {t.magazine}
           </button>
         </div>
+        {canFull && (
+          <button type="button" className="ib-full" onClick={toggleFull} aria-label={full ? t.exitFullscreen : t.fullscreen} title={full ? t.exitFullscreen : t.fullscreen}>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+              {full ? <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" /> : <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />}
+            </svg>
+          </button>
+        )}
       </header>
       {mode === 'scroll' && <ScrollView mag={mag} t={t} />}
       {mode === 'magazine' && <BookView mag={mag} t={t} />}
@@ -289,11 +317,9 @@ function ScrollView({ mag, t }: { mag: Magazine; t: BetaStrings }) {
               </div>
             )}
             <div className="s-cols">
-              {mag.recommendations
-                .filter((g) => (g.city ?? '') === shownCity)
-                .map((g, i) => (
+              {cityGroups(mag, shownCity).map((g, i) => (
                   <div className="grp" key={i}>
-                    <h3>{g.topic ?? t.blackBook}</h3>
+                    <h3>{g.topic ?? t.blackBookOther}</h3>
                     {g.places.map((p, j) => (
                       <p key={j}>
                         <b>{p.name}</b>
@@ -337,9 +363,10 @@ function pagesHtml(mag: Magazine, t: BetaStrings): { html: string; ids: Record<s
   const ids: Record<string, number> = {}
   const add = (html: string, id?: string) => {
     if (id) ids[id] = pages.length
-    pages.push({ html })
+    pages.push({ html: id ? html.replace('<div class="pg ', `<div data-id="${id}" class="pg `) : html })
   }
-  const folio = (left: string) => `<div class="m-folio"><span>${esc(left)}</span><span>${pages.length + 1}</span></div>`
+  // Page numbers are filled in after long pages are split (see paginate in BookView).
+  const folio = (left: string) => `<div class="m-folio"><span>${esc(left)}</span><span class="fn"></span></div>`
   const img = (src: string | null, cls = 'm-photo') => (src ? `<img class="${cls}" src="${esc(src)}" alt="">` : `<div class="${cls} m-nophoto"></div>`)
 
   add(
@@ -377,9 +404,9 @@ function pagesHtml(mag: Magazine, t: BetaStrings): { html: string; ids: Record<s
     const p = dateParts(d.date)
     const hero = d.image ? (d.image2 ? `<div class="hero2">${img(d.image, '')}${img(d.image2, '')}</div>` : img(d.image, 'hero')) : ''
     add(
-      `<div class="pg day">${hero}<div class="pad"><div class="dh"><div class="num">${p?.num ?? d.day}</div><div class="dow">${p ? `${esc(p.dow)} · ${esc(p.month)}<br>` : ''}${esc(
+      `<div class="pg day" data-cont="${esc([city, t.day(d.day), t.continued].filter(Boolean).join(' · '))}">${hero}<div class="pad"><div class="dh"><div class="num">${p?.num ?? d.day}</div><div class="dow">${p ? `${esc(p.dow)} · ${esc(p.month)}<br>` : ''}${esc(
         t.day(d.day),
-      )}</div></div><h3 class="disp">${esc(d.title)}</h3><ul class="items">${d.items.map(item).join('')}</ul></div>${folio(city)}</div>`,
+      )}</div></div><h3 class="disp">${esc(d.title)}</h3><ul class="items flow">${d.items.map(item).join('')}</ul></div>${folio(city)}</div>`,
     )
   }
   for (const d of mag.prelude) dayPage(d, '')
@@ -404,13 +431,14 @@ function pagesHtml(mag: Magazine, t: BetaStrings): { html: string; ids: Record<s
   const cities = [...new Set(mag.recommendations.map((g) => g.city ?? ''))]
   cities.forEach((city, i) =>
     add(
-      `<div class="pg book"><div class="pad"><p class="kick">${esc(city)}</p><h2 class="disp">${esc(t.blackBook)}</h2><p class="dek2">${esc(t.blackBookHint)}</p><div class="grid">${mag.recommendations
-        .filter((g) => (g.city ?? '') === city)
+      `<div class="pg book" data-cont="${esc([city, t.blackBook, t.continued].filter(Boolean).join(' · '))}"><div class="pad"><p class="kick">${esc(
+        city,
+      )}</p><h2 class="disp">${esc(t.blackBook)}</h2><p class="dek2">${esc(t.blackBookHint)}</p><div class="grid flow">${cityGroups(mag, city)
         .map(
           (g) =>
-            `<div class="grp"><h3>${esc(g.topic ?? t.blackBook)}</h3>${g.places
+            `<h3>${esc(g.topic ?? t.blackBookOther)}</h3>${g.places
               .map((p) => `<p><b>${esc(p.name)}</b>${p.neighborhood ? ` · ${esc(p.neighborhood)}` : ''}</p>`)
-              .join('')}</div>`,
+              .join('')}`,
         )
         .join('')}</div></div>${folio(t.blackBook)}</div>`,
       i === 0 ? 'book' : undefined,
@@ -422,8 +450,6 @@ function pagesHtml(mag: Magazine, t: BetaStrings): { html: string; ids: Record<s
     }</div>${folio(t.included)}</div>`,
   )
   add(`<div class="pg back"><div><div class="logo">Italy <i>with</i> Bella</div><p>Real Italy, expert travel.</p></div></div>`)
-  // page-flip wants an even count with a cover: pad with a quiet page before the back cover.
-  if (pages.length % 2) pages.splice(pages.length - 1, 0, { html: `<div class="pg back blank"></div>` })
   return { html: pages.map((p) => `<div class="m-page">${p.html}</div>`).join(''), ids, count: pages.length }
 }
 
@@ -437,6 +463,7 @@ function BookView({ mag, t }: { mag: Magazine; t: BetaStrings }) {
   const [label, setLabel] = useState(t.cover)
   const flipRef = useRef<import('page-flip').PageFlip | null>(null)
   const built = useRef(pagesHtml(mag, t))
+  const ids = useRef(built.current.ids)
 
   useEffect(() => {
     const st = stage.current
@@ -452,7 +479,7 @@ function BookView({ mag, t }: { mag: Magazine; t: BetaStrings }) {
     let cancelled = false
     let onResize: (() => void) | null = null
     let onKey: ((e: KeyboardEvent) => void) | null = null
-    const { ids, count } = built.current
+    let count = built.current.count
     const labelFor = (i: number) => (i === 0 ? t.cover : i === count - 1 ? t.backCover : t.pageOf(i + 1, count))
 
     // Pages are fixed in size: shrink the text of crowded ones until it fits (measured off-screen).
@@ -470,7 +497,7 @@ function BookView({ mag, t }: { mag: Magazine; t: BetaStrings }) {
       box.className = 'm-page'
       box.style.cssText = `width:${w}px;height:${Math.round((w * PAGE_H) / PAGE_W)}px`
       meas.replaceChildren(box)
-      for (const pg of el.querySelectorAll<HTMLElement>('.pg.day,.pg.stay,.pg.book,.pg.letter')) {
+      for (const pg of el.querySelectorAll<HTMLElement>('.pg.day,.pg.stay,.pg.letter')) {
         const c = pg.cloneNode(true) as HTMLElement
         c.classList.remove(...LEVELS)
         box.replaceChildren(c)
@@ -487,7 +514,90 @@ function BookView({ mag, t }: { mag: Magazine; t: BetaStrings }) {
       }
     }
 
-    import('page-flip').then(({ PageFlip }) => {
+    // Long day and black-book pages carry on to a "continued" page instead of shrinking or
+    // cutting text. Sizes are in container units, so the split holds at any page width; it is
+    // measured once at the width the page will open at.
+    const overflows = (pad: HTMLElement) => pad.scrollHeight > pad.clientHeight + 1 || pad.scrollWidth > pad.clientWidth + 1
+    const pageWidth = () => {
+      const r = st.getBoundingClientRect()
+      const two = r.width > 760
+      return Math.max(280, Math.min(two ? r.width / 2 : r.width, ((r.height - 8) * PAGE_W) / PAGE_H))
+    }
+    const paginate = () => {
+      const w = Math.round(pageWidth())
+      const box = document.createElement('div')
+      box.style.cssText = `width:${w}px;height:${Math.round((w * PAGE_H) / PAGE_W)}px`
+      // Measures one page off-screen; moves what does not fit to a new "continued" page after it.
+      const splitOne = (mp: HTMLElement): HTMLElement | null => {
+        const pg = mp.firstElementChild as HTMLElement | null
+        const pad = pg?.querySelector<HTMLElement>('.pad')
+        const list = pg?.querySelector<HTMLElement>('.flow')
+        if (!pg || !pad || !list) return null
+        const spot = document.createComment('')
+        mp.before(spot)
+        mp.style.cssText = 'width:100%;height:100%'
+        box.replaceChildren(mp)
+        meas.replaceChildren(box)
+        // A day first takes slightly smaller text and photo; past that it carries on.
+        if (pg.classList.contains('day')) for (const k of ['t1', 't2']) if (overflows(pad)) pg.classList.add(k)
+        const moved: Element[] = []
+        while (overflows(pad) && list.children.length > 1) {
+          const last = list.lastElementChild!
+          moved.unshift(last)
+          last.remove()
+        }
+        // Never leave a heading alone at the foot of a page.
+        while (list.lastElementChild?.tagName === 'H3' && list.children.length > 1) {
+          moved.unshift(list.lastElementChild)
+          list.lastElementChild.remove()
+        }
+        spot.replaceWith(mp)
+        mp.style.cssText = ''
+        if (!moved.length) return null
+        // A list that carries on mid-group repeats that group's heading.
+        if (moved[0].tagName !== 'H3') {
+          const head = [...list.querySelectorAll('h3')].pop()
+          if (head) moved.unshift(head.cloneNode(true) as Element)
+        }
+        const kind = pg.classList.contains('day') ? 'day' : 'book'
+        const next = document.createElement('div')
+        next.className = 'm-page'
+        next.innerHTML = `<div class="pg ${kind} cont"><div class="pad"><p class="kick"></p><${list.tagName.toLowerCase()} class="${list.className}"></${list.tagName.toLowerCase()}></div>${
+          pg.querySelector('.m-folio')?.outerHTML ?? ''
+        }</div>`
+        const npg = next.firstElementChild as HTMLElement
+        npg.dataset.cont = pg.dataset.cont ?? ''
+        npg.querySelector('.kick')!.textContent = pg.dataset.cont ?? ''
+        npg.querySelector('.flow')!.append(...moved)
+        mp.after(next)
+        return next
+      }
+      for (const mp of [...el.querySelectorAll<HTMLElement>(':scope > .m-page')]) {
+        let cur: HTMLElement | null = mp
+        for (let guard = 0; cur && guard < 12; guard++) cur = splitOne(cur)
+      }
+      // page-flip wants an even count with a cover: pad with a quiet page before the back cover.
+      const all = () => [...el.querySelectorAll<HTMLElement>(':scope > .m-page')]
+      if (all().length % 2) {
+        const blank = document.createElement('div')
+        blank.className = 'm-page'
+        blank.innerHTML = '<div class="pg back blank"></div>'
+        all().at(-1)!.before(blank)
+      }
+      const pagesNow = all()
+      count = pagesNow.length
+      const found: Record<string, number> = {}
+      pagesNow.forEach((mp, i) => {
+        const id = (mp.firstElementChild as HTMLElement | null)?.dataset.id
+        if (id) found[id] = i
+        const fn = mp.querySelector('.m-folio .fn')
+        if (fn) fn.textContent = String(i + 1)
+      })
+      ids.current = found
+    }
+
+    // Wait for the web fonts too: pages are split by measuring the real type.
+    Promise.all([import('page-flip'), document.fonts?.ready]).then(([{ PageFlip }]) => {
       if (cancelled) return
       const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
       const pf = new PageFlip(el, {
@@ -506,6 +616,7 @@ function BookView({ mag, t }: { mag: Magazine; t: BetaStrings }) {
         autoSize: true,
       })
       flipRef.current = pf
+      paginate()
       pf.loadFromHTML(el.querySelectorAll<HTMLElement>('.m-page'))
       // The library makes the covers stiff boards; Peter wants them to peel like the pages.
       for (const i of [0, pf.getPageCount() - 1]) pf.getPage(i)?.setDensity('soft')
@@ -528,7 +639,8 @@ function BookView({ mag, t }: { mag: Magazine; t: BetaStrings }) {
       window.addEventListener('keydown', onKey)
       el.addEventListener('click', (e) => {
         const go = (e.target as HTMLElement).closest<HTMLElement>('[data-go]')
-        if (go && ids[go.dataset.go!] != null) pf.flip(ids[go.dataset.go!])
+        const n = go ? ids.current[go.dataset.go!] : undefined
+        if (n != null) pf.flip(n)
       })
       setTimeout(() => fit(true), 300)
       document.fonts?.ready.then(() => fit(true))
@@ -546,7 +658,7 @@ function BookView({ mag, t }: { mag: Magazine; t: BetaStrings }) {
   }, [t])
 
   const jump = (id: string) => {
-    const n = built.current.ids[id]
+    const n = ids.current[id]
     if (n != null) flipRef.current?.flip(n)
   }
 
