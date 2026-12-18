@@ -43,6 +43,9 @@ function dateRange(mag: Magazine): string {
   return a.month === b.month ? `${a.num}–${b.num} ${b.month} ${b.year}` : `${a.short} – ${b.short} ${b.year}`
 }
 
+/** Black-book places with no tag go last, under "More favourites". */
+const untaggedLast = (a: { topic: string | null }, b: { topic: string | null }) => Number(a.topic == null) - Number(b.topic == null)
+
 export function MagazineView({ mag, backHref }: { mag: Magazine; backHref: string }) {
   const t = T
   const [mode, setMode] = useState<Mode | null>(null)
@@ -324,9 +327,10 @@ function ScrollView({ mag, t }: { mag: Magazine; t: BetaStrings }) {
             <div className="s-cols">
               {mag.recommendations
                 .filter((g) => (g.city ?? '') === shownCity)
+                .sort(untaggedLast)
                 .map((g, i) => (
                   <div className="grp" key={i}>
-                    <h3>{g.topic ?? t.blackBook}</h3>
+                    <h3>{g.topic ?? t.blackBookOther}</h3>
                     {g.places.map((p, j) => (
                       <p key={j}>
                         <b>{p.name}</b>
@@ -443,9 +447,10 @@ function pagesHtml(mag: Magazine, t: BetaStrings): string {
         t.blackBook,
       )}</h2><p class="dek2" data-once>${esc(t.blackBookHint)}</p><div class="grid" data-flow>${mag.recommendations
         .filter((g) => (g.city ?? '') === city)
+        .sort(untaggedLast)
         .map(
           (g) =>
-            `<div class="grp" data-flow data-uid="g${groupNo++}"><h3 data-head>${esc(g.topic ?? t.blackBook)}</h3>${g.places
+            `<div class="grp" data-flow data-uid="g${groupNo++}"><h3 data-head>${esc(g.topic ?? t.blackBookOther)}</h3>${g.places
               .map((p) => `<p><b>${esc(p.name)}</b>${p.neighborhood ? ` · ${esc(p.neighborhood)}` : ''}</p>`)
               .join('')}</div>`,
         )

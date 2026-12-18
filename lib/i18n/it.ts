@@ -928,6 +928,7 @@ export const it: Strings = {
     whereYouStay: 'Where you stay',
     day: (n: number) => `Day ${n}`,
     alternatives: 'Also possible',
+    blackBookOther: 'More favourites',
     blackBook: 'The little black book',
     blackBookHint: 'Our own short list for the hours left free: where we would sit down for a spritz, a long lunch or a walk-in dinner.',
     included: 'Always included',
