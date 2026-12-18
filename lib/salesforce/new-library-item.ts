@@ -75,7 +75,7 @@ export async function findSimilar(
   return rankSimilar(name, cityId, candidates)
 }
 
-async function supplierRecordTypeId(client: SalesforceClient, name: string): Promise<string> {
+export async function supplierRecordTypeId(client: SalesforceClient, name: string): Promise<string> {
   const [row] = await client.soql<{ Id: string }>(
     `SELECT Id FROM RecordType WHERE SobjectType = 'sugati__Supplier__c' AND IsActive = true AND Name = ${soqlString(name)}`,
   )

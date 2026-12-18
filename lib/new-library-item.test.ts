@@ -104,3 +104,23 @@ describe('fields', () => {
     expect(normaliseWebsite('')).toBe('')
   })
 })
+
+describe('Derek, Dec 18 2026: city lines and map links', () => {
+  it('saves a new city line as City Info with no supplier, never as an attraction', () => {
+    const fields = activityFields('sight', { name: 'Welcome to Florence', whereToGoId: 'a0Z000000000FLRAAA' }, null)
+    expect(fields.sugati__S_WH_Excursion_Categories__c).toBe('City Info')
+    expect(fields.Labels_Tags__c).toBe('City Info')
+    expect(fields.sugati__WH_Supplier__c).toBeUndefined()
+  })
+
+  it('keeps a pasted Google Maps link on a place, and refuses another site', () => {
+    const fields = activityFields('sight', { name: 'Welcome to Florence', whereToGoId: 'a0Z000000000FLRAAA', mapUrl: 'https://maps.app.goo.gl/abc' }, null)
+    expect(fields.sugati_journey__WH_Google_Map_URL__c).toBe('https://maps.app.goo.gl/abc')
+    expect(checkNewItem('sight', { name: 'Welcome to Florence', whereToGoId: 'a0Z000000000FLRAAA', mapUrl: 'https://example.com/x' })).toBe('mapUrl')
+  })
+
+  it('pins a new hotel from a full Google Maps link', () => {
+    const fields = supplierFields({ name: 'Hotel Nuovo', recordTypeId: '012000000000000AAA', whereToGoId: null, mapUrl: 'https://www.google.com/maps/place/x/@41.9,12.49,17z' })
+    expect([fields.sugati__S_Latitude__c, fields.sugati__S_Longitude__c]).toEqual(['41.9', '12.49'])
+  })
+})

@@ -16,6 +16,7 @@
  */
 
 import type { RowKind } from './day-view'
+import { coordsFromMapsUrl, isGoogleMapsUrl } from './line-media'
 import { normalise } from './place-expansion'
 
 export type NewItemObject = 'supplier' | 'activity'
@@ -42,7 +43,9 @@ export const PLACE_CATEGORY: Partial<Record<RowKind, string>> = {
   drinks: 'Aperitivo',
   gelato: 'Gelato',
   dinner: 'Dinner',
-  sight: 'Attraction',
+  // A city line is City Info, never an attraction (Derek, Dec 18 2026: "Welcome to Florence" saved
+  // as "New attraction" and was refused). Attractions are added from the Also a… list.
+  sight: 'City Info',
 }
 
 /** Extra categories a builder can add to a place (existing Excursion Categories values). */
@@ -61,7 +64,7 @@ export const EXTRA_CATEGORIES = [
   'Viewpoint',
   'Walk',
   'Shopping',
-  'City Info',
+  'Attraction',
 ] as const
 
 export interface NewSupplierInput {
@@ -84,6 +87,8 @@ export interface NewItemInput {
   neighborhood?: string
   /** Tours: the usual meeting point. */
   meetingPoint?: string
+  /** Tours and places: the Google Maps link (Share → Copy link). */
+  mapUrl?: string
   /** Places: categories added to the slot's own one. */
   extraCategories?: string[]
   /** Tours: the existing supplier that runs it … */
@@ -94,7 +99,7 @@ export interface NewItemInput {
   description?: string
 }
 
-export type NewItemProblem = 'name' | 'city' | 'email' | 'website' | 'rating' | 'supplier' | 'supplierEmail' | 'supplierWebsite'
+export type NewItemProblem = 'name' | 'city' | 'email' | 'website' | 'mapUrl' | 'rating' | 'supplier' | 'supplierEmail' | 'supplierWebsite'
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const clean = (value: string | undefined) => (value ?? '').trim()
@@ -123,6 +128,7 @@ export function checkNewItem(kind: RowKind, input: NewItemInput): NewItemProblem
   if (!clean(input.whereToGoId)) return 'city'
   if (clean(input.email) && !EMAIL.test(clean(input.email))) return 'email'
   if (!validWebsite(input.website)) return 'website'
+  if (clean(input.mapUrl) && !isGoogleMapsUrl(clean(input.mapUrl))) return 'mapUrl'
   if (clean(input.rating) && !/^[1-5]$/.test(clean(input.rating))) return 'rating'
   if (kind === 'tour') {
     if (!clean(input.supplierId) && !clean(input.newSupplier?.name)) return 'supplier'
@@ -206,6 +212,8 @@ export function supplierFields(input: {
   email?: string
   website?: string
   rating?: string
+  /** A full Google Maps link's coordinates become the supplier's pin (a short link has none). */
+  mapUrl?: string
 }): Record<string, unknown> {
   const fields: Record<string, unknown> = {
     Name: clean(input.name).slice(0, 80),
@@ -219,6 +227,11 @@ export function supplierFields(input: {
   if (clean(input.email)) fields.sugati__S_Email__c = clean(input.email).slice(0, 80)
   if (clean(input.website)) fields.sugati__S_Website__c = normaliseWebsite(input.website)
   if (clean(input.rating)) fields.sugati__S_Rating__c = clean(input.rating)
+  const pin = clean(input.mapUrl) ? coordsFromMapsUrl(clean(input.mapUrl)) : null
+  if (pin) {
+    fields.sugati__S_Latitude__c = String(pin.lat)
+    fields.sugati__S_Longitude__c = String(pin.lng)
+  }
   return fields
 }
 
@@ -234,6 +247,7 @@ export function activityFields(kind: RowKind, input: NewItemInput, supplierId: s
   if (clean(input.website)) fields.Website__c = normaliseWebsite(input.website)
   if (clean(input.neighborhood)) fields.Neighborhood__c = clean(input.neighborhood).slice(0, 255)
   if (kind === 'tour' && clean(input.meetingPoint)) fields.Meeting_Point__c = clean(input.meetingPoint).slice(0, 255)
+  if (clean(input.mapUrl) && isGoogleMapsUrl(clean(input.mapUrl))) fields.sugati_journey__WH_Google_Map_URL__c = clean(input.mapUrl).slice(0, 255)
   const own = PLACE_CATEGORY[kind]
   if (own) {
     const extras = (input.extraCategories ?? []).filter((c) => (EXTRA_CATEGORIES as readonly string[]).includes(c))

@@ -72,6 +72,8 @@ import {
   saveAtAGlance,
   suppliersFor,
   changeSupplier,
+  addSupplierToLine,
+  saveSupplierContact,
   savePlaces,
   saveRail,
   saveText,
@@ -897,8 +899,10 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
   const [contactPhone, setContactPhone] = useState(first?.contactPhone ?? '')
   const [guideName, setGuideName] = useState(first?.guideName ?? '')
   const [tip, setTip] = useState('')
+  // Every hotel, transfer and tour has its own this-trip meeting point and contact (Derek, Dec 18
+  // 2026: "update meeting point, contact details"), TBD or not; the guide only on tours.
   const tourContactChanged =
-    kind === 'tour' && Boolean(first) && (pickupPoint !== (first?.pickupPoint ?? '') || contactPhone !== (first?.contactPhone ?? '') || guideName !== (first?.guideName ?? ''))
+    priced && Boolean(first) && (pickupPoint !== (first?.pickupPoint ?? '') || contactPhone !== (first?.contactPhone ?? '') || guideName !== (first?.guideName ?? ''))
 
   const callText = callNotes.toLowerCase()
   const fromCall = (place: LibraryPlace) => callText.length > 0 && callText.includes(place.name.toLowerCase())
@@ -1040,7 +1044,7 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
     if (textChanged && textLine)
       extras.push(() => saveText(tripId, textLine.id, title, text ? toHtml(text) : '', toLibrary))
     if (glanceChanged && glanceLine) extras.push(() => saveAtAGlance(tripId, glanceLine.id, glance))
-    if (tourContactChanged && first) extras.push(() => saveTourContact(tripId, first.id, pickupPoint, contactPhone, guideName))
+    if (tourContactChanged && first) extras.push(() => saveTourContact(tripId, first.id, pickupPoint, contactPhone, kind === 'tour' ? guideName : undefined))
     if (roomTypeChanged && first) {
       const match = roomTypes.find((type) => type.name.toLowerCase() === roomType.trim().toLowerCase())
       extras.push(() => saveRoomType(tripId, first.id, roomType.trim() || DEFAULT_ROOM_TYPE, match?.id ?? null))
@@ -1099,8 +1103,8 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
           </p>
         )}
         {first && <LinePhotos key={first.id} tripId={tripId} line={first} busy={busy} run={run} />}
-        {first && (first.activityId || (first.supplierId && !/\bTBD\b/i.test(first.supplierName ?? ''))) && (
-          <PlaceLocation key={`loc-${first.id}`} tripId={tripId} line={first} busy={busy} run={run} />
+        {first && (first.activityId || (first.supplierId && !/\bTBD\b/i.test(first.supplierName ?? '')) || kind === 'note' || kind === 'sight') && kind !== 'rail' && kind !== 'travel' && (
+          <PlaceLocation key={`loc-${first.id}`} tripId={tripId} line={first} kind={kind} busy={busy} run={run} />
         )}
         {(preview ?? ownStop ?? stopBefore) && (
           <InlineMap
@@ -1258,6 +1262,29 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
                   {p.tour.insert}
                 </button>
                 <p className="text-xs text-iwb-charcoal/60">{p.tour.insertHint}</p>
+              </div>
+            )}
+            {(kind === 'stay' || kind === 'car') && (
+              <div className="space-y-3 rounded-xl bg-iwb-canvas px-3 py-3">
+                <label className="block">
+                  <span className="text-xs text-iwb-charcoal/70">{p.tripContact[kind].point}</span>
+                  <input
+                    value={pickupPoint}
+                    onChange={(e) => setPickupPoint(e.target.value)}
+                    maxLength={255}
+                    className="mt-1 w-full rounded-full border border-iwb-sand bg-white px-4 py-1.5"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-xs text-iwb-charcoal/70">{p.tripContact[kind].phone}</span>
+                  <input
+                    value={contactPhone}
+                    onChange={(e) => setContactPhone(e.target.value)}
+                    placeholder={first.supplierPhone ?? '+39 …'}
+                    maxLength={40}
+                    className="mt-1 w-full rounded-full border border-iwb-sand bg-white px-4 py-1.5"
+                  />
+                </label>
               </div>
             )}
             {kind === 'stay' && (
@@ -1525,12 +1552,24 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
                   cityId={cityId}
                   cities={cities}
                   initialName={query}
+                  // What the panel already has (Derek, Dec 18 2026: no typing it all again).
+                  initial={{
+                    name: query.trim() || (/\bTBD\b/i.test(title) ? '' : title.trim()),
+                    description: text.trim() || undefined,
+                    address: first?.placeAddress ?? undefined,
+                    meetingPoint: pickupPoint.trim() || first?.placeMeetingPoint || undefined,
+                    phone: contactPhone.trim() || undefined,
+                  }}
                   busy={busy}
                   onPick={pickNewItem}
                   onClose={() => setAddingItem(false)}
                 />
               ) : (
-                <button type="button" className="mt-2 text-xs text-iwb-green underline underline-offset-2" onClick={() => setAddingItem(true)}>
+                <button
+                  type="button"
+                  className={includedIsTbd || !first?.activityId ? 'iwb-button-secondary mt-2 !px-3 !py-1 text-xs' : 'mt-2 text-xs text-iwb-green underline underline-offset-2'}
+                  onClick={() => setAddingItem(true)}
+                >
                   {p.newItem.open}
                 </button>
               ))}
@@ -1606,12 +1645,15 @@ function LinePanel({ tripId, panel, row, rows, slot, maxDay, cities, glutenFree,
           <section>
             <label className="block">
               <span className="text-xs font-semibold uppercase tracking-wide text-iwb-charcoal/70">{p.atAGlance}</span>
-              <input
+              {/* More than one line where the item needs it (Derek, Dec 18 2026: a hotel). Each line
+                  is its own paragraph in the itinerary's At a glance. */}
+              <textarea
                 value={glance}
                 onChange={(e) => setGlance(e.target.value)}
                 maxLength={1000}
-                placeholder={p.atAGlanceEmpty}
-                className="mt-1 w-full rounded-full border border-iwb-sand px-4 py-1.5"
+                rows={kind === 'stay' ? 3 : Math.min(4, Math.max(2, glance.split('\n').length))}
+                placeholder={kind === 'stay' ? p.atAGlanceStay : p.atAGlanceEmpty}
+                className="mt-1 w-full rounded-2xl border border-iwb-sand px-4 py-2"
               />
             </label>
             <p className="mt-1 text-xs text-iwb-charcoal/60">{p.atAGlanceHint}</p>
@@ -2268,6 +2310,15 @@ function SupplierRow({
   const t = useStrings().dayView.panel.supplier
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
+  // "+ New supplier" (Derek, Dec 18 2026) and the supplier's contact details, both saved in the library.
+  const [adding, setAdding] = useState(false)
+  const [draft, setDraft] = useState({ name: '', phone: '', email: '', website: '' })
+  const [editingContact, setEditingContact] = useState(false)
+  const [contact, setContact] = useState({ phone: line.supplierPhone ?? '', email: line.supplierEmail ?? '', website: line.supplierWebsite ?? '' })
+  const [problem, setProblem] = useState<string | null>(null)
+  const realSupplier = Boolean(line.supplierId) && !/\bTBD\b/i.test(line.supplierName ?? '')
+  const problemText = (error: string) => t.problems[error.replace(/^INVALID_/, '')] ?? error
+  const small = 'mt-1 w-full rounded-full border border-iwb-sand bg-white px-3 py-1'
   const [allCities, setAllCities] = useState(false)
   const [options, setOptions] = useState<Array<{ id: string; name: string; type: string | null; city: string | null }> | null>(null)
 
@@ -2303,7 +2354,44 @@ function SupplierRow({
         >
           {open ? t.close : t.change}
         </button>
+        {realSupplier && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => setEditingContact((value) => !value)}
+            className="rounded-full border border-iwb-sand px-2 py-0.5 hover:border-iwb-apricot disabled:opacity-50"
+          >
+            {editingContact ? t.close : t.editContact}
+          </button>
+        )}
       </div>
+      {editingContact && realSupplier && (
+        <div className="mt-2 space-y-2">
+          <div className="grid grid-cols-2 gap-2">
+            <label className="block">
+              <span className="text-iwb-charcoal/70">{t.newPhone}</span>
+              <input value={contact.phone} onChange={(e) => setContact({ ...contact, phone: e.target.value })} maxLength={40} type="tel" className={small} />
+            </label>
+            <label className="block">
+              <span className="text-iwb-charcoal/70">{t.newEmail}</span>
+              <input value={contact.email} onChange={(e) => setContact({ ...contact, email: e.target.value })} maxLength={80} type="email" className={small} />
+            </label>
+          </div>
+          <label className="block">
+            <span className="text-iwb-charcoal/70">{t.newWebsite}</span>
+            <input value={contact.website} onChange={(e) => setContact({ ...contact, website: e.target.value })} maxLength={255} className={small} />
+          </label>
+          <p className="text-iwb-charcoal/60">{t.contactHint}</p>
+          <button
+            type="button"
+            disabled={busy}
+            className="rounded-full border border-iwb-green px-3 py-1 font-bold text-iwb-green disabled:opacity-40"
+            onClick={() => run(() => saveSupplierContact(tripId, line.id, contact), () => setEditingContact(false))}
+          >
+            {t.contactSave}
+          </button>
+        </div>
+      )}
       {line.hasCost && <p className="mt-1 text-amber-800">{t.blocked}</p>}
       {open && !line.hasCost && (
         <div className="mt-2 space-y-2">
@@ -2355,6 +2443,60 @@ function SupplierRow({
               {t.noSupplier}
             </button>
           )}
+          {adding ? (
+            <div className="space-y-2 rounded-xl bg-iwb-canvas px-3 py-2">
+              <label className="block">
+                <span className="text-iwb-charcoal/70">{t.newName}</span>
+                <input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} maxLength={80} autoFocus className={small} />
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block">
+                  <span className="text-iwb-charcoal/70">{t.newPhone}</span>
+                  <input value={draft.phone} onChange={(e) => setDraft({ ...draft, phone: e.target.value })} maxLength={40} type="tel" className={small} />
+                </label>
+                <label className="block">
+                  <span className="text-iwb-charcoal/70">{t.newEmail}</span>
+                  <input value={draft.email} onChange={(e) => setDraft({ ...draft, email: e.target.value })} maxLength={80} type="email" className={small} />
+                </label>
+              </div>
+              <label className="block">
+                <span className="text-iwb-charcoal/70">{t.newWebsite}</span>
+                <input value={draft.website} onChange={(e) => setDraft({ ...draft, website: e.target.value })} maxLength={255} className={small} />
+              </label>
+              {problem && <p role="alert" className="text-red-700">{problem}</p>}
+              <p className="text-iwb-charcoal/60">{t.newHint}</p>
+              <button
+                type="button"
+                disabled={busy || draft.name.trim().length < 2}
+                className="rounded-full border border-iwb-green px-3 py-1 font-bold text-iwb-green disabled:opacity-40"
+                onClick={() => {
+                  setProblem(null)
+                  run(
+                    async () => {
+                      const result = await addSupplierToLine(tripId, line.id, kind, draft)
+                      if (!result.ok) setProblem(problemText(result.error))
+                      return result
+                    },
+                    () => {
+                      setAdding(false)
+                      setOpen(false)
+                    },
+                  )
+                }}
+              >
+                {t.newSave}
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              disabled={busy}
+              className="rounded-full border border-iwb-green px-2 py-0.5 font-bold text-iwb-green disabled:opacity-40"
+              onClick={() => setAdding(true)}
+            >
+              {t.newOpen}
+            </button>
+          )}
           <p className="text-iwb-charcoal/60">{t.hint}</p>
           <p className="text-iwb-charcoal/60">{t.notListed}</p>
           <a href={SUPPLIER_DIRECTORY_URL} target="_blank" rel="noopener noreferrer" className="text-iwb-green underline underline-offset-2 hover:text-iwb-apricot">
@@ -2377,6 +2519,7 @@ function NewLibraryItem({
   cityId,
   cities,
   initialName,
+  initial,
   busy,
   onPick,
   onClose,
@@ -2385,13 +2528,14 @@ function NewLibraryItem({
   cityId: string
   cities: Array<{ id: string; name: string }>
   initialName: string
+  initial?: Partial<NewItemInput>
   busy: boolean
   onPick: (place: LibraryPlace) => void
   onClose: () => void
 }) {
   const p = useStrings().dayView.panel
   const n = p.newItem
-  const [form, setForm] = useState<NewItemInput>({ name: initialName, whereToGoId: cityId })
+  const [form, setForm] = useState<NewItemInput>({ ...initial, name: initial?.name || initialName, whereToGoId: cityId })
   const set = (patch: Partial<NewItemInput>) => setForm((current) => ({ ...current, ...patch }))
   const [similar, setSimilar] = useState<RankedSimilar[] | null>(null)
   const [checking, setChecking] = useState(false)
@@ -2537,6 +2681,7 @@ function NewLibraryItem({
       {!supplierObject && field(n.neighborhood, form.neighborhood, (neighborhood) => set({ neighborhood }), { maxLength: 255 })}
       {field(n.address, form.address, (address) => set({ address }), { maxLength: 255 })}
       {kind === 'tour' && field(n.meetingPoint, form.meetingPoint, (meetingPoint) => set({ meetingPoint }), { maxLength: 255 })}
+      {field(n.mapUrl, form.mapUrl, (mapUrl) => set({ mapUrl }), { maxLength: 255, placeholder: 'https://maps.app.goo.gl/…' })}
       <div className="grid grid-cols-2 gap-2">
         {field(n.phone, form.phone, (phone) => set({ phone }), { maxLength: 40, type: 'tel' })}
         {supplierObject && field(n.email, form.email, (email) => set({ email }), { maxLength: 80, type: 'email' })}
@@ -2766,26 +2911,25 @@ function LinePhotos({
         </ul>
       )}
       {photos !== null && photos.length === 0 && <p className="text-xs text-amber-800">{p.photo.none}</p>}
-      {parent ? (
-        <AddPhoto tripId={tripId} lineId={line.id} place={parent.name} onAdded={() => setVersion((v) => v + 1)} />
-      ) : (
-        <p className="text-xs text-iwb-charcoal/60">{p.photo.noPlace}</p>
-      )}
+      {/* Any line takes a photo (Derek, Dec 18 2026). With no library place yet it stays on this
+          line, and moves to the library item once the line is saved there. */}
+      <AddPhoto tripId={tripId} lineId={line.id} place={parent?.name ?? null} onAdded={() => setVersion((v) => v + 1)} />
+      {!parent && <p className="text-xs text-iwb-charcoal/60">{p.photo.noPlace}</p>}
     </section>
   )
 }
 
-function AddPhoto({ tripId, lineId, place, onAdded }: { tripId: string; lineId: string; place: string; onAdded: () => void }) {
+function AddPhoto({ tripId, lineId, place, onAdded }: { tripId: string; lineId: string; place: string | null; onAdded: () => void }) {
   const p = useStrings().dayView.panel
   const router = useRouter()
   const [state, setState] = useState<{ busy: boolean; message: string | null; error: boolean }>({ busy: false, message: null, error: false })
   async function upload(file: File) {
-    if (!window.confirm(p.photo.confirm(place))) return
+    if (place !== null && !window.confirm(p.photo.confirm(place))) return
     setState({ busy: true, message: p.photo.uploading, error: false })
     try {
       const form = new FormData()
       // A pasted image has no useful name: give it one with the right extension.
-      const named = file.name && /\.[a-z0-9]+$/i.test(file.name) && file.name !== 'image.png' ? file : new File([file], `${place.slice(0, 40)}.${(file.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`, { type: file.type })
+      const named = file.name && /\.[a-z0-9]+$/i.test(file.name) && file.name !== 'image.png' ? file : new File([file], `${(place ?? 'photo').slice(0, 40)}.${(file.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`, { type: file.type })
       form.set('file', named)
       form.set('tripId', tripId)
       const response = await fetch(`/api/library-photo/${lineId}`, { method: 'POST', body: form })
@@ -2847,11 +2991,13 @@ function AddPhoto({ tripId, lineId, place, onAdded }: { tripId: string; lineId: 
 function PlaceLocation({
   tripId,
   line,
+  kind,
   busy,
   run,
 }: {
   tripId: string
   line: DayLine
+  kind: RowKind
   busy: boolean
   run: (action: () => Promise<EditResult>, after?: (result: EditResult & { ok: true }) => void) => void
 }) {
@@ -2859,7 +3005,11 @@ function PlaceLocation({
   const [open, setOpen] = useState(false)
   const [address, setAddress] = useState(line.placeAddress ?? '')
   const [mapUrl, setMapUrl] = useState('')
-  const canPin = Boolean(line.activityId)
+  // A tour or place keeps its Google Maps link; a hotel or supplier its street and the link's pin;
+  // a note or city line with no library item becomes a City Info item with them.
+  const onActivity = Boolean(line.activityId) && kind !== 'stay'
+  const newCityItem = !line.activityId && (kind === 'note' || kind === 'sight')
+  const canPin = true
   return (
     <div className="rounded-xl border border-iwb-sand px-3 py-2 text-xs">
       <div className="flex items-center gap-2">
@@ -2881,12 +3031,12 @@ function PlaceLocation({
               <input value={mapUrl} onChange={(e) => setMapUrl(e.target.value)} placeholder="https://maps.app.goo.gl/…" className="mt-1 w-full rounded-full border border-iwb-sand px-3 py-1" />
             </label>
           )}
-          <p className="text-iwb-charcoal/60">{canPin ? p.hint : p.hintSupplier}</p>
+          <p className="text-iwb-charcoal/60">{newCityItem ? p.hintNewCity : onActivity ? p.hint : p.hintSupplier}</p>
           <button
             type="button"
             disabled={busy || (!address.trim() && !mapUrl.trim())}
             onClick={() => {
-              if (!window.confirm(p.confirm)) return
+              if (!window.confirm(newCityItem ? p.confirmNewCity : p.confirm)) return
               run(() => saveLocation(tripId, line.id, { address, mapUrl }), () => setOpen(false))
             }}
             className="rounded-full border border-iwb-green px-3 py-1 font-bold text-iwb-green disabled:opacity-40"

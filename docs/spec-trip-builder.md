@@ -766,3 +766,14 @@ Long work (reading a call, planning the days, building) shows an Italian break u
 
 - The list keeps only what the builder still has to act on (wanted, but no library item). What the client or IWB decided against, skipped or replaced ("Florence dropped", "client prefers Pompeii", Murano skipped) and alternatives not chosen are left out: the prompt says so, and `isDecidedAgainst` removes any the planner still lists.
 - A tour mentioned on the call as optional (St Mark's Basilica, Doge's Palace) is built on the day that fits, titled "… (Optional)" for the client, with a booking note and a review-task line to remove it if the client doesn't want it. Plan review marks it "Optional".
+
+## Side bar: edit anything on a line (Derek, Dec 18 2026)
+
+- **Photos on any line.** A line with no library place (Hotel – TBD, a new line, a City Info line) takes a photo too: the File and its Supplier Booking Image sit on the line itself (Image Parent Id = the line). When the line gets a library item (Include, Not in the library → Save it there, a new supplier, a City Info save) the photo moves to it (`adoptLinePhotos`): the File is shared with the library record and the image points at it.
+- **Address and map link.** A tour or place keeps both on its What to do; a hotel or supplier keeps its street, and a full Google Maps link's coordinates as its pin (a short maps.app.goo.gl link has none). A note or City Info line with no library item becomes a City Info What to do with them.
+- **City Info is its own kind** in "Not in the library? Save it there": a What to do tagged City Info with no supplier (no longer "New attraction"). Attraction is an extra category.
+- **The new-item form starts from the line**: title, client text, address, meeting point and phone already typed.
+- **"+ New supplier"** in a line's supplier picker creates the supplier (Lodging, Transfer or Activity record type) and puts it on the line. **"Edit contact"** saves a real supplier's phone, email and website in the library.
+- **This-trip meeting point and contact** (`sugati__SB_Pickup_Point__c`, `sugati__SB_Phone_No__c`) on every hotel, transfer and tour, TBD or not; the guide name only on tours.
+- **At a glance** is a multi-line box (3 lines for hotels); each line is a paragraph in the itinerary.
+- Tiles read HOTEL, TRANSFER and CITY INFO instead of STAY, CAR and CITY.

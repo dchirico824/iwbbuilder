@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { distanceKm, formatDistance, lineImageUrl, mapEmbedUrl, mapPrecision, mapQuery, mapsUrl, queryPoint } from './line-media'
+import { coordsFromMapsUrl, distanceKm, formatDistance, isGoogleMapsUrl, lineImageUrl, mapEmbedUrl, mapPrecision, mapQuery, mapsUrl, queryPoint } from './line-media'
 
 describe('line photo', () => {
   it('proxies Salesforce Files and keeps https external images', () => {
@@ -62,5 +62,20 @@ describe('inline map', () => {
     expect(distanceKm('41.9,12.5', 'Roscioli')).toBeNull()
     expect(formatDistance(0.347)).toBe('350 m')
     expect(formatDistance(2.14)).toBe('2.1 km')
+  })
+})
+
+describe('pasted Google Maps links (Derek, Dec 18 2026)', () => {
+  it('knows a Google Maps link', () => {
+    expect(isGoogleMapsUrl('https://maps.app.goo.gl/abc123')).toBe(true)
+    expect(isGoogleMapsUrl('https://www.google.com/maps/place/Hotel+Artemide/@41.9,12.49,17z')).toBe(true)
+    expect(isGoogleMapsUrl('https://example.com/maps')).toBe(false)
+  })
+
+  it('reads the coordinates from a full link, none from a short one', () => {
+    expect(coordsFromMapsUrl('https://www.google.com/maps/place/Hotel+Artemide/@41.9001,12.4935,17z/data=!3d41.9003!4d12.4937')).toEqual({ lat: 41.9003, lng: 12.4937 })
+    expect(coordsFromMapsUrl('https://www.google.com/maps/@43.7696,11.2558,15z')).toEqual({ lat: 43.7696, lng: 11.2558 })
+    expect(coordsFromMapsUrl('https://www.google.com/maps/search/?api=1&query=45.43,12.33')).toEqual({ lat: 45.43, lng: 12.33 })
+    expect(coordsFromMapsUrl('https://maps.app.goo.gl/abc123')).toBeNull()
   })
 })
