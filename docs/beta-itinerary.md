@@ -12,8 +12,12 @@ Peter, Dec 18 2026: a premium, magazine-style digital itinerary built beside Sug
 - Photos = each line's first Supplier Booking Image through `/api/line-image` (same as Preview).
 - Two layouts with a Scroll | Magazine switch (remembered per browser). Magazine uses
   `page-flip` 2.0.7 (MIT): spreads on wide screens, single pages on phones, covers peel like paper.
-  Pages are a fixed size, so crowded pages shrink their text step by step (classes t1–t6) and the
-  busiest days clamp descriptions to two lines; the Scroll layout always has the full text.
+  Pages are a fixed size. Before the book opens, each page is laid out at the size the reader will
+  see: a page that fits with slightly smaller type keeps it, otherwise its list (a day's items, a
+  black-book group, a hotel's or the letter's paragraphs) runs on to a "continued" page with a
+  small running head. Nothing is ever hidden or clamped; after a resize, shrink steps (t1–t5) only
+  make type and photos smaller. A full-screen button sits in the top bar where the browser allows it
+  (not iPhone Safari, which only does full screen for video).
 - Phones open in Scroll, tablets/computers in Magazine, unless the reader picked one.
 - Client-facing words are English whatever the staff member's locale (`en.betaItinerary`).
 - Prototype it came from: /mnt/project-files/digital-itinerary/ (project files).
